@@ -388,6 +388,11 @@ func (a *App) view(c *ui.Context) {
 					if ui.Button(c, "移到 "+nextName).Key("move-" + book.ID).Disabled(a.busy).Clicked() {
 						a.moveBookShelf(book.ID)
 					}
+					if pct := a.progressBy[book.ID]; pct > 0 && pct < 1 {
+						if ui.Button(c, "标记读完 "+book.Title).Key("finish-" + book.ID).Disabled(a.busy).Clicked() {
+							a.markFinished(book.ID)
+						}
+					}
 					if ui.Button(c, "标签 "+book.Title).Key("tagbtn-" + book.ID).Disabled(a.busy).Clicked() {
 						a.tagBook = book.ID
 						a.tagDraft = ""
@@ -760,4 +765,30 @@ func (a *App) lastRead() string {
 		}
 	}
 	return id
+}
+
+// markFinished sets the book's progress to 100% keeping its locator.
+func (a *App) markFinished(bookID string) {
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		loc, err := a.storage.Progress(a.ctx, bookID)
+		if err == nil {
+			loc.Percent = 1
+			err = a.storage.SaveProgress(a.ctx, bookID, loc)
+		}
+		if err == nil {
+			a.kickSync()
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "标记失败：" + err.Error()
+				return
+			}
+			a.progressBy[bookID] = 1
+			a.status = "已标记读完。"
+		})
+	}()
 }
