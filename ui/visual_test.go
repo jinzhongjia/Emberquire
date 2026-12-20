@@ -249,4 +249,47 @@ func TestVisualViews(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 	saveTestPNG(t, outDir, "account-en.png", tt)
+
+	// Rich EPUB rendering (centered multi-line heading, SVG ornament, 2em indent, diagram PNG + caption)
+	ornamentSVG := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 90" width="160" height="80" fill="none" stroke="#333333" stroke-width="1.2"><polygon points="20,76 70,22 145,28 115,62"/><circle cx="132" cy="30" r="24" stroke="#777777" stroke-width="0.9"/><circle cx="20" cy="76" r="4" fill="#1d1d1f"/><circle cx="145" cy="28" r="3.5" fill="#1d1d1f"/></svg>`)
+	diagramSVG := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 120" width="380" height="120" fill="none" stroke="#222222" stroke-width="1.3"><path d="M20,30 L85,30 Q105,30 105,50 Q105,70 85,70 L20,70"/><path d="M20,30 Q35,50 20,70"/><line x1="105" y1="50" x2="210" y2="50"/><path d="M210,35 L250,35 Q275,35 275,55 Q275,75 250,75 L210,75 Z"/><line x1="275" y1="55" x2="345" y2="55"/><polyline points="120,95 190,95 190,65 210,65"/></svg>`)
+	for _, tc := range []struct {
+		name  string
+		theme string
+		dark  bool
+	}{
+		{"reader-rich-epub.png", "light", false},
+		{"reader-rich-epub-dark.png", "dark", true},
+	} {
+		session := &render.Session{
+			Book:  core.Book{ID: "algo", Title: "终极算法", Format: "epub"},
+			Count: 6,
+		}
+		richApp := &App{
+			reader: session,
+			theme:  tc.theme,
+			font:   "serif",
+			scale:  1.0,
+			status: "阅读视图已加载",
+		}
+		richApp.setNativePage(&render.NativePage{
+			Blocks: []render.NativeBlock{
+				{Kind: "heading", Level: 1, Align: "center", Text: "第一章\n机器学习革命", Spans: []render.NativeSpan{{Text: "第一章\n机器学习革命"}}},
+				{Kind: "image", Align: "center", SVG: ornamentSVG, HasAlpha: true, Alt: "章节插图"},
+				{Kind: "paragraph", Indent: 2, Text: "我们生活在算法的时代。一两代人以前，提到“算法”这个词，可能多数人会脑中一片空白。如今，文明社会的每个角落都存在算法，日常生活的每分每秒也都和算法有关。", Spans: []render.NativeSpan{
+					{Text: "我们生活在"}, {Text: "算法", Bold: true}, {Text: "的时代。一两代人以前，提到“算法”这个词，可能多数人会脑中一片空白。如今，文明社会的每个角落都存在算法，日常生活的每分每秒也都和算法有关。"},
+				}},
+				{Kind: "paragraph", Indent: 2, Text: "算法就是一系列指令，告诉计算机该做什么。利用不同的符号来代替且、或、非运算，简单的算法就可以用图表来表示，如图1-1所示。", Spans: []render.NativeSpan{
+					{Text: "算法就是一系列指令，告诉计算机该做什么。利用不同的符号来代替"}, {Text: "“且”“或”“非”", Italic: true}, {Text: "运算，简单的算法就可以用图表来表示，如图1-1所示。"},
+				}},
+				{Kind: "image", Align: "center", SVG: diagramSVG, HasAlpha: true, Alt: "逻辑门图"},
+				{Kind: "caption", Align: "center", Text: "图1-1"},
+			},
+		})
+		tt = ui.NewTester(richApp.view, 1180, 760)
+		tt.SetScale(2)
+		tt.SetDark(tc.dark)
+		tt.Frame()
+		saveTestPNG(t, outDir, tc.name, tt)
+	}
 }

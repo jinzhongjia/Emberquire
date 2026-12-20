@@ -761,13 +761,7 @@ func (a *App) openBookAt(id string, index int) {
 				return
 			}
 			a.active.Store(session)
-			img := page.Image
-			page.Image = nil
-			a.page = *page
-			a.pageImage = nil
-			if img != nil {
-				a.pageImage = ui.NewBitmap(img)
-			}
+			a.setNativePage(page)
 			a.reader = session
 			a.marks = marks
 			a.notes = notes
@@ -813,13 +807,7 @@ func (a *App) moveReader(index int) {
 				a.status = a.bgm().StatusPageLoadFailed(pageErr.Error())
 				return
 			}
-			img := page.Image
-			page.Image = nil
-			a.page = *page
-			a.pageImage = nil
-			if img != nil {
-				a.pageImage = ui.NewBitmap(img)
-			}
+			a.setNativePage(page)
 			a.status = a.bgm().StatusReaderLoaded()
 		})
 	}()
@@ -1496,6 +1484,7 @@ func (a *App) closeBook() {
 	a.convID, a.chat, a.aiQuestion, a.aiBusy = "", nil, "", false
 	a.page = render.NativePage{}
 	a.pageImage = nil
+	a.blockImages = nil
 	a.settingsOpen = false
 	a.refreshShelfData()
 	a.status = ""
@@ -1666,15 +1655,46 @@ func (a *App) reloadNativePage() {
 				a.status = a.bgm().StatusPageLoadFailed(err.Error())
 				return
 			}
-			img := page.Image
-			page.Image = nil
-			a.page = *page
-			a.pageImage = nil
-			if img != nil {
-				a.pageImage = ui.NewBitmap(img)
-			}
+			a.setNativePage(page)
 		})
 	}()
+}
+
+// setNativePage binds decoded page-level and inline block images into MyGo
+// GPU/SVG image sources so the view never re-decodes during frame builds.
+func (a *App) setNativePage(page *render.NativePage) {
+	img := page.Image
+	page.Image = nil
+	a.pageImage = nil
+	if img != nil {
+		a.pageImage = ui.NewBitmap(img)
+	}
+	var blockImgs map[int]ui.ImageSource
+	for i := range page.Blocks {
+		b := &page.Blocks[i]
+		if b.Kind != "image" {
+			continue
+		}
+		var src ui.ImageSource
+		switch {
+		case b.Image != nil:
+			src = ui.NewBitmap(b.Image)
+			b.Image = nil
+		case len(b.SVG) > 0:
+			if parsed, err := ui.ParseSVG(b.SVG); err == nil {
+				src = parsed
+			}
+			b.SVG = nil
+		}
+		if src != nil {
+			if blockImgs == nil {
+				blockImgs = make(map[int]ui.ImageSource)
+			}
+			blockImgs[i] = src
+		}
+	}
+	a.blockImages = blockImgs
+	a.page = *page
 }
 
 // deleteChat removes a conversation thread locally and via sync.

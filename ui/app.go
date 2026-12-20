@@ -41,6 +41,7 @@ type App struct {
 	reader       *render.Session
 	page         render.NativePage
 	pageImage    ui.ImageSource
+	blockImages  map[int]ui.ImageSource
 	panel        string
 	marks        []core.Bookmark
 	notes        []core.Annotation
