@@ -276,7 +276,7 @@ func (a *App) view(c *ui.Context) {
 		ui.Text(c, "Emberquire").FontSize(30).Bold()
 		ui.Text(c, "本地优先 · 你的阅读书库").TextColor(c.Theme().TextMuted)
 		ui.Row(c).Gap(16).Children(func() {
-			ui.TextInput(c, &a.query).Placeholder("搜索书名").Label("搜索").Width(360)
+			ui.TextInput(c, &a.query).Placeholder("搜索书名/作者/标签").Label("搜索").Width(360)
 			if ui.Button(c, "全文搜索").Key("search").Disabled(a.busy || a.search || strings.TrimSpace(a.query) == "").Clicked() {
 				a.searchAll()
 			}
