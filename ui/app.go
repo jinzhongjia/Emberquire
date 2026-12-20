@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -217,6 +218,20 @@ func (a *App) Run() error {
 		a.window = mygo.NewWindow(mygo.WindowOptions{
 			Title: "Emberquire", Width: 1080, Height: 720, MinWidth: 640, MinHeight: 480,
 			StateKey: "main", Content: ui.View(a.view),
+		})
+		a.window.OnFileDrop(func(e *mygo.FileDropEvent) {
+			if a.reader != nil || a.screen != "" || a.busy {
+				return
+			}
+			var paths []string
+			for _, path := range e.Paths {
+				if supportedExt(path) {
+					paths = append(paths, path)
+				}
+			}
+			if len(paths) > 0 {
+				a.importPaths(paths)
+			}
 		})
 	})
 	return mygo.App.Run()
@@ -591,6 +606,15 @@ func (a *App) deleteBook(book core.Book) {
 	}()
 }
 
+var importExts = map[string]bool{
+	".epub": true, ".pdf": true, ".txt": true,
+	".mobi": true, ".azw3": true, ".cbz": true, ".cbr": true,
+}
+
+func supportedExt(path string) bool {
+	return importExts[strings.ToLower(filepath.Ext(path))]
+}
+
 func (a *App) importBooks() {
 	a.busy, a.status = true, "正在导入…"
 	a.jobs.Add(1)
@@ -600,37 +624,54 @@ func (a *App) importBooks() {
 			Parent: a.window, Title: "导入电子书", Multiple: true,
 			Filters: []mygo.FileFilter{{Name: "电子书", Extensions: []string{"epub", "pdf", "txt", "mobi", "azw3", "cbz", "cbr"}}},
 		})
-		added := 0
-		if err == nil {
-			for _, path := range paths {
-				var created bool
-				created, err = a.library.Import(a.ctx, path)
-				if err != nil {
-					break
-				}
-				if created {
-					added++
-				}
-			}
+		if err != nil {
+			a.finishImport(0, err)
+			return
 		}
-		books, loadErr := a.storage.Books(a.ctx)
-		if err == nil {
-			err = loadErr
-		}
-		if added > 0 {
-			a.kickSync()
-		}
-		a.window.Update(func() {
-			a.busy = false
-			if loadErr == nil {
-				a.books = books
-			}
-			a.status = fmt.Sprintf("已导入 %d 本书，相同内容自动去重。", added)
-			if err != nil {
-				a.status = "导入失败：" + err.Error()
-			}
-		})
+		a.importPaths(paths)
 	}()
+}
+
+// importPaths imports a list of files in the background.
+func (a *App) importPaths(paths []string) {
+	a.busy, a.status = true, "正在导入…"
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		var err error
+		added := 0
+		for _, path := range paths {
+			var created bool
+			created, err = a.library.Import(a.ctx, path)
+			if err != nil {
+				break
+			}
+			if created {
+				added++
+			}
+		}
+		a.finishImport(added, err)
+	}()
+}
+
+func (a *App) finishImport(added int, err error) {
+	books, loadErr := a.storage.Books(a.ctx)
+	if err == nil {
+		err = loadErr
+	}
+	if added > 0 {
+		a.kickSync()
+	}
+	a.window.Update(func() {
+		a.busy = false
+		if loadErr == nil {
+			a.books = books
+		}
+		a.status = fmt.Sprintf("已导入 %d 本书，相同内容自动去重。", added)
+		if err != nil {
+			a.status = "导入失败：" + err.Error()
+		}
+	})
 }
 
 func formatDuration(seconds int64) string {
