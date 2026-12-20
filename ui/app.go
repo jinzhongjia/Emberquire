@@ -46,6 +46,7 @@ type App struct {
 	stats        []core.ReadingStat
 	statsTotal   int64
 	newShelf     string
+	urlDraft     string
 	tagsBy       map[string][]string // bookID → tag names
 	tagNames     []string
 	tagBook      string // book currently receiving a tag
@@ -297,6 +298,10 @@ func (a *App) view(c *ui.Context) {
 				if a.shelfFilter == s.ID && ui.Button(c, "×").Key("delshelf-"+s.ID).Disabled(a.busy).Clicked() {
 					a.deleteShelf(s.ID)
 				}
+			}
+			ui.TextInput(c, &a.urlDraft).Placeholder("https://…/book.epub").Width(220)
+			if ui.Button(c, "链接导入").Key("url-import").Disabled(a.busy || strings.TrimSpace(a.urlDraft) == "").Clicked() {
+				a.importFromURL()
 			}
 			ui.TextInput(c, &a.newShelf).Placeholder("新分组名").Width(160)
 			if ui.Button(c, "新建分组").Key("shelf-new").Disabled(a.busy || strings.TrimSpace(a.newShelf) == "").Clicked() {
@@ -867,5 +872,21 @@ func (a *App) removeTag(name string) {
 			a.tagsBy[bookID] = tags
 			a.tagNames, _ = a.storage.TagNames(a.ctx)
 		})
+	}()
+}
+
+// importFromURL downloads and imports a remote book link.
+func (a *App) importFromURL() {
+	raw := strings.TrimSpace(a.urlDraft)
+	a.busy, a.status = true, "正在下载…"
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		added, err := a.library.ImportURL(a.ctx, raw)
+		_ = added
+		a.finishImport(map[bool]int{true: 1, false: 0}[added], err)
+		if added {
+			a.window.Update(func() { a.urlDraft = "" })
+		}
 	}()
 }
