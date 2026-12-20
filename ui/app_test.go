@@ -141,3 +141,36 @@ func TestE2EEPinningScopedByAccount(t *testing.T) {
 		t.Fatal("E2EE pin leaked across accounts")
 	}
 }
+
+func TestCustomConfirmDialog(t *testing.T) {
+	a := &App{}
+	book := core.Book{ID: "b1", Title: "Maple Tree Algorithm Notes", Format: "md"}
+	a.deleteBook(book)
+	if !a.confirm.open {
+		t.Fatal("confirm dialog did not open")
+	}
+	tt := ui.NewTester(a.view, 1080, 720)
+	for _, want := range []string{"删除《Maple Tree Algorithm Notes》？", "书籍会从书架移除，导入的本机文件保留。", "取消", "删除"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q in %v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("click cancel: %v", err)
+	}
+	if a.confirm.open {
+		t.Fatal("confirm dialog still open after cancel")
+	}
+
+	confirmed := false
+	a.askConfirm("删除分组「测试」？", "分组内的书籍不会被删除，将回到未归档。", "删除", "取消", true, func() {
+		confirmed = true
+	})
+	tt.Frame()
+	if err := tt.Click("删除"); err != nil {
+		t.Fatalf("click confirm: %v", err)
+	}
+	if !confirmed || a.confirm.open {
+		t.Fatalf("expected confirm callback and closed dialog, got confirmed=%v open=%v", confirmed, a.confirm.open)
+	}
+}

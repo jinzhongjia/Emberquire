@@ -15,138 +15,247 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// accountView renders the sync account screen: server address, email login
-// via one-time code, session status and a manual sync trigger.
+// accountView renders the sync account and AI configuration screen in a calm
+// macOS System Settings-inspired grouped layout.
 func (a *App) accountView(c *ui.Context) {
 	t := c.Theme()
-	card := func(build func()) {
-		ui.Column(c).Gap(12).Padding(18).Background(t.Surface).Border(1, t.Border).Radius(14).Children(build)
-	}
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).Gap(16).Padding(28).Children(func() {
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				if ui.Button(c, "返回书架").Key("back-shelf").Disabled(a.busy).Clicked() {
-					a.screen = "shelf"
-				}
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, "同步账号").FontSize(24).Bold()
-					ui.Text(c, "本地优先：所有数据先落本机，同步在后台进行。").FontSize(13).TextColor(t.TextMuted)
-				})
-				ui.Spacer(c)
-				if a.account != "" {
-					ui.Badge(c, "已登录").Background(t.Accent).TextColor(t.AccentText)
-				}
-			})
+	p := paletteFor(c)
+	bar := c.TitleBar()
+	topBarH := max(float32(52), bar.Height)
+	leftPad := max(float32(16), bar.Left+12)
 
-			card(func() {
-				ui.Text(c, "账号与同步").FontSize(16).Bold()
-				if a.account != "" {
-					ui.Text(c, "已登录："+a.account).FontSize(15)
-				}
-				ui.Row(c).Gap(12).AlignItems(ui.End).Wrap().Children(func() {
-					ui.TextInput(c, &a.syncServer).Placeholder("https://sync.example.com/v1").Label("服务器").Width(340)
-					ui.TextInput(c, &a.syncEmail).Placeholder("you@example.com").Label("邮箱").Width(280)
-					if a.codeSent {
-						ui.TextInput(c, &a.syncCode).Placeholder("6 位验证码").Label("验证码").Width(150)
-					}
+	sectionLabel := func(label string) {
+		ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(t.TextMuted).Padding(0, 0, 0, 4)
+	}
+	group := func(build func()) {
+		ui.Column(c).FillWidth().Background(p.Elevated).Border(1, p.Hairline).Radius(12).Shadow(0, 1, 3, 0, p.ShadowSubtle).Children(build)
+	}
+	footnote := func(text string) {
+		ui.Text(c, text).FontSize(11.5).TextColor(p.TextTertiary).LineHeight(1.45).Padding(0, 4)
+	}
+	formRow := func(label string, build func()) {
+		ui.Row(c).Gap(16).AlignItems(ui.Center).Padding(11, 16).Children(func() {
+			ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(t.Text).Width(88).Shrink(0)
+			ui.Row(c).Grow(1).AlignItems(ui.Center).Gap(8).Children(build)
+		})
+	}
+
+	successText := t.Success
+	if !p.Dark {
+		successText = ui.Hex("#1e8e3e")
+	}
+
+	ui.Column(c).Fill().Background(p.SettingsBg).Children(func() {
+		// Unified macOS toolbar header.
+		ui.Row(c).Height(topBarH).Shrink(0).DragWindow().Padding(0, 20, 0, leftPad).Gap(10).AlignItems(ui.Center).Background(p.ElevatedSubtle).Children(func() {
+			if ghostTextButton(c, "back-shelf", iconBack, "书架", false, a.busy) {
+				a.screen = "shelf"
+			}
+			ui.Box(c).Width(1).Height(16).Background(p.Hairline).Margin(0, 2)
+			ui.Text(c, "设置与同步").FontSize(15).FontWeight(600).TextColor(t.Text).LetterSpacing(-0.2)
+			ui.Spacer(c)
+			if a.account != "" {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(3, 10).Radius(999).Background(t.Success.Alpha(0.14)).Children(func() {
+					ui.Box(c).Size(6, 6).Radius(999).Background(t.Success)
+					ui.Text(c, "已登录").FontSize(11.5).FontWeight(500).TextColor(successText)
 				})
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-					if a.account == "" {
-						if ui.Button(c, "发送验证码").Key("send-code").Disabled(a.busy || strings.TrimSpace(a.syncEmail) == "").Clicked() {
-							a.sendCode()
-						}
-						if a.codeSent && ui.PrimaryButton(c, "登录").Key("login").Disabled(a.busy || len(strings.TrimSpace(a.syncCode)) != 6).Clicked() {
-							a.verifyCode()
-						}
-					} else {
-						if ui.PrimaryButton(c, "立即同步").Key("sync-now").Disabled(a.busy).Clicked() {
-							a.syncNow()
-						}
-						if ui.Button(c, "退出登录").Key("logout").Disabled(a.busy).Clicked() {
-							a.logout()
-						}
-					}
-					if a.e2eeChecked && a.syncKey == nil {
-						ui.TextInput(c, &a.passphrase).Placeholder("加密口令").Label("口令").Width(220)
-						label := "启用端到端加密"
-						if a.e2eeEnabled {
-							label = "解锁端到端加密"
-						}
-						if ui.Button(c, label).Key("e2ee").Disabled(a.busy || a.passphrase == "").Clicked() {
-							a.e2ee()
-						}
-					}
-					if a.syncKey != nil {
-						ui.Badge(c, "端到端加密已启用").Background(t.Success).TextColor(t.Background)
-						ui.Text(c, "书籍文件不加密").FontSize(12).TextColor(t.TextMuted)
-					}
-				})
-				if a.account != "" && a.e2eeChecked && a.syncKey == nil {
-					ui.Text(c, "首次启用端到端加密会清空服务端旧明文日志并用本机当前数据重建加密快照；启用前请先在所有设备完成同步。").FontSize(12).TextColor(t.TextMuted)
-				}
-				if a.account != "" {
-					ui.Divider(c)
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-						ui.Text(c, "设备与文件").FontSize(14).Bold()
-						ui.Spacer(c)
-						if ui.Button(c, "刷新设备列表").Key("devices-refresh").Disabled(a.busy).FontSize(13).Clicked() {
-							a.loadDevices()
-						}
-						uploadLabel := "上传书籍文件：开"
-						if !a.uploadBooks {
-							uploadLabel = "上传书籍文件：关"
-						}
-						if ui.Button(c, uploadLabel).Key("toggle-upload-books").Disabled(a.busy).FontSize(13).Clicked() {
-							a.toggleBookUpload()
+			}
+		})
+		ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+
+		ui.Scroll(c).Grow(1).Children(func() {
+			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 24, 40, 24).Children(func() {
+				ui.Column(c).WidthPercent(100).MaxWidth(680).Gap(20).Children(func() {
+					// Section 1: Cloud Sync Account & E2EE.
+					ui.Column(c).Gap(7).Children(func() {
+						sectionLabel("云同步账号")
+						group(func() {
+							if a.account != "" {
+								initial := "?"
+								runes := []rune(strings.TrimSpace(a.account))
+								if len(runes) > 0 {
+									initial = strings.ToUpper(string(runes[0]))
+								}
+								ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(14, 16).Children(func() {
+									ui.Column(c).Size(36, 36).Center().Radius(999).Background(t.Accent.Alpha(0.14)).Children(func() {
+										ui.Text(c, initial).FontSize(15).FontWeight(700).TextColor(t.Accent)
+									})
+									ui.Column(c).Gap(1).Grow(1).Children(func() {
+										ui.Text(c, a.account).FontSize(14).FontWeight(600).TextColor(t.Text).SingleLine()
+										if a.syncServer != "" {
+											ui.Text(c, a.syncServer).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+										}
+									})
+									if ui.PrimaryButton(c, "立即同步").Key("sync-now").Disabled(a.busy).FontSize(12.5).Padding(5, 12).Radius(7).Clicked() {
+										a.syncNow()
+									}
+									if ui.Button(c, "退出登录").Key("logout").Disabled(a.busy).FontSize(12.5).Padding(5, 11).Radius(7).Clicked() {
+										a.logout()
+									}
+								})
+							} else {
+								formRow("服务器", func() {
+									ui.TextInput(c, &a.syncServer).Placeholder("https://sync.example.com/v1").Label("服务器").Grow(1)
+								})
+								ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+								formRow("邮箱", func() {
+									ui.TextInput(c, &a.syncEmail).Placeholder("you@example.com").Label("邮箱").Grow(1)
+								})
+								if a.codeSent {
+									ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+									formRow("验证码", func() {
+										ui.TextInput(c, &a.syncCode).Placeholder("6 位验证码").Label("验证码").Width(160)
+									})
+								}
+								ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+								ui.Row(c).Gap(8).Padding(11, 16).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+									if ui.Button(c, "发送验证码").Key("send-code").Disabled(a.busy || strings.TrimSpace(a.syncEmail) == "").FontSize(12.5).Padding(5, 12).Radius(7).Clicked() {
+										a.sendCode()
+									}
+									if a.codeSent && ui.PrimaryButton(c, "登录").Key("login").Disabled(a.busy || len(strings.TrimSpace(a.syncCode)) != 6).FontSize(12.5).Padding(5, 14).Radius(7).Clicked() {
+										a.verifyCode()
+									}
+								})
+							}
+
+							if a.syncKey != nil || (a.e2eeChecked && a.syncKey == nil) {
+								ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+								ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(12, 16).Children(func() {
+									ui.Icon(c, iconLock).Size(15, 15).TextColor(t.TextMuted)
+									if a.syncKey != nil {
+										ui.Column(c).Gap(1).Grow(1).Children(func() {
+											ui.Text(c, "端到端加密已启用").FontSize(13).FontWeight(500).TextColor(t.Text)
+											ui.Text(c, "元数据与笔记已加密，书籍文件不加密").FontSize(11.5).TextColor(t.TextMuted)
+										})
+										ui.Row(c).Gap(5).AlignItems(ui.Center).Padding(3, 9).Radius(999).Background(t.Success.Alpha(0.14)).Children(func() {
+											ui.Icon(c, iconCheck).Size(11, 11).TextColor(successText)
+											ui.Text(c, "已解锁").FontSize(11.5).FontWeight(500).TextColor(successText)
+										})
+									} else {
+										label := "启用端到端加密"
+										if a.e2eeEnabled {
+											label = "解锁端到端加密"
+										}
+										ui.TextInput(c, &a.passphrase).Placeholder("输入加密口令").Label("口令").Grow(1)
+										if ui.Button(c, label).Key("e2ee").Disabled(a.busy || a.passphrase == "").FontSize(12.5).Padding(5, 11).Radius(7).Clicked() {
+											a.e2ee()
+										}
+									}
+								})
+							}
+						})
+						if a.account != "" && a.e2eeChecked && a.syncKey == nil {
+							footnote("本地优先：所有数据先写入本机。首次启用端到端加密会清空服务端旧明文日志并用本机当前数据重建加密快照；启用前请先在所有设备完成同步。")
+						} else {
+							footnote("本地优先：所有阅读进度、书签和笔记先保存于本机，云同步在后台静默进行。")
 						}
 					})
-					if !a.uploadBooks {
-						ui.Text(c, "关闭上传后仅同步元数据、进度和笔记，不传输本地书籍文件。").FontSize(12).TextColor(t.TextMuted)
+
+					// Section 2: Devices & Book File Upload.
+					if a.account != "" {
+						ui.Column(c).Gap(7).Children(func() {
+							sectionLabel("设备与书籍文件")
+							group(func() {
+								uploadOn := a.uploadBooks
+								ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(12, 16).Children(func() {
+									ui.Column(c).Gap(1).Grow(1).Children(func() {
+										ui.Text(c, "上传书籍文件").FontSize(13).FontWeight(500).TextColor(t.Text)
+										ui.Text(c, "关闭后仅同步元数据、阅读进度与笔记").FontSize(11.5).TextColor(t.TextMuted)
+									})
+									if ui.Switch(c.Key("toggle-upload-books"), &uploadOn).Disabled(a.busy).Changed() {
+										a.toggleBookUpload()
+									}
+								})
+								ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+								ui.Row(c).Padding(11, 16, 8, 16).AlignItems(ui.Center).Children(func() {
+									ui.Text(c, "已登录设备").FontSize(12.5).FontWeight(600).TextColor(t.TextMuted)
+									ui.Spacer(c)
+									if ghostTextButton(c, "devices-refresh", iconSync, "刷新", false, a.busy) {
+										a.loadDevices()
+									}
+								})
+								if len(a.devices) == 0 {
+									ui.Text(c, "暂无设备记录，可点击“刷新”获取。").FontSize(12.5).TextColor(t.TextMuted).Padding(0, 16, 14, 16)
+								}
+								for i, device := range a.devices {
+									d := device
+									if i > 0 {
+										ui.Box(c).FillWidth().Padding(0, 16).Children(func() {
+											ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+										})
+									}
+									sub := d.Platform
+									if d.LastSeenAt > 0 {
+										sub += " · 最近活跃 " + time.UnixMilli(d.LastSeenAt).Local().Format("2006-01-02 15:04")
+									}
+									ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(10, 16).Children(func() {
+										ui.Icon(c, iconLaptop).Size(15, 15).TextColor(t.TextMuted)
+										ui.Column(c).Gap(1).Grow(1).Children(func() {
+											ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+												ui.Text(c, d.Name).FontSize(13).FontWeight(500).TextColor(t.Text).SingleLine()
+												if d.Current {
+													ui.Text(c, "当前设备").FontSize(10.5).FontWeight(500).TextColor(t.Accent).Padding(1, 6).Radius(999).Background(t.Accent.Alpha(0.12))
+												}
+											})
+											ui.Text(c, sub).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+										})
+										if !d.Current {
+											if ui.Button(c, "吊销").Key("revoke-"+d.ID).Disabled(a.busy).FontSize(12).Padding(3, 10).TextColor(t.Danger).Radius(6).Clicked() {
+												a.revokeDevice(d.ID)
+											}
+										}
+									})
+								}
+							})
+						})
 					}
-					if len(a.devices) == 0 {
-						ui.Text(c, "还没有加载设备列表，可点击“刷新设备列表”。").FontSize(13).TextColor(t.TextMuted)
-					}
-					for _, device := range a.devices {
-						d := device
-						label := d.Name + " · " + d.Platform
-						if d.LastSeenAt > 0 {
-							label += " · 最近活跃 " + time.UnixMilli(d.LastSeenAt).Local().Format("2006-01-02 15:04")
-						}
-						if d.Current {
-							label += "（当前设备）"
-						}
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(6, 10).Background(t.SurfaceHover).Radius(8).Children(func() {
-							ui.Text(c, label).FontSize(13).Grow(1).SingleLine()
-							if !d.Current && ui.Button(c, "吊销").Key("revoke-"+d.ID).Disabled(a.busy).FontSize(12).Padding(3, 8).TextColor(t.Danger).Clicked() {
-								a.revokeDevice(d.ID)
+
+					// Section 3: AI Reading Assistant.
+					ui.Column(c).Gap(7).Children(func() {
+						sectionLabel("AI 阅读助手（可选）")
+						group(func() {
+							formRow("接口地址", func() {
+								ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label("接口地址").Grow(1)
+							})
+							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+							formRow("对话模型", func() {
+								ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label("对话模型").Grow(1)
+							})
+							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+							formRow("摘要模型", func() {
+								ui.TextInput(c, &a.aiSummary).Placeholder("留空使用对话模型").Label("摘要模型").Grow(1)
+							})
+							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+							formRow("向量模型", func() {
+								ui.TextInput(c, &a.aiEmbed).Placeholder("text-embedding-3-small（留空仅用当前节）").Label("向量模型").Grow(1)
+							})
+							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+							formRow("API 密钥", func() {
+								ui.TextInput(c, &a.aiKey).Placeholder("sk-…").Label("API 密钥").Grow(1)
+							})
+							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+							ui.Row(c).Padding(11, 16).Justify(ui.End).Children(func() {
+								if ui.PrimaryButton(c, "保存 AI 配置").Key("ai-save").Disabled(a.busy).FontSize(12.5).Padding(5, 14).Radius(7).Clicked() {
+									a.saveAIConfig()
+								}
+							})
+						})
+						footnote("密钥仅保存在本机，不参与云同步。配置向量模型后将启用全书语义检索与引用跳转。")
+					})
+
+					if a.lastSync != "" || a.status != "" {
+						ui.Row(c).AlignItems(ui.Center).Padding(0, 4).Children(func() {
+							if a.status != "" {
+								ui.Text(c, a.status).FontSize(12).TextColor(t.TextMuted).SingleLine()
+							}
+							ui.Spacer(c)
+							if a.lastSync != "" {
+								ui.Text(c, "上次同步 "+a.lastSync).FontSize(11.5).TextColor(p.TextTertiary)
 							}
 						})
 					}
-				}
-			})
-
-			card(func() {
-				ui.Text(c, "AI 阅读助手（可选，密钥只保存在本机，不参与同步）").FontSize(16).Bold()
-				ui.Row(c).Gap(12).AlignItems(ui.End).Wrap().Children(func() {
-					ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label("接口地址").Width(320)
-					ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label("对话模型").Width(200)
-					ui.TextInput(c, &a.aiSummary).Placeholder("留空使用对话模型").Label("摘要模型").Width(200)
-				})
-				ui.Row(c).Gap(12).AlignItems(ui.End).Wrap().Children(func() {
-					ui.TextInput(c, &a.aiEmbed).Placeholder("text-embedding-3-small（留空仅用当前节）").Label("向量模型").Width(320)
-					ui.TextInput(c, &a.aiKey).Placeholder("sk-…").Label("API 密钥").Width(280)
-					if ui.PrimaryButton(c, "保存 AI 配置").Key("ai-save").Disabled(a.busy).Clicked() {
-						a.saveAIConfig()
-					}
 				})
 			})
-
-			if a.lastSync != "" {
-				ui.Text(c, "上次同步 "+a.lastSync).FontSize(13).TextColor(t.TextMuted)
-			}
-			if a.status != "" {
-				ui.Text(c, a.status).FontSize(13).TextColor(t.Accent)
-			}
 		})
 	})
 }

@@ -1,0 +1,218 @@
+package ui
+
+import (
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"emberquire/internal/core"
+	"emberquire/internal/formats/epub"
+	"emberquire/internal/render"
+	esync "emberquire/internal/sync"
+	"emberquire/internal/testutil"
+	"github.com/egoist/mygo/ui"
+)
+
+func saveTestPNG(t *testing.T, dir, name string, tt *ui.Tester) {
+	t.Helper()
+	if dir == "" {
+		return
+	}
+	img := tt.Image()
+	if img == nil {
+		t.Fatalf("nil image for %s", name)
+	}
+	f, err := os.Create(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func sampleLibraryApp(t *testing.T) *App {
+	t.Helper()
+	bitmap, err := ui.DecodeBitmap(testutil.CoverPNG)
+	if err != nil {
+		t.Fatal(err)
+	}
+	books := []core.Book{
+		{ID: "b1", Title: "设计心理学", Author: "唐纳德·诺曼", Format: "epub", Path: "b1.epub", Cover: "covers/b1.png"},
+		{ID: "b2", Title: "深入理解计算机系统", Author: "Randal E. Bryant", Format: "pdf", Path: "b2.pdf"},
+		{ID: "b3", Title: "百年孤独", Author: "加西亚·马尔克斯", Format: "epub", Path: "b3.epub"},
+		{ID: "b4", Title: "沙丘", Author: "弗兰克·赫伯特", Format: "mobi", Path: ""},
+		{ID: "b5", Title: "人类简史", Author: "尤瓦尔·赫拉利", Format: "txt", Path: "b5.txt"},
+		{ID: "b6", Title: "代码简洁之道", Author: "Robert C. Martin", Format: "epub", Path: "b6.epub"},
+	}
+	return &App{
+		books:       books,
+		covers:      map[string]ui.ImageSource{"b1": bitmap},
+		shelves:     []core.Shelf{{ID: "s1", Name: "经典文学"}, {ID: "s2", Name: "技术书单"}},
+		shelfByBook: map[string]string{"b1": "s2", "b2": "s2", "b3": "s1", "b4": "s1"},
+		progressBy:  map[string]float64{"b1": 0.42, "b2": 0.18, "b3": 1.0, "b5": 0.65},
+		progressAt:  map[string]int64{"b1": 200, "b2": 100, "b3": 50, "b5": 150},
+		tagNames:    []string{"设计", "系统", "科幻"},
+		tagsBy:      map[string][]string{"b1": {"设计"}, "b2": {"系统"}, "b4": {"科幻"}},
+		account:     "reader@emberquire.app",
+		lastSync:    "12-21 00:25",
+		uploadBooks: true,
+	}
+}
+
+func sampleReaderApp(theme, panel string, settingsOpen bool) *App {
+	session := &render.Session{
+		Book:  core.Book{ID: "b1", Title: "设计心理学", Author: "唐纳德·诺曼", Format: "epub"},
+		Count: 12,
+		TOC: []epub.TOCEntry{
+			{Label: "第一章 日用品中的心理学", Index: 0},
+			{Label: "示能与意符", Index: 1, Depth: 1},
+			{Label: "概念模型", Index: 2, Depth: 1},
+			{Label: "第二章 日常操作心理学", Index: 3},
+			{Label: "行动的七个阶段", Index: 4, Depth: 1},
+		},
+	}
+	return &App{
+		reader:       session,
+		theme:        theme,
+		font:         "serif",
+		scale:        1.0,
+		leading:      1.85,
+		panel:        panel,
+		settingsOpen: settingsOpen,
+		status:       "阅读视图已加载",
+		page: render.NativePage{
+			Blocks: []render.NativeBlock{
+				{Kind: "heading", Level: 1, Text: "第一章 日用品中的心理学"},
+				{Kind: "paragraph", Text: "好的设计实际上比糟糕的设计更难被注意到，部分原因在于好的设计契合了我们的需求，从而让我们在不知不觉中完成工作。"},
+				{Kind: "quote", Text: "每当你在开门时推错了方向，或是找不到开关时，问题往往不在于你，而在于设计本身。"},
+				{Kind: "paragraph", Text: "优秀的产品设计依托两个核心特征：可发现性（Discoverability）和可理解性（Understanding）。可发现性回答的是“现在能做什么”，可理解性回答的是“该怎样使用它”。"},
+				{Kind: "heading", Level: 2, Text: "示能与意符"},
+				{Kind: "list", Text: "示能（Affordance）是物体属性与行动主体能力之间的关系。"},
+				{Kind: "list", Text: "意符（Signifier）则向使用者传达恰当的行动发生位置。"},
+			},
+		},
+		marks: []core.Bookmark{
+			{ID: "m1", BookID: "b1", Label: "第 1 章 · 示能定义", Locator: core.Locator{SpineIndex: 0}},
+			{ID: "m2", BookID: "b1", Label: "第 3 章 · 概念模型", Locator: core.Locator{SpineIndex: 2}},
+		},
+		notes: []core.Annotation{
+			{ID: "n1", BookID: "b1", Color: "yellow", Note: "好的设计应该是隐形的，不打扰用户达成目标。"},
+			{ID: "n2", BookID: "b1", Color: "blue", Source: "ai", Note: "本章围绕可发现性、意符与概念模型展开，强调人因视角。"},
+		},
+		chat: []core.Message{
+			{ID: "c1", Role: "user", Content: "示能和意符有什么本质区别？"},
+			{ID: "c2", Role: "assistant", Content: "示能是物体与人之间真实存在的互动可能性；意符则是用来提示这些可能性的信号或标记。", Citations: []core.Citation{{ChunkID: "1", Title: "示能与意符"}}},
+		},
+	}
+}
+
+func TestVisualViews(t *testing.T) {
+	outDir := os.Getenv("EMBERQUIRE_VISUAL_DIR")
+	if outDir != "" {
+		if err := os.MkdirAll(outDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Library Light & Dark
+	for _, tc := range []struct {
+		name string
+		dark bool
+	}{{"library-light.png", false}, {"library-dark.png", true}} {
+		a := sampleLibraryApp(t)
+		tt := ui.NewTester(a.view, 1180, 760)
+		tt.SetScale(2)
+		tt.SetDark(tc.dark)
+		tt.Frame()
+		if !tt.HasText("设计心理学") || !tt.HasText("百年孤独") {
+			t.Fatalf("%s missing books: %v", tc.name, tt.Texts())
+		}
+		saveTestPNG(t, outDir, tc.name, tt)
+	}
+
+	// Empty library
+	empty := &App{}
+	tt := ui.NewTester(empty.view, 1180, 760)
+	tt.SetScale(2)
+	tt.Frame()
+	saveTestPNG(t, outDir, "library-empty.png", tt)
+
+	// Reader Light (with TOC + Aa popover)
+	rLight := sampleReaderApp("light", "toc", true)
+	tt = ui.NewTester(rLight.view, 1180, 760)
+	tt.SetScale(2)
+	tt.Frame()
+	if !tt.HasText("第一章 日用品中的心理学") {
+		t.Fatalf("reader light missing heading: %v", tt.Texts())
+	}
+	saveTestPNG(t, outDir, "reader-light-aa.png", tt)
+
+	// Reader Sepia (with AI drawer)
+	rSepia := sampleReaderApp("sepia", "ai", false)
+	tt = ui.NewTester(rSepia.view, 1180, 760)
+	tt.SetScale(2)
+	tt.Frame()
+	saveTestPNG(t, outDir, "reader-sepia-ai.png", tt)
+
+	// Reader Dark (focused reading)
+	rDark := sampleReaderApp("dark", "", false)
+	tt = ui.NewTester(rDark.view, 1180, 760)
+	tt.SetScale(2)
+	tt.SetDark(true)
+	tt.Frame()
+	saveTestPNG(t, outDir, "reader-dark.png", tt)
+
+	// Reader Notes drawer
+	rNotes := sampleReaderApp("light", "notes", false)
+	tt = ui.NewTester(rNotes.view, 1180, 760)
+	tt.SetScale(2)
+	tt.Frame()
+	saveTestPNG(t, outDir, "reader-notes.png", tt)
+
+	// Account & Settings Light & Dark
+	for _, tc := range []struct {
+		name string
+		dark bool
+	}{{"account-light.png", false}, {"account-dark.png", true}} {
+		acct := sampleLibraryApp(t)
+		acct.screen = "account"
+		acct.syncServer = "https://sync.emberquire.app/v1"
+		acct.e2eeChecked = true
+		acct.e2eeEnabled = true
+		acct.syncKey = &esync.Key{}
+		acct.aiBase = "https://api.openai.com/v1"
+		acct.aiModel = "gpt-4o-mini"
+		acct.devices = []esync.Device{
+			{ID: "d1", Name: "MacBook Pro", Platform: "darwin", LastSeenAt: 1766246400000, Current: true},
+			{ID: "d2", Name: "iPhone 16 Pro", Platform: "ios", LastSeenAt: 1766200000000, Current: false},
+		}
+		tt := ui.NewTester(acct.view, 1180, 760)
+		tt.SetScale(2)
+		tt.SetDark(tc.dark)
+		tt.Frame()
+		if !tt.HasText("设置与同步") || !tt.HasText("MacBook Pro") {
+			t.Fatalf("%s missing settings content: %v", tc.name, tt.Texts())
+		}
+		saveTestPNG(t, outDir, tc.name, tt)
+	}
+
+	// Custom MyGo Confirm Dialog Light & Dark
+	for _, tc := range []struct {
+		name string
+		dark bool
+	}{{"dialog-light.png", false}, {"dialog-dark.png", true}} {
+		dlgApp := sampleLibraryApp(t)
+		dlgApp.deleteBook(core.Book{ID: "b4", Title: "Maple Tree Algorithm Notes", Format: "md"})
+		tt := ui.NewTester(dlgApp.view, 1180, 760)
+		tt.SetScale(2)
+		tt.SetDark(tc.dark)
+		tt.Frame()
+		if !tt.HasText("删除《Maple Tree Algorithm Notes》？") {
+			t.Fatalf("%s missing dialog title: %v", tc.name, tt.Texts())
+		}
+		saveTestPNG(t, outDir, tc.name, tt)
+	}
+}
