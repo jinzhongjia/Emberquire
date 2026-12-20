@@ -1,0 +1,182 @@
+package sync
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+// Client talks to the sync worker over HTTPS JSON.
+type Client struct {
+	BaseURL string // e.g. https://sync.emberquire.app/v1
+	Token   string // bearer access token
+	HTTP    *http.Client
+}
+
+func (c *Client) httpClient() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return &http.Client{Timeout: 30 * time.Second}
+}
+
+type HTTPError struct {
+	Status int
+	Body   string
+}
+
+func (e *HTTPError) Error() string { return fmt.Sprintf("sync http %d: %s", e.Status, e.Body) }
+
+func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
+	var reader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, reader)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return &HTTPError{Status: resp.StatusCode, Body: string(data)}
+	}
+	if out != nil {
+		return json.Unmarshal(data, out)
+	}
+	return nil
+}
+
+type WireOp struct {
+	OpID     string   `json:"op_id"`
+	DeviceID string   `json:"device_id"`
+	Entity   string   `json:"entity"`
+	EntityID string   `json:"entity_id"`
+	HLC      string   `json:"hlc"`
+	Kind     string   `json:"kind"`
+	Payload  Envelope `json:"payload"`
+}
+
+type SeqWireOp struct {
+	WireOp
+	Seq int64 `json:"seq"`
+}
+
+type PushResponse struct {
+	Cursor    int64    `json:"cursor"`
+	NextSeq   int64    `json:"next_seq"`
+	Accepted  int      `json:"accepted"`
+	Conflicts []WireOp `json:"conflicts"`
+}
+
+type PullResponse struct {
+	Ops     []SeqWireOp `json:"ops"`
+	NextSeq int64       `json:"next_seq"`
+	HasMore bool        `json:"has_more"`
+}
+
+func (c *Client) Push(ctx context.Context, deviceID string, ops []WireOp) (PushResponse, error) {
+	var out PushResponse
+	err := c.do(ctx, http.MethodPost, "/sync/push", map[string]any{"device_id": deviceID, "ops": ops}, &out)
+	return out, err
+}
+
+func (c *Client) Pull(ctx context.Context, since int64, limit int) (PullResponse, error) {
+	var out PullResponse
+	err := c.do(ctx, http.MethodGet, fmt.Sprintf("/sync/pull?since=%d&limit=%d", since, limit), nil, &out)
+	return out, err
+}
+
+type AuthCodeResponse struct {
+	OK      bool   `json:"ok"`
+	DevCode string `json:"dev_code,omitempty"`
+}
+
+func (c *Client) AuthCode(ctx context.Context, email string) (AuthCodeResponse, error) {
+	var out AuthCodeResponse
+	err := c.do(ctx, http.MethodPost, "/auth/code", map[string]string{"email": email}, &out)
+	return out, err
+}
+
+type VerifyResponse struct {
+	UserID       string `json:"user_id"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int    `json:"expires_in"`
+}
+
+func (c *Client) AuthVerify(ctx context.Context, email, code, deviceID, deviceName, platform string) (VerifyResponse, error) {
+	var out VerifyResponse
+	err := c.do(ctx, http.MethodPost, "/auth/verify", map[string]any{
+		"email":  email,
+		"code":   code,
+		"device": map[string]string{"id": deviceID, "name": deviceName, "platform": platform},
+	}, &out)
+	return out, err
+}
+
+func (c *Client) Refresh(ctx context.Context, refreshToken string) (VerifyResponse, error) {
+	var out VerifyResponse
+	err := c.do(ctx, http.MethodPost, "/auth/refresh", map[string]string{"refresh_token": refreshToken}, &out)
+	return out, err
+}
+
+// UploadBook stores the raw book file in R2 under its content hash.
+func (c *Client) UploadBook(ctx context.Context, hash, format string, size int64, body io.Reader) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, fmt.Sprintf("%s/books/%s?format=%s", c.BaseURL, hash, format), body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.ContentLength = size
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return &HTTPError{Status: resp.StatusCode, Body: string(data)}
+	}
+	return nil
+}
+
+// DownloadBook fetches the stored bytes for a content hash.
+func (c *Client) DownloadBook(ctx context.Context, hash string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/books/"+hash, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != 200 {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		return nil, &HTTPError{Status: resp.StatusCode, Body: string(data)}
+	}
+	return resp.Body, nil
+}
