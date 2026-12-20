@@ -434,6 +434,9 @@ func (a *App) view(c *ui.Context) {
 				if book.Path == "" {
 					ui.Text(c, "云端 · 首次打开时下载").TextColor(c.Theme().Accent)
 				}
+				if counts := a.markCounts[book.ID]; counts[0]+counts[1] > 0 {
+					ui.Text(c, fmt.Sprintf("书签 %d · 笔记 %d", counts[0], counts[1])).TextColor(c.Theme().TextMuted)
+				}
 				if percent := a.progressBy[book.ID]; percent > 0 {
 					ui.Text(c, fmt.Sprintf("读到 %.0f%%", percent*100)).TextColor(c.Theme().Accent)
 				}
