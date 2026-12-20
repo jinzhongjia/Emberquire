@@ -82,6 +82,7 @@ type App struct {
 	aiQuestion   string
 	aiBusy       bool
 	convID       string
+	convos       []core.Conversation
 	chat         []core.Message
 	hits         []core.SearchHit
 	search       bool

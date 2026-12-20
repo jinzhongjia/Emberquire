@@ -117,6 +117,17 @@ func (a *App) readerView(c *ui.Context) {
 			case "ai":
 				ui.Scroll(c).Width(320).Children(func() {
 					ui.Column(c).Gap(6).Children(func() {
+						if len(a.convos) > 1 {
+							for _, conv := range a.convos {
+								label := conv.Title
+								if conv.ID == a.convID {
+									label = "▸ " + label
+								}
+								if ui.Button(c, label).Key("conv-" + conv.ID).Disabled(a.busy || a.aiBusy).Clicked() {
+									a.selectChat(conv.ID)
+								}
+							}
+						}
 						ui.TextInput(c, &a.aiQuestion).Placeholder("对本" + unit + "提问…").Label("问题")
 						ui.Row(c).Gap(8).Children(func() {
 							if ui.PrimaryButton(c, "提问").Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Clicked() {
@@ -266,6 +277,7 @@ func (a *App) openBookAt(id string, index int) {
 		var notes []core.Annotation
 		var convID string
 		var chat []core.Message
+		var convs []core.Conversation
 		if err == nil {
 			a.active.Store(session)
 			if list, markErr := a.storage.Bookmarks(a.ctx, id); markErr == nil {
@@ -274,10 +286,13 @@ func (a *App) openBookAt(id string, index int) {
 			if list, noteErr := a.storage.Annotations(a.ctx, id); noteErr == nil {
 				notes = list
 			}
-			if convs, convErr := a.storage.Conversations(a.ctx, id); convErr == nil && len(convs) > 0 {
-				convID = convs[0].ID
-				if list, msgErr := a.storage.Messages(a.ctx, convID); msgErr == nil {
-					chat = list
+			if list, convErr := a.storage.Conversations(a.ctx, id); convErr == nil {
+				convs = list
+				if len(convs) > 0 {
+					convID = convs[0].ID
+					if list, msgErr := a.storage.Messages(a.ctx, convID); msgErr == nil {
+						chat = list
+					}
 				}
 			}
 		}
@@ -328,7 +343,7 @@ func (a *App) openBookAt(id string, index int) {
 			a.reader, a.webview = session, webview
 			a.marks = marks
 			a.notes = notes
-			a.convID, a.chat = convID, chat
+			a.convID, a.chat, a.convos = convID, chat, convs
 			a.busy, a.status = true, "正在载入阅读视图…"
 		})
 	}()
@@ -565,6 +580,9 @@ func (a *App) askAI() {
 				return
 			}
 			a.convID, a.chat = convID, chat
+			if len(a.convos) == 0 {
+				a.convos = []core.Conversation{{ID: convID}}
+			}
 			a.aiQuestion = ""
 			a.status = "AI 已回答"
 		})
@@ -973,6 +991,7 @@ func (a *App) newChat() {
 				return
 			}
 			a.convID, a.chat, a.aiLive = conv.ID, nil, ""
+			a.convos = append([]core.Conversation{conv}, a.convos...)
 			a.streamMu.Lock()
 			a.streamText = ""
 			a.streamMu.Unlock()
@@ -986,4 +1005,25 @@ func vertName(v bool) string {
 		return "竖排"
 	}
 	return "横排"
+}
+
+// selectChat loads a different conversation thread for this book.
+func (a *App) selectChat(id string) {
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		msgs, err := a.storage.Messages(a.ctx, id)
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "载入会话失败：" + err.Error()
+				return
+			}
+			a.convID, a.chat, a.aiLive = id, msgs, ""
+			a.streamMu.Lock()
+			a.streamText = ""
+			a.streamMu.Unlock()
+		})
+	}()
 }
