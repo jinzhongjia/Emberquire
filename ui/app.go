@@ -58,6 +58,8 @@ type App struct {
 	tagsBy       map[string][]string // bookID → tag names
 	tagNames     []string
 	tagBook      string // book currently receiving a tag
+	renameShelf  string // shelf currently being renamed
+	shelfDraft   string
 	editBook     string // book whose metadata is being edited
 	editTitle    string
 	editAuthor   string
@@ -327,6 +329,9 @@ func (a *App) view(c *ui.Context) {
 				if ui.Button(c, s.Name).Key("shelf-" + s.ID).Clicked() {
 					a.shelfFilter = s.ID
 				}
+				if a.shelfFilter == s.ID && ui.Button(c, "改").Key("renshelf-"+s.ID).Disabled(a.busy).Clicked() {
+					a.renameShelf, a.shelfDraft = s.ID, s.Name
+				}
 				if a.shelfFilter == s.ID && ui.Button(c, "×").Key("delshelf-"+s.ID).Disabled(a.busy).Clicked() {
 					a.deleteShelf(s.ID)
 				}
@@ -366,6 +371,18 @@ func (a *App) view(c *ui.Context) {
 				}
 				if ui.Button(c, "取消").Key("tag-cancel").Clicked() {
 					a.tagBook, a.tagDraft = "", ""
+				}
+			})
+		}
+		if a.renameShelf != "" {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "重命名分组：").TextColor(c.Theme().TextMuted)
+				ui.TextInput(c, &a.shelfDraft).Placeholder("分组名").Width(180)
+				if ui.PrimaryButton(c, "保存组名").Key("shelf-rename-save").Disabled(a.busy || strings.TrimSpace(a.shelfDraft) == "").Clicked() {
+					a.saveShelfName()
+				}
+				if ui.Button(c, "取消改名").Key("shelf-rename-cancel").Clicked() {
+					a.renameShelf = ""
 				}
 			})
 		}
@@ -1067,4 +1084,35 @@ func (a *App) bookMatches(book core.Book, query string) bool {
 		}
 	}
 	return false
+}
+
+// saveShelfName persists a shelf rename and syncs the shelf entity.
+func (a *App) saveShelfName() {
+	id, name := a.renameShelf, strings.TrimSpace(a.shelfDraft)
+	if id == "" || name == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.RenameShelf(a.ctx, id, name)
+		if err == nil {
+			a.kickSync()
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "重命名失败：" + err.Error()
+				return
+			}
+			for i := range a.shelves {
+				if a.shelves[i].ID == id {
+					a.shelves[i].Name = name
+				}
+			}
+			a.renameShelf = ""
+			a.status = "已重命名为 " + name
+		})
+	}()
 }
