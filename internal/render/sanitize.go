@@ -79,7 +79,7 @@ func sanitize(data []byte, chapter string, session *Session) ([]byte, error) {
 		head.InsertBefore(meta, head.FirstChild)
 		css := session.CSS
 		if css == "" {
-			css = ReaderCSS(1, "", "")
+			css = ReaderCSS(1, "", "", 0)
 		}
 		style := &html.Node{Type: html.ElementNode, Data: "style"}
 		style.AppendChild(&html.Node{Type: html.TextNode, Data: css})

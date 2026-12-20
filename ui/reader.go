@@ -176,17 +176,20 @@ func (a *App) readerView(c *ui.Context) {
 				a.moveReader(position + 1)
 			}
 			if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).Clicked() {
-				a.changeStyle(a.scale-0.1, a.theme, a.font)
+				a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading)
 			}
 			if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).Clicked() {
-				a.changeStyle(a.scale+0.1, a.theme, a.font)
+				a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading)
 			}
 			if session.Book.Format != "pdf" && session.Book.Format != "cbz" && session.Book.Format != "cbr" {
 				if ui.Button(c, "主题:"+themeName(a.theme)).Key("theme").Clicked() {
-					a.changeStyle(a.scale, nextTheme(a.theme), a.font)
+					a.changeStyle(a.scale, nextTheme(a.theme), a.font, a.leading)
 				}
 				if ui.Button(c, "字体:"+fontName(a.font)).Key("font").Clicked() {
-					a.changeStyle(a.scale, a.theme, nextFont(a.font))
+					a.changeStyle(a.scale, a.theme, nextFont(a.font), a.leading)
+				}
+				if ui.Button(c, "行距:"+leadingName(a.leading)).Key("leading").Clicked() {
+					a.changeStyle(a.scale, a.theme, a.font, nextLeading(a.leading))
 				}
 			}
 			ui.Text(c, a.status).TextColor(c.Theme().TextMuted)
@@ -762,12 +765,34 @@ func nextFont(font string) string {
 	return "serif"
 }
 
-func (a *App) changeStyle(scale float64, theme, font string) {
+var leadingOrder = []float64{0, 1.5, 2.3}
+
+func leadingName(leading float64) string {
+	switch {
+	case leading <= 1.6 && leading > 0:
+		return "紧凑"
+	case leading >= 2.2:
+		return "宽松"
+	}
+	return "标准"
+}
+
+func nextLeading(leading float64) float64 {
+	for i, value := range leadingOrder {
+		if leadingName(value) == leadingName(leading) {
+			return leadingOrder[(i+1)%len(leadingOrder)]
+		}
+	}
+	return 0
+}
+
+func (a *App) changeStyle(scale float64, theme, font string, leading float64) {
 	a.scale = max(0.6, min(scale, 2))
 	a.theme = theme
 	a.font = font
+	a.leading = leading
 	a.styleN++
-	css := render.ReaderCSS(a.scale, a.theme, a.font)
+	css := render.ReaderCSS(a.scale, a.theme, a.font, a.leading)
 	if a.reader != nil {
 		a.reader.SetCSS(css)
 		a.reader.SetZoom(a.scale)
@@ -776,13 +801,14 @@ func (a *App) changeStyle(scale float64, theme, font string) {
 			_ = a.webview.Page().LoadURL(url)
 		}
 	}
-	scale, theme, font = a.scale, a.theme, a.font
+	scale, theme, font, leading = a.scale, a.theme, a.font, a.leading
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font_scale", strconv.FormatFloat(scale, 'g', -1, 64))
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.theme", theme)
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font", font)
+		_ = a.storage.SetSyncedSetting(a.ctx, "reader.line_height", strconv.FormatFloat(leading, 'g', -1, 64))
 		a.kickSync()
 	}()
 }

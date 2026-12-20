@@ -82,6 +82,7 @@ type App struct {
 	passphrase   string
 	scale        float64
 	font         string
+	leading      float64
 	sliderFor    int
 	sliderPos    float64
 	theme        string
@@ -109,6 +110,11 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 	}
 	if font, err := storage.Setting(ctx, "reader.font"); err == nil {
 		a.font = font
+	}
+	if leading, err := storage.Setting(ctx, "reader.line_height"); err == nil {
+		if value, perr := strconv.ParseFloat(leading, 64); perr == nil {
+			a.leading = value
+		}
 	}
 	if sort, err := storage.Setting(ctx, "shelf.sort"); err == nil {
 		a.sortBy = sort

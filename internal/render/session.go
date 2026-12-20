@@ -58,7 +58,8 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 	}
 	session := &Session{Book: book, Token: strings.ToLower(ulid.Make().String()), file: file, storage: storage, timedAt: time.Now()}
 	scale, _ := strconv.ParseFloat(setting(ctx, storage, "reader.font_scale"), 64)
-	session.CSS = ReaderCSS(scale, setting(ctx, storage, "reader.theme"), setting(ctx, storage, "reader.font"))
+	leading, _ := strconv.ParseFloat(setting(ctx, storage, "reader.line_height"), 64)
+	session.CSS = ReaderCSS(scale, setting(ctx, storage, "reader.theme"), setting(ctx, storage, "reader.font"), leading)
 	session.zoom = 1
 	if scale > 0 {
 		session.zoom = max(0.5, min(scale, 3))
