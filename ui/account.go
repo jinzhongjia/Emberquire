@@ -167,8 +167,18 @@ func (a *App) startSync() {
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.syncCancel = cancel
-	a.engine.Store(esync.NewEngine(a.storage, client, a.syncKey, device))
-	go a.engine.Load().Run(ctx)
+	engine := esync.NewEngine(a.storage, client, a.syncKey, device)
+	engine.OnSync = func() {
+		books, err := a.storage.Books(context.Background())
+		a.window.Update(func() {
+			if err == nil {
+				a.books = books
+			}
+			a.refreshShelfData()
+		})
+	}
+	a.engine.Store(engine)
+	go engine.Run(ctx)
 }
 
 func (a *App) kickSync() {
