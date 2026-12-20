@@ -27,8 +27,9 @@ func FontStack(name string) string {
 // ReaderCSS builds the stylesheet served with each chapter. theme is
 // "light", "dark", "sepia" or anything else for the system default.
 // font is a FontStack name; empty falls back to serif. lineHeight is
-// clamped to 1.2–3, zero selects the default.
-func ReaderCSS(scale float64, theme, font string, lineHeight float64) string {
+// clamped to 1.2–3, zero selects the default. vertical switches the body
+// to vertical-rl for CJK vertical reading.
+func ReaderCSS(scale float64, theme, font string, lineHeight float64, vertical bool) string {
 	if scale < 0.6 || scale > 2 || math.IsNaN(scale) {
 		scale = 1
 	}
@@ -50,5 +51,9 @@ func ReaderCSS(scale float64, theme, font string, lineHeight float64) string {
 	if bg != "" {
 		colors = fmt.Sprintf("background:%s;color:%s;", bg, fg)
 	}
-	return fmt.Sprintf("html{color-scheme:%s}body{max-width:48rem;margin:0 auto;padding:2rem;font:%dpx/%.2f %s;overflow-wrap:anywhere;%s}img{max-width:100%%;height:auto}pre{white-space:pre-wrap}", scheme, size, lineHeight, FontStack(font), colors)
+	writing := ""
+	if vertical {
+		writing = "writing-mode:vertical-rl;max-width:none;max-height:100vh;height:100vh;box-sizing:border-box;"
+	}
+	return fmt.Sprintf("html{color-scheme:%s}body{max-width:48rem;margin:0 auto;padding:2rem;font:%dpx/%.2f %s;overflow-wrap:anywhere;%s%s}img{max-width:100%%;max-height:100%%;height:auto}pre{white-space:pre-wrap}", scheme, size, lineHeight, FontStack(font), writing, colors)
 }
