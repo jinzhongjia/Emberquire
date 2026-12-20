@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,11 @@ type Client struct {
 	BaseURL string // e.g. https://sync.emberquire.app/v1
 	Token   string // bearer access token
 	HTTP    *http.Client
+
+	// RefreshToken enables transparent access-token renewal: a 401 response
+	// triggers one refresh + retry. OnTokens persists rotated tokens.
+	RefreshToken string
+	OnTokens     func(access, refresh string)
 }
 
 func (c *Client) httpClient() *http.Client {
@@ -32,6 +38,23 @@ type HTTPError struct {
 func (e *HTTPError) Error() string { return fmt.Sprintf("sync http %d: %s", e.Status, e.Body) }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
+	err := c.doOnce(ctx, method, path, body, out)
+	var herr *HTTPError
+	if err == nil || !errors.As(err, &herr) || herr.Status != http.StatusUnauthorized || c.RefreshToken == "" {
+		return err
+	}
+	resp, rerr := c.Refresh(ctx, c.RefreshToken)
+	if rerr != nil {
+		return err
+	}
+	c.Token, c.RefreshToken = resp.AccessToken, resp.RefreshToken
+	if c.OnTokens != nil {
+		c.OnTokens(resp.AccessToken, resp.RefreshToken)
+	}
+	return c.doOnce(ctx, method, path, body, out)
+}
+
+func (c *Client) doOnce(ctx context.Context, method, path string, body any, out any) error {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -134,6 +157,10 @@ func (c *Client) AuthVerify(ctx context.Context, email, code, deviceID, deviceNa
 		"device": map[string]string{"id": deviceID, "name": deviceName, "platform": platform},
 	}, &out)
 	return out, err
+}
+
+func (c *Client) Logout(ctx context.Context) error {
+	return c.do(ctx, http.MethodPost, "/auth/logout", nil, nil)
 }
 
 func (c *Client) Refresh(ctx context.Context, refreshToken string) (VerifyResponse, error) {
