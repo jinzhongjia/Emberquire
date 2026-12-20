@@ -28,6 +28,9 @@ func (s *Store) AddBookmark(ctx context.Context, bookID string, loc core.Locator
 	if _, err := tx.ExecContext(ctx, "INSERT INTO bookmarks (id, book_id, locator, label, hlc, created_at) VALUES (?, ?, ?, ?, ?, ?)", mark.ID, bookID, string(data), label, hlc, mark.CreatedAt.UnixMilli()); err != nil {
 		return mark, err
 	}
+	if err := markEntity(ctx, tx, "bookmark", mark.ID, hlc); err != nil {
+		return mark, err
+	}
 	if err := enqueue(ctx, tx, "bookmark", mark.ID, hlc, "upsert", mark); err != nil {
 		return mark, err
 	}
@@ -75,6 +78,9 @@ func (s *Store) DeleteBookmark(ctx context.Context, id string) error {
 		if err == nil {
 			err = sql.ErrNoRows
 		}
+		return err
+	}
+	if err := markEntity(ctx, tx, "bookmark", id, hlc); err != nil {
 		return err
 	}
 	if err := enqueue(ctx, tx, "bookmark", id, hlc, "delete", struct {

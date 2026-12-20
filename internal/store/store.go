@@ -25,7 +25,10 @@ var migration0001 string
 //go:embed migrations/0002_bookmarks.sql
 var migration0002 string
 
-var migrations = []string{migration0001, migration0002}
+//go:embed migrations/0003_sync.sql
+var migration0003 string
+
+var migrations = []string{migration0001, migration0002, migration0003}
 
 type Store struct{ db *sql.DB }
 
@@ -109,6 +112,11 @@ func revision(ctx context.Context, tx *sql.Tx) (string, error) {
 		return "", err
 	}
 	return hlc + "@" + device, nil
+}
+
+func markEntity(ctx context.Context, tx *sql.Tx, entity, id, hlc string) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO entities VALUES (?, ?, ?) ON CONFLICT(entity, entity_id) DO UPDATE SET hlc = excluded.hlc", entity, id, hlc)
+	return err
 }
 
 func enqueue(ctx context.Context, tx *sql.Tx, entity, id, hlc, kind string, payload any) error {
@@ -196,6 +204,9 @@ func (s *Store) SaveProgress(ctx context.Context, bookID string, loc core.Locato
 	if err != nil {
 		return err
 	}
+	if err := markEntity(ctx, tx, "progress", bookID, hlc); err != nil {
+		return err
+	}
 	if err := enqueue(ctx, tx, "progress", bookID, hlc, "upsert", struct {
 		BookID  string       `json:"bookId"`
 		Locator core.Locator `json:"locator"`
@@ -234,6 +245,32 @@ func (s *Store) Setting(ctx context.Context, key string) (string, error) {
 func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	_, err := s.db.ExecContext(ctx, "INSERT INTO sync_state VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", key, value)
 	return err
+}
+
+// SetSyncedSetting stores a user-facing preference and records it for sync.
+func (s *Store) SetSyncedSetting(ctx context.Context, key, value string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO sync_state VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", key, value); err != nil {
+		return err
+	}
+	if err := markEntity(ctx, tx, "setting", key, hlc); err != nil {
+		return err
+	}
+	if err := enqueue(ctx, tx, "setting", key, hlc, "upsert", struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}{key, value}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Search(ctx context.Context, query string) ([]core.SearchHit, error) {
@@ -288,6 +325,9 @@ func (s *Store) DeleteBook(ctx context.Context, id string) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM book_fts WHERE book_id = ?", id); err != nil {
+		return err
+	}
+	if err := markEntity(ctx, tx, "book", id, hlc); err != nil {
 		return err
 	}
 	if err := enqueue(ctx, tx, "book", id, hlc, "delete", struct {
