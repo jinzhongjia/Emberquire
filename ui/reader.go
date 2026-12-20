@@ -1102,3 +1102,38 @@ func (a *App) applySyncedStyle() {
 		_ = a.webview.Page().LoadURL(url)
 	}
 }
+
+// deleteChat removes a conversation thread locally and via sync.
+func (a *App) deleteChat(id string) {
+	session := a.reader
+	if session == nil {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.DeleteConversation(a.ctx, id)
+		var convs []core.Conversation
+		if err == nil {
+			a.kickSync()
+			convs, _ = a.storage.Conversations(a.ctx, session.Book.ID)
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "删除会话失败：" + err.Error()
+				return
+			}
+			a.convos = convs
+			if a.convID == id {
+				a.convID, a.chat = "", nil
+				if len(convs) > 0 {
+					a.convID = convs[0].ID
+					a.chat, _ = a.storage.Messages(a.ctx, a.convID)
+				}
+			}
+			a.status = "会话已删除。"
+		})
+	}()
+}
