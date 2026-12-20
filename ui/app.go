@@ -291,6 +291,9 @@ func (a *App) view(c *ui.Context) {
 				if ui.Button(c, s.Name).Key("shelf-" + s.ID).Clicked() {
 					a.shelfFilter = s.ID
 				}
+				if a.shelfFilter == s.ID && ui.Button(c, "×").Key("delshelf-"+s.ID).Disabled(a.busy).Clicked() {
+					a.deleteShelf(s.ID)
+				}
 			}
 			ui.TextInput(c, &a.newShelf).Placeholder("新分组名").Width(160)
 			if ui.Button(c, "新建分组").Key("shelf-new").Disabled(a.busy || strings.TrimSpace(a.newShelf) == "").Clicked() {
@@ -790,6 +793,38 @@ func (a *App) markFinished(bookID string) {
 			}
 			a.progressBy[bookID] = 1
 			a.status = "已标记读完。"
+		})
+	}()
+}
+
+// deleteShelf removes the active shelf; its member rows stay untouched
+// and re-resolve to unshelved.
+func (a *App) deleteShelf(id string) {
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.DeleteShelf(a.ctx, id)
+		if err == nil {
+			a.kickSync()
+		}
+		shelves, loadErr := a.storage.Shelves(a.ctx)
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "删除分组失败：" + err.Error()
+				return
+			}
+			if loadErr == nil {
+				a.shelves = shelves
+			}
+			a.shelfFilter = ""
+			for bookID, shelfID := range a.shelfByBook {
+				if shelfID == id {
+					delete(a.shelfByBook, bookID)
+				}
+			}
+			a.status = "已删除分组。"
 		})
 	}()
 }
