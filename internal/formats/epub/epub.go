@@ -21,9 +21,16 @@ type Publication struct {
 	Author   string
 	Language string
 	Spine    []string
+	TOC      []TOCEntry
 	cover    string
 	files    map[string]*zip.File
 	media    map[string]string
+}
+
+type TOCEntry struct {
+	Label string
+	Index int
+	Depth int
 }
 
 type packageDocument struct {
@@ -43,9 +50,12 @@ type packageDocument struct {
 		MediaType  string `xml:"media-type,attr"`
 		Properties string `xml:"properties,attr"`
 	} `xml:"manifest>item"`
-	Spine []struct {
-		ID string `xml:"idref,attr"`
-	} `xml:"spine>itemref"`
+	Spine struct {
+		TOC  string `xml:"toc,attr"`
+		Refs []struct {
+			ID string `xml:"idref,attr"`
+		} `xml:"itemref"`
+	} `xml:"spine"`
 }
 
 func Open(reader io.ReaderAt, size int64) (*Publication, error) {
@@ -153,7 +163,7 @@ func Open(reader io.ReaderAt, size int64) (*Publication, error) {
 	if name, exists := ids[coverID]; exists && coverMedia(book.media[name]) {
 		book.cover = name
 	}
-	for _, ref := range doc.Spine {
+	for _, ref := range doc.Spine.Refs {
 		name, exists := ids[ref.ID]
 		if !exists || book.media[name] != "application/xhtml+xml" {
 			return nil, errors.New("invalid EPUB spine item")
@@ -163,6 +173,7 @@ func Open(reader io.ReaderAt, size int64) (*Publication, error) {
 	if len(book.Spine) == 0 {
 		return nil, errors.New("EPUB has no readable chapters")
 	}
+	book.buildTOC(&doc, ids)
 	return book, nil
 }
 

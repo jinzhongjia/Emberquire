@@ -29,6 +29,7 @@ type Session struct {
 	Book    core.Book
 	Token   string
 	Count   int
+	TOC     []epub.TOCEntry
 	mu      sync.RWMutex
 	index   int
 	file    *os.File
@@ -54,6 +55,7 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		session.epub, err = epub.Open(file, info.Size())
 		if err == nil {
 			session.Count = len(session.epub.Spine)
+			session.TOC = session.epub.TOC
 		}
 	case "pdf":
 		session.pdf, err = pdf.Open(ctx, file, info.Size())

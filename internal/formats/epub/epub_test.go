@@ -149,6 +149,51 @@ func TestCover(t *testing.T) {
 	})
 }
 
+func TestTOC(t *testing.T) {
+	t.Run("nav document", func(t *testing.T) {
+		files := fixture()
+		files["OPS/content.opf"] = strings.Replace(files["OPS/content.opf"], "</manifest>", `<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest>`, 1)
+		files["OPS/nav.xhtml"] = `<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="chapters/第一章.xhtml">第一章</a><ol><li><a href="second.xhtml#part">第二节</a></li></ol></li></ol></nav></body></html>`
+		data := archive(t, files)
+		book, err := Open(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []TOCEntry{{Label: "第一章", Index: 0, Depth: 0}, {Label: "第二节", Index: 1, Depth: 1}}
+		if len(book.TOC) != len(want) {
+			t.Fatalf("toc: %+v", book.TOC)
+		}
+		for i, entry := range want {
+			if book.TOC[i] != entry {
+				t.Fatalf("toc[%d]: %+v", i, book.TOC[i])
+			}
+		}
+	})
+	t.Run("ncx fallback", func(t *testing.T) {
+		files := fixture()
+		files["OPS/content.opf"] = strings.Replace(files["OPS/content.opf"], "</manifest>", `<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>`, 1)
+		files["OPS/toc.ncx"] = `<ncx><navMap><navPoint><navLabel><text>第一章</text></navLabel><content src="chapters/第一章.xhtml"/><navPoint><navLabel><text>小节</text></navLabel><content src="second.xhtml"/></navPoint></navPoint></navMap></ncx>`
+		data := archive(t, files)
+		book, err := Open(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(book.TOC) != 2 || book.TOC[0].Label != "第一章" || book.TOC[0].Index != 0 || book.TOC[1].Label != "小节" || book.TOC[1].Index != 1 || book.TOC[1].Depth != 1 {
+			t.Fatalf("toc: %+v", book.TOC)
+		}
+	})
+	t.Run("no toc", func(t *testing.T) {
+		data := archive(t, fixture())
+		book, err := Open(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(book.TOC) != 0 {
+			t.Fatalf("toc: %+v", book.TOC)
+		}
+	})
+}
+
 func FuzzOpen(f *testing.F) {
 	f.Add([]byte("not a zip"))
 	f.Fuzz(func(t *testing.T, data []byte) {
