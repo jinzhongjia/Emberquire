@@ -295,6 +295,7 @@ func (a *App) openBookAt(id string, index int) {
 				})
 				return
 			}
+			a.markBookUploaded(book.Hash)
 		}
 		session, err := render.Open(a.ctx, a.library, a.storage, id)
 		if err == nil && index >= 0 {

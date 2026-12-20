@@ -234,7 +234,7 @@ func (a *App) uploadPendingBooks() error {
 		if book.Path == "" || len(book.Hash) != 64 {
 			continue
 		}
-		if v, _ := a.storage.Setting(a.ctx, "sync.uploaded."+book.Hash); v == "1" {
+		if a.bookUploaded(book.Hash) {
 			continue
 		}
 		_, file, err := a.library.OpenBook(a.ctx, book.ID)
@@ -246,9 +246,41 @@ func (a *App) uploadPendingBooks() error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", book.Title, err)
 		}
-		_ = a.storage.SetSetting(a.ctx, "sync.uploaded."+book.Hash, "1")
+		a.markBookUploaded(book.Hash)
 	}
 	return nil
+}
+
+// uploadScope identifies the signed-in server and account so upload
+// deduplication does not leak across accounts or servers.
+func (a *App) uploadScope() string {
+	server := strings.TrimSuffix(strings.TrimSpace(a.syncServer), "/")
+	if server == "" {
+		server, _ = a.storage.Setting(a.ctx, "sync.base_url")
+	}
+	account := strings.TrimSpace(a.account)
+	if account == "" {
+		account, _ = a.storage.Setting(a.ctx, "sync.account")
+	}
+	return server + "|" + account
+}
+
+// bookUploaded reports whether this book file was already uploaded to the
+// currently signed-in server and account.
+func (a *App) bookUploaded(hash string) bool {
+	if len(hash) != 64 {
+		return false
+	}
+	v, _ := a.storage.Setting(a.ctx, "sync.uploaded."+a.uploadScope()+"."+hash)
+	return v == "1"
+}
+
+// markBookUploaded records that the server already holds this book file.
+func (a *App) markBookUploaded(hash string) {
+	if len(hash) != 64 {
+		return
+	}
+	_ = a.storage.SetSetting(a.ctx, "sync.uploaded."+a.uploadScope()+"."+hash, "1")
 }
 
 func (a *App) logout() {
