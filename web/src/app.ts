@@ -7,9 +7,9 @@ type Book = { id: string; title: string; author: string; format: string; hash: s
 type Session = { base: string; access: string; refresh: string; device: string };
 
 type Reader =
-  | { kind: "epub"; book: EpubBook; index: number }
-  | { kind: "text"; pages: string[]; index: number }
-  | { kind: "comic"; pages: string[]; index: number };
+  | { kind: "epub"; book: EpubBook; index: number; meta: Book }
+  | { kind: "text"; pages: string[]; index: number; meta: Book }
+  | { kind: "comic"; pages: string[]; index: number; meta: Book };
 let reader: Reader | null = null;
 let comicFiles: Map<string, Uint8Array> | null = null;
 let comicBlob: string | null = null;
@@ -183,7 +183,7 @@ async function login() {
   const base = input("server").value.trim().replace(/\/$/, "");
   const email = input("email").value.trim();
   const code = input("code").value.trim();
-  const device = `web-${Math.random().toString(36).slice(2, 12)}`;
+  const device = ulid();
   const resp = await fetch(`${base}/auth/verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -220,17 +220,17 @@ async function openReader(book: Book) {
   try {
     if (book.format === "epub") {
       const epub = await EpubBook.open(bytes);
-      reader = { kind: "epub", book: epub, index: 0 };
+      reader = { kind: "epub", book: epub, index: 0, meta: book };
     } else if (book.format === "cbz") {
       const files = await unzip(bytes);
       const isImage = /\.(jpe?g|png|gif|webp|avif|bmp)$/i;
       const pages = [...files.keys()].filter((n) => isImage.test(n)).sort();
       if (pages.length === 0) throw new Error("压缩包里没有图片页");
       comicFiles = files;
-      reader = { kind: "comic", pages, index: 0 };
+      reader = { kind: "comic", pages, index: 0, meta: book };
     } else {
       const text = decodeText(bytes);
-      reader = { kind: "text", pages: text.split(/\n\s*\n/).filter((p) => p.trim()), index: 0 };
+      reader = { kind: "text", pages: text.split(/\n\s*\n/).filter((p) => p.trim()), index: 0, meta: book };
     }
   } catch (err) {
     note(`无法打开：${err}`);
@@ -281,6 +281,79 @@ function moveReader(delta: number) {
   const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
   reader.index = Math.max(0, Math.min(total - 1, reader.index + delta));
   showPage();
+  void pushProgress(reader.meta, reader.index, total);
+}
+
+// --- Progress sync -----------------------------------------------------
+
+const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+function ulid(): string {
+  let t = Date.now(), out = "";
+  for (let i = 0; i < 10; i++) {
+    out = B32[t % 32] + out;
+    t = Math.floor(t / 32);
+  }
+  const rand = crypto.getRandomValues(new Uint8Array(10));
+  for (const b of rand) out += B32[b % 32] + B32[Math.floor(b / 32) % 32];
+  return out.slice(0, 26);
+}
+
+function hlc(): string {
+  const key = "eq.hlc";
+  let prev = { p: 0, l: 0 };
+  try {
+    prev = JSON.parse(localStorage.getItem(key) ?? "null") ?? prev;
+  } catch { /* fresh */ }
+  let { p, l } = prev;
+  const now = Date.now();
+  if (now > p) {
+    p = now;
+    l = 0;
+  } else {
+    l = (l + 1) & 0xffffffff;
+    if (l === 0) p++;
+  }
+  localStorage.setItem(key, JSON.stringify({ p, l }));
+  const device = state.session?.device ?? ulid();
+  return `${p.toString(16).padStart(16, "0")}-${l.toString(16).padStart(8, "0")}@${device}`;
+}
+
+// pushProgress reports the current reading position to the sync worker.
+async function pushProgress(book: Book, index: number, total: number) {
+  const s = state.session;
+  if (!s) return;
+  if (!/^[0-9A-Z]{26}$/.test(s.device)) {
+    s.device = ulid();
+    saveSession(s);
+  }
+  const pagey = book.format === "pdf" || book.format === "cbz" || book.format === "cbr";
+  const locator: Record<string, unknown> = {
+    kind: book.format,
+    percent: Math.min(1, (index + 1) / total),
+  };
+  if (pagey) {
+    locator.page = index;
+  } else {
+    locator.spineIndex = index;
+  }
+  const op = {
+    op_id: ulid(),
+    device_id: s.device,
+    entity: "progress",
+    entity_id: book.id,
+    hlc: hlc(),
+    kind: "upsert",
+    payload: { v: 1, n: "", c: btoa(JSON.stringify({ bookId: book.id, locator })) },
+  };
+  try {
+    await api("/sync/push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id: s.device, ops: [op] }),
+    });
+  } catch {
+    // progress is best-effort; the next desktop pull reconciles anyway
+  }
 }
 
 function closeReader() {
