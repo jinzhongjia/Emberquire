@@ -44,8 +44,8 @@ func New(root string, storage *store.Store) *Library { return &Library{root: roo
 
 func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	ext := strings.ToLower(filepath.Ext(path))
-	if ext != ".epub" && ext != ".pdf" && ext != ".txt" && ext != ".mobi" && ext != ".azw3" && ext != ".cbz" && ext != ".cbr" && ext != ".fb2" {
-		return false, errors.New("import supports EPUB, PDF, TXT, MOBI, AZW3, CBZ, CBR and FB2 only")
+	if ext != ".epub" && ext != ".pdf" && ext != ".txt" && ext != ".mobi" && ext != ".azw3" && ext != ".cbz" && ext != ".cbr" && ext != ".fb2" && ext != ".md" && ext != ".markdown" && ext != ".html" && ext != ".htm" {
+		return false, errors.New("import supports EPUB, PDF, TXT, MD, HTML, MOBI, AZW3, CBZ, CBR and FB2 only")
 	}
 	source, err := os.Open(path)
 	if err != nil {
@@ -146,6 +146,22 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		for i, section := range doc.Sections {
 			chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: section.Title, Text: section.Title + " " + section.Text})
 		}
+	case ".md", ".markdown":
+		doc, err := text.OpenMarkdown(temp, size)
+		if err != nil {
+			return false, err
+		}
+		for i, section := range doc.Sections {
+			chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: section.Title, Text: section.Title + " " + section.Text})
+		}
+	case ".html", ".htm":
+		doc, err := text.OpenHTML(temp, size)
+		if err != nil {
+			return false, err
+		}
+		for i, section := range doc.Sections {
+			chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: section.Title, Text: section.Title + " " + section.Text})
+		}
 	case ".fb2":
 		doc, err := fb2.Open(temp, size)
 		if err != nil {
@@ -201,6 +217,12 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	format := strings.TrimPrefix(ext, ".")
 	if format == "azw3" {
 		format = "mobi"
+	}
+	if format == "markdown" {
+		format = "md"
+	}
+	if format == "htm" {
+		format = "html"
 	}
 	digest := hex.EncodeToString(hash.Sum(nil))
 	relative := filepath.Join("books", digest[:2], digest+ext)

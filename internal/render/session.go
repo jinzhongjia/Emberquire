@@ -116,6 +116,22 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 				session.TOC = append(session.TOC, epub.TOCEntry{Label: section.Title, Index: i})
 			}
 		}
+	case "md":
+		session.text, err = text.OpenMarkdown(file, info.Size())
+		if err == nil {
+			session.Count = len(session.text.Sections)
+			for i, section := range session.text.Sections {
+				session.TOC = append(session.TOC, epub.TOCEntry{Label: section.Title, Index: i})
+			}
+		}
+	case "html":
+		session.text, err = text.OpenHTML(file, info.Size())
+		if err == nil {
+			session.Count = len(session.text.Sections)
+			for i, section := range session.text.Sections {
+				session.TOC = append(session.TOC, epub.TOCEntry{Label: section.Title, Index: i})
+			}
+		}
 	case "fb2":
 		var doc *fb2.Document
 		doc, err = fb2.Open(file, info.Size())
