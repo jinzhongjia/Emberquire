@@ -122,20 +122,20 @@ func TestDesktopReader(t *testing.T) {
 		run("press", "key="+book.ID, "--settle")
 		run("wait", "--text", "阅读视图已加载")
 		snapshot := run("snapshot", "--full")
-		if !strings.Contains(snapshot, "webview") || !strings.Contains(snapshot, "1 / 2") {
+		if strings.Contains(snapshot, "webview") || !strings.Contains(snapshot, "1 / 2") {
 			t.Fatalf("unexpected reader: %s", snapshot)
+		}
+		if book.Format == "epub" && !strings.Contains(snapshot, "本地优先") {
+			t.Fatalf("EPUB page text missing: %s", snapshot)
 		}
 		run("press", "key=next", "--settle")
 		run("wait", "--text", "阅读视图已加载")
-		if snapshot := run("snapshot"); !strings.Contains(snapshot, "2 / 2") {
-			t.Fatalf("navigation failed: %s", snapshot)
+		next := run("snapshot", "--full")
+		if !strings.Contains(next, "2 / 2") {
+			t.Fatalf("navigation failed: %s", next)
 		}
-		state, err := os.ReadFile(filepath.Join(artifacts, book.Format+"-1-page.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if book.Format == "epub" && !strings.Contains(string(state), "恢复阅读进度") {
-			t.Fatalf("wrong EPUB content: %s", state)
+		if book.Format == "epub" && !strings.Contains(next, "恢复阅读进度") {
+			t.Fatalf("wrong EPUB content: %s", next)
 		}
 		run("screenshot", filepath.Join(artifacts, book.Format+"-reader.png"))
 		run("press", "key=back", "--settle")

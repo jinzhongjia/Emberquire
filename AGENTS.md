@@ -2,7 +2,7 @@
 
 ## 范围与架构
 - 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、全文搜索（CJK 子串）、书内搜索、EPUB/TXT/MOBI(AZW3) 目录与章节阅读、PDF 逐页阅读、进度恢复与书架进度/在读过滤、书签、彩色笔记（节级锚定，划词受制于无 IPC 边界未做）、书架分组（shelves）、笔记/书签 Markdown（含节标题与 `reader://open` 定位链接）及 JSON 导出、删除书籍、云同步（push/pull/HLC LWW 合并/双设备收敛测试）与可选端到端加密（口令→Argon2id→包裹 master key，存于 `/account/key`，口令不落盘需每次解锁）。AI 阅读助手为每书一条可同步的多轮会话（`internal/ai` OpenAI 兼容接口，配置存本机 `ai.*` 设置（`ai.model` 对话、`ai.summary_model` 摘要、`ai.embed_model` 向量，后两者留空回退对话模型）且不参与同步；首轮以当前节文本为上下文）。配置 `ai.embed_model` 后启用 RAG：全书节文本批量 `/embeddings` 存本地 `embeddings` 表，提问时余弦 Top-4 节选作上下文（带节标题），回答下方附可点击引用跳回原节；AI 面板可一键总结当前节或把结构化摘要保存为 `source=ai` 的笔记。
-- EPUB 当前采用 Go 解析与安全 HTML WebView 降级路线，未接入 foliate-js；PDF 采用 PDFium WASM 位图路线，未接入 PDF.js。TXT 按 `第N章/Chapter N` 类标题分节，无标题则为单节"正文"；TXT 只恢复节索引。FB2 按 `<section>` 分节走 text 渲染管线（binary 元素不嵌入）；MOBI/AZW3 按 `<mbp:pagebreak>` 分节、取首个 h1-h3 为节名，仅支持 PalmDOC 无压缩/LZ77 文本记录（HUFF/CDIC 与 DRM 直接拒绝）；图片经 `mobi-image:` 占位符在渲染期改写为会话 URL。EPUB 只恢复章节，PDF 只恢复页码，不声称支持 CFI 或页内位置。
+- 桌面阅读正文采用原生 MyGo UI 渲染（`render.Session.NativePage` 返回语义文本块或解码后的位图，经 `ui/native_reader.go` 绘制，阅读页不再嵌入 WebView）；`render.Session.ServeHTTP`/HTML 产物保留给 Web/兼容测试。未接入 foliate-js 与 PDF.js；PDF 采用 PDFium WASM 位图路线。TXT 按 `第N章/Chapter N` 类标题分节，无标题则为单节"正文"；TXT 只恢复节索引。FB2 按 `<section>` 分节走 text 渲染管线（binary 元素不嵌入）；MOBI/AZW3 按 `<mbp:pagebreak>` 分节、取首个 h1-h3 为节名，仅支持 PalmDOC 无压缩/LZ77 文本记录（HUFF/CDIC 与 DRM 直接拒绝）；图片经 `mobi-image:` 占位符在渲染期改写为会话 URL。EPUB 只恢复章节，PDF 只恢复页码，不声称支持 CFI 或页内位置。
 - `internal/render.Session` 管理文件、格式解析器、位置和只读资源服务；原生 UI 驱动导航。
 - Go 模块名为 `emberquire`；桌面入口为 `cmd/reader`。
 - `internal/core` 仅定义领域模型和接口，不导入 MyGo、SQLite、`database/sql` 或 `net/http`。
@@ -22,12 +22,12 @@
 - 综合验证：`npm run check`。
 - 无 cgo 验证：`CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go vet ./...`。
 - 桌面编译：`npm run build`；Worker 本地打包：`npm run build --workspace server`（仅 dry-run，不部署）。
-- 修改 UI 后运行 `ui.NewTester` 测试，并使用 MyGo automation 检查真实窗口和截图。
-- 桌面端到端测试（需 macOS 图形会话）：`EMBERQUIRE_E2E=1 go test ./ui -run TestDesktopReader -count=1 -v`。可通过 `EMBERQUIRE_E2E_ARTIFACTS` 指定截图和 DOM 检查结果目录。
-- E2E 自动构建带 `e2e` tag 的应用，用真实 WebView 验证正文、无脚本/外网、PDF 图像加载和进程重启恢复；`reader_probe_e2e.go` 不进入普通构建。
-- 原生窗口的 automation 截图不包含系统 WebView（该区域为黑色）；书页视觉验证必须用 `WebView.CapturePage`，不能把原生截图当作书页成功显示的证据。
+- 修改 UI 后运行 `ui.NewTester` 测试，并使用 MyGo automation 检查真实窗口和截图；原生阅读正文会直接出现在窗口截图与 snapshot 中。
+- 桌面端到端测试（需 macOS 图形会话）：`EMBERQUIRE_E2E=1 go test ./ui -run TestDesktopReader -count=1 -v`。可通过 `EMBERQUIRE_E2E_ARTIFACTS` 指定截图目录。
+- E2E 自动构建带 `e2e` tag 的应用，用原生窗口验证正文文本、翻页、PDF/漫画位图加载和进程重启恢复。
+- 阅读正文已是原生控件，automation 截图可直接验证书页视觉。
 - 模糊测试：`go test ./internal/formats/epub -run '^$' -fuzz FuzzOpen -fuzztime 5s`（`internal/formats/mobi` 同法）；HTML 清理对应 `go test ./internal/render -run '^$' -fuzz FuzzSanitize -fuzztime 5s`。
-- Web 端（`web/`）支持 EPUB/TXT/CBZ 在线阅读：`web/src/epub.ts` 是零依赖 ZIP+OPF 解析器，章节经 DOMParser 清理后注入 `sandbox` iframe 的 `srcdoc`；禁止引入 npm ZIP/EPUB 库除非在此登记。Web 当前独立构建，尚未嵌入桌面；桌面章节通过 `book://<session>/<resource>` 只读协议提供。Worker 已实现 `/v1/auth`(code/verify/refresh/logout)、`/v1/sync`(push/pull)、`/v1/books`(PUT/GET) 和 `/v1/account/key`，D1 迁移在 `server/migrations/`；`/v1/*` 仅在显式配置 `WEB_ORIGIN` 时启用 CORS（部署时填具体 Web 域名，留空禁用；本地 dev 脚本传 `WEB_ORIGIN:*`）。wrangler.jsonc 中的 `database_id`/`RESEND_API_KEY`/LIVE/RATE 绑定是占位符，未部署、未开实时推送。无邮件 key 时只有显式 `DEV_CODES=1`（本地 `npm run dev:server` 传入，测试环境默认）才在响应里返回 `dev_code`，否则 `/auth/code` 返回 503 `email_not_configured`；部署前必须配置 `RESEND_API_KEY` 且不要设置 `DEV_CODES`。登录验证码请求另有每邮箱每小时 5 次的数据库限流兜底（`auth_requests`，不依赖 RATE 绑定）。
+- Web 端（`web/`）支持 EPUB/TXT/CBZ 在线阅读：`web/src/epub.ts` 是零依赖 ZIP+OPF 解析器，章节经 DOMParser 清理后注入 `sandbox` iframe 的 `srcdoc`；禁止引入 npm ZIP/EPUB 库除非在此登记。Web 当前独立构建，尚未嵌入桌面；桌面端正文已改为原生渲染，不再注册 `book://` 协议。Worker 已实现 `/v1/auth`(code/verify/refresh/logout)、`/v1/sync`(push/pull)、`/v1/books`(PUT/GET) 和 `/v1/account/key`，D1 迁移在 `server/migrations/`；`/v1/*` 仅在显式配置 `WEB_ORIGIN` 时启用 CORS（部署时填具体 Web 域名，留空禁用；本地 dev 脚本传 `WEB_ORIGIN:*`）。wrangler.jsonc 中的 `database_id`/`RESEND_API_KEY`/LIVE/RATE 绑定是占位符，未部署、未开实时推送。无邮件 key 时只有显式 `DEV_CODES=1`（本地 `npm run dev:server` 传入，测试环境默认）才在响应里返回 `dev_code`，否则 `/auth/code` 返回 503 `email_not_configured`；部署前必须配置 `RESEND_API_KEY` 且不要设置 `DEV_CODES`。登录验证码请求另有每邮箱每小时 5 次的数据库限流兜底（`auth_requests`，不依赖 RATE 绑定）。
 - 服务端测试用 `node:sqlite` 内存库适配 D1 接口 + 内存 R2（`server/test/env.ts`），不依赖 workerd/miniflare。
 
 ## 安全与第三方代码
@@ -36,8 +36,8 @@
 - 封面在导入时提取：EPUB 取 `cover-image` manifest 项或 `<meta name="cover">`（仅位图，SVG 封面不取）；PDF 用 PDFium 渲染首页为 PNG；MOBI 取首张图片记录（JPEG/PNG/GIF）。封面存于 `covers/<hash>.<ext>`，`Book.Cover` 记录相对路径，经 `Library.Cover` 以 OpenRoot 受限读取，上限 16 MiB。
 - EPUB 单资源上限 16 MiB、总展开上限 512 MiB、最多 10000 项，不解压落盘。字体混淆/加密资源暂不支持，检测到 encryption.xml 时明确拒绝。
 - 书籍访问使用 `os.OpenRoot` 防止目录穿越和越界符号链接；资源只允许 manifest 中的可读类型，每次阅读使用独立会话 URL。
-- 书页 WebView 必须设置 Untrusted。保留 `web/index.html` 的严格 CSP；Go 提供的章节还必须设置 `render.ContentSecurityPolicy`，禁用全部脚本并清理活动内容。
-- MyGo v0.11.1 的 Untrusted 页面完全禁止 Go IPC，Intercept 不能绕过；设计稿中“Untrusted 页面调用 Reader.*”不可直接照搬。当前所有导航/进度由原生控件完成，不允许为接桥而降低信任边界。
+- 桌面阅读页不再使用 WebView；保留给 Web/兼容用途的 `render.Session.ServeHTTP` 仍带 `render.ContentSecurityPolicy` 并清理活动内容，`web/index.html` 保留严格 CSP。
+- MyGo v0.11.1 的 Untrusted 页面完全禁止 Go IPC，Intercept 不能绕过；当前桌面阅读、导航、进度全部为原生控件，无 JS→Go 桥接，不允许为接桥而降低信任边界。
 - PDFium 只采用 webassembly 后端，显式传空 FSConfig 禁止宿主文件系统挂载，限制 256 MiB WASM 内存和单次调用 30 秒；图像复制后必须执行 Cleanup，关闭书籍必须释放实例和 pool。
 - 尚未注册任何 JS→Go 桥接方法；新增必须在这里登记白名单。
 - foliate-js 尚未接入；接入时固定 submodule commit，不修改上游代码。

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"strconv"
@@ -15,8 +14,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
-
-var readerProbe func(context.Context, *mygo.WebView, *render.Session) error
 
 func (a *App) readerView(c *ui.Context) {
 	session := a.reader
@@ -288,11 +285,7 @@ func (a *App) readerView(c *ui.Context) {
 					}
 				})
 			}
-			if a.webview != nil {
-				ui.Column(c).Grow(1).Clip().Radius(12).Children(func() {
-					ui.WebView(c, a.webview).Grow(1)
-				})
-			}
+			a.nativePageView(c)
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 12).Background(t.Surface).Border(1, t.Border).Radius(12).Children(func() {
 			if a.sliderFor != position {
@@ -336,9 +329,6 @@ func (a *App) readerView(c *ui.Context) {
 							if ui.Button(c, "行距:"+leadingName(a.leading)).Key("leading").FontSize(13).Padding(4, 9).Clicked() {
 								a.changeStyle(a.scale, a.theme, a.font, nextLeading(a.leading), a.vertical)
 							}
-							if ui.Button(c, "排向:"+vertName(a.vertical)).Key("vertical").FontSize(13).Padding(4, 9).Clicked() {
-								a.changeStyle(a.scale, a.theme, a.font, a.leading, !a.vertical)
-							}
 						})
 					}
 				})
@@ -381,13 +371,19 @@ func (a *App) openBookAt(id string, index int) {
 		if err == nil && index >= 0 {
 			err = session.Move(a.ctx, min(index, session.Count-1))
 		}
+		var page *render.NativePage
+		if err == nil {
+			page, err = session.NativePage(session.Position())
+			if err != nil {
+				_ = session.Close()
+			}
+		}
 		var marks []core.Bookmark
 		var notes []core.Annotation
 		var convID string
 		var chat []core.Message
 		var convs []core.Conversation
 		if err == nil {
-			a.active.Store(session)
 			if list, markErr := a.storage.Bookmarks(a.ctx, id); markErr == nil {
 				marks = list
 			}
@@ -413,46 +409,20 @@ func (a *App) openBookAt(id string, index int) {
 				a.status = "打开失败：" + err.Error()
 				return
 			}
-			webview, err := a.window.NewWebView(mygo.WebViewOptions{URL: session.URL(session.Position()), Page: mygo.PageOptions{Untrusted: true}})
-			if err != nil {
-				a.active.Store(nil)
-				a.releaseSession(session)
-				a.status = "无法创建阅读视图：" + err.Error()
-				return
+			a.active.Store(session)
+			img := page.Image
+			page.Image = nil
+			a.page = *page
+			a.pageImage = nil
+			if img != nil {
+				a.pageImage = ui.NewBitmap(img)
 			}
-			webview.Page().OnWillNavigate(func(e *mygo.NavigateEvent) { e.PreventDefault() })
-			webview.Page().OnDidFinishLoad(func() {
-				a.jobs.Add(1)
-				go func() {
-					defer a.jobs.Done()
-					var err error
-					if readerProbe != nil {
-						err = readerProbe(a.ctx, webview, session)
-					}
-					a.window.Update(func() {
-						if a.reader != session {
-							return
-						}
-						a.busy, a.status = false, "阅读视图已加载"
-						if err != nil {
-							a.status = "阅读验证失败：" + err.Error()
-						}
-					})
-				}()
-			})
-			webview.Page().OnDidFailLoad(func(failure *mygo.LoadError) {
-				a.window.Update(func() {
-					if a.reader == session {
-						a.busy = false
-						a.status = fmt.Sprintf("阅读视图加载失败：%v", failure)
-					}
-				})
-			})
-			a.reader, a.webview = session, webview
+			a.reader = session
 			a.marks = marks
 			a.notes = notes
 			a.convID, a.chat, a.convos = convID, chat, convs
-			a.busy, a.status = true, "正在载入阅读视图…"
+			a.settingsOpen = false
+			a.busy, a.status = false, "阅读视图已加载"
 		})
 	}()
 }
@@ -463,27 +433,43 @@ func (a *App) moveReader(index int) {
 	}
 	session := a.reader
 	a.busy, a.status = true, "正在保存进度…"
+	if index < 0 || index >= session.Count {
+		a.busy = false
+		return
+	}
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		err := session.Move(a.ctx, index)
-		if err == nil {
+		moveErr := session.Move(a.ctx, index)
+		if moveErr == nil {
 			a.kickSync()
+		}
+		var page *render.NativePage
+		var pageErr error
+		if moveErr == nil {
+			page, pageErr = session.NativePage(index)
 		}
 		a.window.Update(func() {
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
 			a.busy = false
-			if err != nil {
-				a.status = "进度保存失败：" + err.Error()
+			if moveErr != nil {
+				a.status = "进度保存失败：" + moveErr.Error()
 				return
 			}
-			if err := a.webview.Page().LoadURL(session.URL(index)); err != nil {
-				a.status = "翻页失败：" + err.Error()
+			if pageErr != nil {
+				a.status = "页面载入失败：" + pageErr.Error()
 				return
 			}
-			a.busy, a.status = true, "进度已保存，正在载入…"
+			img := page.Image
+			page.Image = nil
+			a.page = *page
+			a.pageImage = nil
+			if img != nil {
+				a.pageImage = ui.NewBitmap(img)
+			}
+			a.status = "阅读视图已加载"
 		})
 	}()
 }
@@ -1116,11 +1102,8 @@ func (a *App) changeStyle(scale float64, theme, font string, leading float64, ve
 	if a.reader != nil {
 		a.reader.SetCSS(css)
 		a.reader.SetZoom(a.scale)
-		if a.webview != nil {
-			url := fmt.Sprintf("%s?v=%d", a.reader.URL(a.reader.Position()), a.styleN)
-			_ = a.webview.Page().LoadURL(url)
-		}
 	}
+	a.reloadNativePage()
 	scale, theme, font, leading = a.scale, a.theme, a.font, a.leading
 	a.jobs.Add(1)
 	go func() {
@@ -1148,11 +1131,10 @@ func (a *App) closeBook() {
 	a.draftNote, a.noteColor, a.editNoteID = "", "", ""
 	a.bookQuery, a.bookHits, a.bookSearch = "", nil, false
 	a.convID, a.chat, a.aiQuestion, a.aiBusy = "", nil, "", false
+	a.page = render.NativePage{}
+	a.pageImage = nil
+	a.settingsOpen = false
 	a.refreshShelfData()
-	if a.webview != nil {
-		a.webview.Destroy()
-		a.webview = nil
-	}
 	a.status = ""
 	if session != nil {
 		a.releaseSession(session)
@@ -1298,10 +1280,38 @@ func (a *App) applySyncedStyle() {
 	css := render.ReaderCSS(scale, theme, font, leading, vertical)
 	a.reader.SetCSS(css)
 	a.reader.SetZoom(scale)
-	if a.webview != nil {
-		url := fmt.Sprintf("%s?v=%d", a.reader.URL(a.reader.Position()), a.styleN)
-		_ = a.webview.Page().LoadURL(url)
+	a.reloadNativePage()
+}
+
+// reloadNativePage re-renders bitmap formats after a style/zoom change.
+func (a *App) reloadNativePage() {
+	session := a.reader
+	if session == nil || session.Book.Format != "pdf" || a.busy {
+		return
 	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		page, err := session.NativePage(session.Position())
+		a.window.Update(func() {
+			if a.ctx.Err() != nil || a.reader != session {
+				return
+			}
+			a.busy = false
+			if err != nil {
+				a.status = "页面载入失败：" + err.Error()
+				return
+			}
+			img := page.Image
+			page.Image = nil
+			a.page = *page
+			a.pageImage = nil
+			if img != nil {
+				a.pageImage = ui.NewBitmap(img)
+			}
+		})
+	}()
 }
 
 // deleteChat removes a conversation thread locally and via sync.

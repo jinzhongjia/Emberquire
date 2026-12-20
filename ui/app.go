@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -38,7 +37,8 @@ type App struct {
 	window       *mygo.Window
 	grid         ui.GridState
 	reader       *render.Session
-	webview      *mygo.WebView
+	page         render.NativePage
+	pageImage    ui.ImageSource
 	panel        string
 	marks        []core.Bookmark
 	notes        []core.Annotation
@@ -253,16 +253,6 @@ func (a *App) Run() error {
 			session.Close()
 		}
 	}()
-	if err := mygo.Protocol.HandleFunc("book", func(w http.ResponseWriter, r *http.Request) {
-		if session := a.active.Load(); session != nil {
-			session.ServeHTTP(w, r)
-		} else {
-			http.NotFound(w, r)
-		}
-	}); err != nil {
-		return err
-	}
-	defer mygo.Protocol.Unhandle("book")
 	mygo.App.WhenReady(func() {
 		a.window = mygo.NewWindow(mygo.WindowOptions{
 			Title: "Emberquire", Width: 1080, Height: 720, MinWidth: 640, MinHeight: 480,
