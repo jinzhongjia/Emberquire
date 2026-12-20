@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"emberquire/internal/ai"
 	"emberquire/internal/core"
 	"emberquire/internal/export"
 	"emberquire/internal/render"
@@ -38,6 +39,9 @@ func (a *App) readerView(c *ui.Context) {
 			}
 			if ui.Button(c, "书内搜索").Key("find").Clicked() {
 				a.togglePanel("find")
+			}
+			if ui.Button(c, "问 AI").Key("ai").Clicked() {
+				a.togglePanel("ai")
 			}
 			if ui.Button(c, "收藏本"+unit).Key("bookmark").Disabled(a.busy).Clicked() {
 				a.addBookmark()
@@ -93,6 +97,21 @@ func (a *App) readerView(c *ui.Context) {
 							if ui.Button(c, hit.Snippet).Key(fmt.Sprintf("find-%d", i)).Disabled(a.busy).Clicked() {
 								a.moveReader(hit.Index())
 							}
+						}
+					})
+				})
+			case "ai":
+				ui.Scroll(c).Width(320).Children(func() {
+					ui.Column(c).Gap(6).Children(func() {
+						ui.TextInput(c, &a.aiQuestion).Placeholder("对本" + unit + "提问…").Label("问题")
+						if ui.PrimaryButton(c, "提问").Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Clicked() {
+							a.askAI()
+						}
+						if a.aiBusy {
+							ui.Text(c, "AI 正在思考…").TextColor(c.Theme().TextMuted)
+						}
+						if a.aiAnswer != "" {
+							ui.Text(c, a.aiAnswer)
 						}
 					})
 				})
@@ -402,6 +421,35 @@ func (a *App) searchBook() {
 			}
 			a.bookHits = filtered
 			a.status = fmt.Sprintf("本书内 %d 处命中", len(filtered))
+		})
+	}()
+}
+
+func (a *App) askAI() {
+	session := a.reader
+	question := strings.TrimSpace(a.aiQuestion)
+	if session == nil || question == "" || a.aiBusy {
+		return
+	}
+	cfg := ai.Config{BaseURL: a.aiBase, Model: a.aiModel, APIKey: a.aiKey}
+	chunkID := strconv.Itoa(session.Position())
+	a.busy, a.aiBusy = true, true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		contextText, _ := a.storage.SectionText(a.ctx, session.Book.ID, chunkID)
+		answer, err := cfg.Ask(a.ctx, question, contextText)
+		a.window.Update(func() {
+			if a.ctx.Err() != nil || a.reader != session {
+				return
+			}
+			a.busy, a.aiBusy = false, false
+			if err != nil {
+				a.status = "AI 提问失败：" + err.Error()
+				return
+			}
+			a.aiAnswer = answer
+			a.status = "AI 已回答"
 		})
 	}()
 }

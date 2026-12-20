@@ -62,6 +62,13 @@ func (a *App) accountView(c *ui.Context) {
 				ui.Text(c, "端到端加密已启用").TextColor(c.Theme().Accent)
 			}
 		})
+		ui.Text(c, "AI 阅读助手（可选，密钥只保存在本机，不参与同步）").Bold()
+		ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label("接口地址")
+		ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label("模型")
+		ui.TextInput(c, &a.aiKey).Placeholder("sk-…").Label("API 密钥")
+		if ui.Button(c, "保存 AI 配置").Key("ai-save").Disabled(a.busy).Clicked() {
+			a.saveAIConfig()
+		}
 		if a.lastSyncAt != "" {
 			ui.Text(c, "上次同步："+a.lastSyncAt).TextColor(c.Theme().TextMuted)
 		}
@@ -259,6 +266,32 @@ func (a *App) logout() {
 	}()
 }
 
+func (a *App) saveAIConfig() {
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		var err error
+		for k, v := range map[string]string{
+			"ai.base_url": strings.TrimSuffix(strings.TrimSpace(a.aiBase), "/"),
+			"ai.model":    strings.TrimSpace(a.aiModel),
+			"ai.api_key":  strings.TrimSpace(a.aiKey),
+		} {
+			if err == nil {
+				err = a.storage.SetSetting(a.ctx, k, v)
+			}
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "保存失败：" + err.Error()
+				return
+			}
+			a.status = "AI 配置已保存。"
+		})
+	}()
+}
+
 // checkE2EE fetches the wrapped-key record to learn whether the account
 // has E2EE enabled. Runs in the background.
 func (a *App) checkE2EE() {
@@ -365,6 +398,9 @@ func (a *App) loadSyncState() {
 	a.accessToken, _ = a.storage.Setting(a.ctx, "sync.access_token")
 	a.refreshToken, _ = a.storage.Setting(a.ctx, "sync.refresh_token")
 	a.lastSyncAt, _ = a.storage.Setting(a.ctx, "last_sync_at")
+	a.aiBase, _ = a.storage.Setting(a.ctx, "ai.base_url")
+	a.aiModel, _ = a.storage.Setting(a.ctx, "ai.model")
+	a.aiKey, _ = a.storage.Setting(a.ctx, "ai.api_key")
 	if a.syncServer != "" && a.accessToken != "" {
 		a.startSync()
 		a.checkE2EE()

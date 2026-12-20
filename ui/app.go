@@ -43,6 +43,12 @@ type App struct {
 	bookQuery    string
 	bookHits     []core.SearchHit
 	bookSearch   bool
+	aiBase       string
+	aiModel      string
+	aiKey        string
+	aiQuestion   string
+	aiAnswer     string
+	aiBusy       bool
 	hits         []core.SearchHit
 	search       bool
 	client       *esync.Client
