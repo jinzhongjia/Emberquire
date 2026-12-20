@@ -84,3 +84,31 @@ func TestOpenDecodesLegacyEncodings(t *testing.T) {
 		t.Fatal("accepted binary garbage")
 	}
 }
+
+func TestOpenMarkdown(t *testing.T) {
+	src := "# 第一章\n\n开篇。\n\n## 小节\n\n内容。\n\n# 第二章\n\n后续。"
+	doc, err := OpenMarkdown(strings.NewReader(src), int64(len(src)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Sections) != 3 || doc.Sections[0].Title != "第一章" || doc.Sections[2].Title != "第二章" {
+		t.Fatalf("sections: %+v", doc.Sections)
+	}
+	if !strings.Contains(doc.Sections[1].Text, "内容") {
+		t.Fatalf("text: %q", doc.Sections[1].Text)
+	}
+}
+
+func TestOpenHTML(t *testing.T) {
+	src := `<html><body><h1>标题一</h1><p>第一段。</p><script>alert(1)</script><h2>标题二</h2><p>第二段。</p></body></html>`
+	doc, err := OpenHTML(strings.NewReader(src), int64(len(src)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Sections) != 2 || doc.Sections[0].Title != "标题一" {
+		t.Fatalf("sections: %+v", doc.Sections)
+	}
+	if strings.Contains(doc.Sections[0].Text, "alert") || !strings.Contains(doc.Sections[0].Text, "第一段") {
+		t.Fatalf("text: %q", doc.Sections[0].Text)
+	}
+}

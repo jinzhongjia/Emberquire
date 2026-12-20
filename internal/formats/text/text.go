@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	xhtml "golang.org/x/net/html"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	xunicode "golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
@@ -149,4 +150,139 @@ func (d *Document) HTML(index int) ([]byte, error) {
 	}
 	out.WriteString("</body></html>")
 	return []byte(out.String()), nil
+}
+
+var mdHeading = regexp.MustCompile(`^#{1,6}\s+\S`)
+
+// OpenMarkdown parses a Markdown file into sections split at ATX
+// headings; markup is kept as literal text (safe, readable).
+func OpenMarkdown(reader io.Reader, size int64) (*Document, error) {
+	if size <= 0 || size > MaxTextBytes {
+		return nil, errors.New("markdown size outside supported range")
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, MaxTextBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	text, err := decode(data)
+	if err != nil {
+		return nil, err
+	}
+	var sections []Section
+	var title strings.Builder
+	var body strings.Builder
+	flush := func() {
+		content := strings.TrimSpace(body.String())
+		body.Reset()
+		if content == "" {
+			title.Reset()
+			return
+		}
+		if len(sections) >= maxSections {
+			sections[len(sections)-1].Text += "\n\n" + content
+			return
+		}
+		name := strings.TrimSpace(title.String())
+		title.Reset()
+		if name == "" {
+			name = "正文"
+		}
+		sections = append(sections, Section{Title: name, Text: content})
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if mdHeading.MatchString(strings.TrimSpace(line)) {
+			flush()
+			title.WriteString(strings.TrimSpace(strings.TrimLeft(line, "#")))
+			continue
+		}
+		body.WriteString(line)
+		body.WriteByte('\n')
+	}
+	flush()
+	if len(sections) == 0 {
+		return nil, errors.New("markdown has no readable content")
+	}
+	return &Document{Sections: sections}, nil
+}
+
+// OpenHTML extracts visible text from an HTML file into sections split
+// at h1/h2 headings. All markup is dropped; this is a text import, not
+// an HTML renderer, so scripts and styles never reach the reader.
+func OpenHTML(reader io.Reader, size int64) (*Document, error) {
+	if size <= 0 || size > MaxTextBytes {
+		return nil, errors.New("html size outside supported range")
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, MaxTextBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	node, err := xhtml.Parse(io.MultiReader(bytes.NewReader(data)))
+	if err != nil {
+		return nil, errors.New("invalid HTML")
+	}
+	var sections []Section
+	var title strings.Builder
+	var body strings.Builder
+	skip := 0
+	flush := func() {
+		content := strings.TrimSpace(body.String())
+		body.Reset()
+		if content == "" {
+			title.Reset()
+			return
+		}
+		if len(sections) >= maxSections {
+			sections[len(sections)-1].Text += "\n\n" + content
+			return
+		}
+		name := strings.TrimSpace(title.String())
+		title.Reset()
+		if name == "" {
+			name = "正文"
+		}
+		sections = append(sections, Section{Title: name, Text: content})
+	}
+	var walk func(n *xhtml.Node)
+	walk = func(n *xhtml.Node) {
+		if n.Type == xhtml.ElementNode {
+			switch n.Data {
+			case "script", "style", "noscript", "template", "iframe", "object":
+				skip++
+				defer func() { skip-- }()
+				return
+			case "h1", "h2":
+				flush()
+				var inner func(*xhtml.Node)
+				inner = func(m *xhtml.Node) {
+					if m.Type == xhtml.TextNode {
+						title.WriteString(m.Data)
+					}
+					for c := m.FirstChild; c != nil; c = c.NextSibling {
+						inner(c)
+					}
+				}
+				for c := n.FirstChild; c != nil; c = c.NextSibling {
+					inner(c)
+				}
+				return
+			case "p", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "tr", "div", "section", "article":
+				defer func() { body.WriteByte('\n') }()
+			}
+		}
+		if n.Type == xhtml.TextNode && skip == 0 {
+			if text := strings.TrimSpace(n.Data); text != "" {
+				body.WriteString(text)
+				body.WriteByte(' ')
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(node)
+	flush()
+	if len(sections) == 0 {
+		return nil, errors.New("html has no readable content")
+	}
+	return &Document{Sections: sections}, nil
 }
