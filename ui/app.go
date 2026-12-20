@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +33,9 @@ type App struct {
 	marks   []core.Bookmark
 	hits    []core.SearchHit
 	search  bool
+	scale   float64
+	theme   string
+	styleN  int
 	active  atomic.Pointer[render.Session]
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -44,7 +48,16 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel}, nil
+	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1}
+	if value, err := storage.Setting(ctx, "reader.font_scale"); err == nil {
+		if scale, perr := strconv.ParseFloat(value, 64); perr == nil {
+			a.scale = scale
+		}
+	}
+	if theme, err := storage.Setting(ctx, "reader.theme"); err == nil {
+		a.theme = theme
+	}
+	return a, nil
 }
 
 func (a *App) Run() error {

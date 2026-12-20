@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"emberquire/internal/core"
@@ -81,6 +82,17 @@ func (a *App) readerView(c *ui.Context) {
 			}
 			if ui.PrimaryButton(c, "下一"+unit).Key("next").Disabled(a.busy || position+1 == session.Count).Clicked() {
 				a.moveReader(position + 1)
+			}
+			if session.Book.Format == "epub" {
+				if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).Clicked() {
+					a.changeStyle(a.scale-0.1, a.theme)
+				}
+				if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).Clicked() {
+					a.changeStyle(a.scale+0.1, a.theme)
+				}
+				if ui.Button(c, "主题:"+themeName(a.theme)).Key("theme").Clicked() {
+					a.changeStyle(a.scale, nextTheme(a.theme))
+				}
 			}
 			ui.Text(c, a.status).TextColor(c.Theme().TextMuted)
 		})
@@ -262,6 +274,50 @@ func (a *App) deleteBookmark(id string) {
 				a.marks = marks
 			}
 		})
+	}()
+}
+
+var themeOrder = []string{"", "light", "dark", "sepia"}
+
+func themeName(theme string) string {
+	switch theme {
+	case "light":
+		return "浅色"
+	case "dark":
+		return "深色"
+	case "sepia":
+		return "沙色"
+	}
+	return "自动"
+}
+
+func nextTheme(theme string) string {
+	for i, name := range themeOrder {
+		if name == theme {
+			return themeOrder[(i+1)%len(themeOrder)]
+		}
+	}
+	return ""
+}
+
+func (a *App) changeStyle(scale float64, theme string) {
+	a.scale = max(0.6, min(scale, 2))
+	a.theme = theme
+	a.styleN++
+	css := render.ReaderCSS(a.scale, a.theme)
+	if a.reader != nil {
+		a.reader.SetCSS(css)
+		if a.webview != nil {
+			url := fmt.Sprintf("%s?v=%d", a.reader.URL(a.reader.Position()), a.styleN)
+			_ = a.webview.Page().LoadURL(url)
+		}
+	}
+	scale, theme = a.scale, a.theme
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		_ = a.storage.SetSetting(a.ctx, "reader.font_scale", strconv.FormatFloat(scale, 'g', -1, 64))
+		_ = a.storage.SetSetting(a.ctx, "reader.theme", theme)
 	}()
 }
 

@@ -17,7 +17,7 @@ func TestReaderTOC(t *testing.T) {
 	}
 	a := &App{reader: session, panel: "toc"}
 	tt := ui.NewTester(a.view, 1080, 720)
-	for _, want := range []string{"目录", "第一章", "　第二节", "1 / 2 章", "目录书"} {
+	for _, want := range []string{"目录", "第一章", "　第二节", "1 / 2 章", "目录书", "A+", "主题:自动"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %v", want, tt.Texts())
 		}
@@ -46,7 +46,7 @@ func TestReaderNoTOCButton(t *testing.T) {
 	session := &render.Session{Book: core.Book{Title: "Plain PDF", Format: "pdf"}, Count: 3}
 	a := &App{reader: session}
 	tt := ui.NewTester(a.view, 1080, 720)
-	if tt.HasText("目录") || !tt.HasText("1 / 3 页") {
+	if tt.HasText("目录") || tt.HasText("A+") || !tt.HasText("1 / 3 页") {
 		t.Fatalf("unexpected view: %v", tt.Texts())
 	}
 }
