@@ -118,9 +118,14 @@ func (a *App) readerView(c *ui.Context) {
 				ui.Scroll(c).Width(320).Children(func() {
 					ui.Column(c).Gap(6).Children(func() {
 						ui.TextInput(c, &a.aiQuestion).Placeholder("对本" + unit + "提问…").Label("问题")
-						if ui.PrimaryButton(c, "提问").Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Clicked() {
-							a.askAI()
-						}
+						ui.Row(c).Gap(8).Children(func() {
+							if ui.PrimaryButton(c, "提问").Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Clicked() {
+								a.askAI()
+							}
+							if ui.Button(c, "新会话").Key("ai-new").Disabled(a.busy || a.aiBusy).Clicked() {
+								a.newChat()
+							}
+						})
 						if a.aiBusy {
 							ui.Text(c, "AI 正在思考…").TextColor(c.Theme().TextMuted)
 						}
@@ -937,6 +942,32 @@ func (a *App) renameBookmark(id string) {
 			}
 			a.editMark = ""
 			a.status = "书签已改名。"
+		})
+	}()
+}
+
+// newChat abandons the current thread and starts a fresh conversation.
+func (a *App) newChat() {
+	session := a.reader
+	if session == nil {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		conv, err := a.storage.CreateConversation(a.ctx, session.Book.ID, "本书问答")
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "新会话失败：" + err.Error()
+				return
+			}
+			a.convID, a.chat, a.aiLive = conv.ID, nil, ""
+			a.streamMu.Lock()
+			a.streamText = ""
+			a.streamMu.Unlock()
+			a.status = "已开始新会话。"
 		})
 	}()
 }
