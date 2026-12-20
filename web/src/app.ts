@@ -189,6 +189,10 @@ async function refresh() {
       } else {
         li.classList.add("encrypted");
       }
+      const del = document.createElement("button");
+      del.textContent = "删除";
+      del.onclick = () => void deleteBook(book, li);
+      li.append(del);
       list.append(li);
     }
     $("sync-status").textContent = `共 ${books.size} 本书`;
@@ -582,3 +586,32 @@ function changeFont(delta: number) {
   showPage();
 }
 $("reader-dark").onclick = () => toggleDark();
+
+// deleteBook pushes a book delete op so the removal reaches every device.
+async function deleteBook(book: Book, li: HTMLLIElement) {
+  const s = state.session;
+  if (!s || !confirm(`删除《${book.title}》？`)) return;
+  if (!/^[0-9A-Z]{26}$/.test(s.device)) {
+    s.device = ulid();
+    saveSession(s);
+  }
+  const op = {
+    op_id: ulid(),
+    device_id: s.device,
+    entity: "book",
+    entity_id: book.id,
+    hlc: hlc(),
+    kind: "delete",
+    payload: { v: 1, n: "", c: btoa(JSON.stringify({ id: book.id })) },
+  };
+  try {
+    await api("/sync/push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id: s.device, ops: [op] }),
+    });
+    li.remove();
+  } catch (err) {
+    $("sync-status").textContent = `删除失败：${err}`;
+  }
+}
