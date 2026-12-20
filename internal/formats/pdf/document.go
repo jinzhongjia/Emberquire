@@ -31,6 +31,9 @@ type Document struct {
 }
 
 func Open(ctx context.Context, reader io.ReadSeeker, size int64) (*Document, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	timer := time.AfterFunc(30*time.Second, cancel)
 	defer timer.Stop()
