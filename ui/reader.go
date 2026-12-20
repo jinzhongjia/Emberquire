@@ -17,10 +17,7 @@ var readerProbe func(context.Context, *mygo.WebView, *render.Session) error
 func (a *App) readerView(c *ui.Context) {
 	session := a.reader
 	position := session.Position()
-	unit := "页"
-	if session.Book.Format == "epub" {
-		unit = "章"
-	}
+	unit := unitFor(session.Book.Format)
 	ui.Column(c).Fill().Gap(12).Padding(16).Children(func() {
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "返回书架").Key("back").Disabled(a.busy).Clicked() {
@@ -83,7 +80,7 @@ func (a *App) readerView(c *ui.Context) {
 			if ui.PrimaryButton(c, "下一"+unit).Key("next").Disabled(a.busy || position+1 == session.Count).Clicked() {
 				a.moveReader(position + 1)
 			}
-			if session.Book.Format == "epub" {
+			if session.Book.Format != "pdf" {
 				if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).Clicked() {
 					a.changeStyle(a.scale-0.1, a.theme)
 				}
@@ -208,10 +205,20 @@ func (a *App) togglePanel(name string) {
 }
 
 func markIndex(loc core.Locator) int {
-	if loc.Kind == "epub" {
-		return loc.SpineIndex
+	if loc.Kind == "pdf" {
+		return loc.Page
 	}
-	return loc.Page
+	return loc.SpineIndex
+}
+
+func unitFor(format string) string {
+	switch format {
+	case "pdf":
+		return "页"
+	case "txt":
+		return "节"
+	}
+	return "章"
 }
 
 func (a *App) addBookmark() {
@@ -220,10 +227,7 @@ func (a *App) addBookmark() {
 		return
 	}
 	position := session.Position()
-	unit := "页"
-	if session.Book.Format == "epub" {
-		unit = "章"
-	}
+	unit := unitFor(session.Book.Format)
 	label := fmt.Sprintf("第 %d %s", position+1, unit)
 	loc := session.Locator()
 	a.busy, a.status = true, "正在保存书签…"
