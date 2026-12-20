@@ -117,6 +117,8 @@ type App struct {
 	sliderFor    int
 	sliderPos    float64
 	theme        string
+	appTheme     string
+	appAccent    string
 	lang         string
 	styleN       int
 	active       atomic.Pointer[render.Session]
@@ -159,6 +161,12 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 	}
 	if lang, err := storage.Setting(ctx, "ui.language"); err == nil {
 		a.lang = lang
+	}
+	if mode, err := storage.Setting(ctx, "ui.theme"); err == nil {
+		a.appTheme = mode
+	}
+	if accent, err := storage.Setting(ctx, "ui.accent"); err == nil {
+		a.appAccent = accent
 	}
 	a.loadSyncState()
 	a.refreshShelfData()
@@ -344,8 +352,15 @@ func (a *App) askConfirm(title, message, confirmText, cancelText string, destruc
 }
 
 func (a *App) view(c *ui.Context) {
-	c.SetTheme(emberTheme(c))
+	systemDark := c.Theme().Dark
+	c.SetTheme(emberTheme(c, a.appTheme, a.appAccent))
 	m := a.m(c)
+	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
+		if !a.busy && a.reader == nil {
+			a.screen = "account"
+			a.loadDevices()
+		}
+	})
 	defer renderConfirmDialog(c, &a.confirm, paletteFor(c), m)
 	if a.reader != nil {
 		a.readerView(c)
@@ -361,7 +376,7 @@ func (a *App) view(c *ui.Context) {
 	topBarH := max(float32(52), bar.Height)
 	readingN, unreadN, doneN, unfiledN, byShelf := a.shelfCounts()
 	sidebarBg := p.SidebarBg
-	if c.Vibrancy() {
+	if c.Vibrancy() && c.Theme().Dark == systemDark {
 		sidebarBg = ui.Transparent
 	}
 
@@ -538,17 +553,18 @@ func (a *App) view(c *ui.Context) {
 					a.toggleStats()
 				}
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					acctLabel := m.ShelfSyncAccount()
-					if a.account != "" {
-						acctLabel = a.account
-					}
-					acctBtn := ui.ButtonBase(c).Key("account").Disabled(a.busy).Row().AlignItems(ui.Center).Gap(6).Padding(5, 8).Radius(7).Grow(1)
+					acctBtn := ui.ButtonBase(c).Key("account").Disabled(a.busy).Row().AlignItems(ui.Center).Justify(ui.Start).Gap(7).Padding(5, 8).Radius(7).Grow(1)
+					acctCol := t.TextMuted
 					if acctBtn.Hovered() && !a.busy {
 						acctBtn.Background(t.SurfaceHover)
+						acctCol = t.Text
 					}
 					acctBtn.Children(func() {
-						ui.Icon(c, iconAccount).Size(14, 14).TextColor(t.TextMuted)
-						ui.Text(c, acctLabel).FontSize(12.5).FontWeight(500).TextColor(t.TextMuted).SingleLine().Grow(1)
+						ui.Icon(c, iconSettings).Size(14, 14).TextColor(acctCol)
+						ui.Text(c, m.ShelfSettings()).FontSize(12.5).FontWeight(500).TextColor(acctCol).SingleLine().Grow(1)
+						if a.account != "" {
+							ui.Box(c).Size(6, 6).Radius(999).Background(t.Success)
+						}
 					})
 					if acctBtn.Clicked() {
 						a.screen = "account"

@@ -2,7 +2,7 @@
 // operation log and render book/progress entities. E2EE payloads are
 // shown as "已加密" (decryption is not wired yet).
 import { EpubBook, unzip } from "./epub";
-import { applyTranslations, setLanguagePref, t } from "./i18n";
+import { applyTranslations, setLanguagePref, setThemePref, t } from "./i18n";
 
 type Book = { id: string; title: string; author: string; format: string; hash: string; size: number; encrypted?: boolean };
 type Session = { base: string; access: string; refresh: string; device: string };
@@ -594,6 +594,12 @@ $("refresh").onclick = () => void refresh();
 $("logout-btn").onclick = () => void logout();
 
 applyTranslations();
+const themeSelect = $("theme-select") as HTMLSelectElement | null;
+if (themeSelect) {
+  themeSelect.onchange = () => {
+    setThemePref(themeSelect.value);
+  };
+}
 const langSelect = $("lang-select") as HTMLSelectElement | null;
 if (langSelect) {
   langSelect.onchange = () => {

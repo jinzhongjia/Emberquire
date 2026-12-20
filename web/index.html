@@ -11,7 +11,10 @@
     <main id="app">
       <header class="app-header">
         <h1>Emberquire <small data-i18n="webSubtitle">Cloud Shelf</small></h1>
-        <select id="lang-select" aria-label="Language"></select>
+        <div class="header-controls">
+          <select id="theme-select" aria-label="Appearance"></select>
+          <select id="lang-select" aria-label="Language"></select>
+        </div>
       </header>
       <section id="login">
         <label><span data-i18n="settingsServer">Server</span> <input id="server" placeholder="https://sync.example.com/v1" /></label>

@@ -72,9 +72,120 @@ func (a *App) accountView(c *ui.Context) {
 					ui.Column(c).Gap(7).Children(func() {
 						sectionLabel(m.SettingsSectionAppearance())
 						group(func() {
+							// Row 1: Appearance mode segmented control.
+							ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(11, 16).Children(func() {
+								ui.Text(c, m.SettingsAppearance()).FontSize(13).FontWeight(500).TextColor(t.Text).Grow(1)
+								ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
+									for _, opt := range []struct {
+										id, label string
+									}{
+										{"", m.SettingsLangAuto()},
+										{"light", m.ReaderThemeLight()},
+										{"dark", m.ReaderThemeDark()},
+									} {
+										o := opt
+										key := "app-theme-auto"
+										if o.id != "" {
+											key = "app-theme-" + o.id
+										}
+										active := a.appTheme == o.id
+										btn := ui.ButtonBase(c).Key(key).Padding(4, 11).Radius(6).Center()
+										fgCol := t.TextMuted
+										if active {
+											btn.Background(p.Elevated).Shadow(0, 1, 3, 0, p.ShadowSubtle)
+											fgCol = t.Text
+										} else if btn.Hovered() {
+											fgCol = t.Text
+										}
+										btn.Children(func() {
+											ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol).SingleLine()
+										})
+										if btn.Clicked() {
+											a.setAppTheme(o.id)
+										}
+									}
+								})
+							})
+							ui.Box(c).FillWidth().Padding(0, 16).Children(func() {
+								ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+							})
+
+							// Row 2: Accent color swatches.
+							accentName := func(id string) string {
+								switch id {
+								case "blue":
+									return m.SettingsAccentBlue()
+								case "ember":
+									return m.SettingsAccentEmber()
+								case "purple":
+									return m.SettingsAccentPurple()
+								case "pink":
+									return m.SettingsAccentPink()
+								case "green":
+									return m.SettingsAccentGreen()
+								case "graphite":
+									return m.SettingsAccentGraphite()
+								}
+								return m.SettingsAccentAuto()
+							}
+							ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(11, 16).Children(func() {
+								ui.Text(c, m.SettingsAccentColor()).FontSize(13).FontWeight(500).TextColor(t.Text).Grow(1)
+								ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+									// System default auto swatch.
+									autoActive := a.appAccent == ""
+									autoRing := ui.Transparent
+									if autoActive {
+										autoRing = t.Text.Alpha(0.5)
+									}
+									autoDot := ui.ButtonBase(c).Key("app-accent-auto").Label(m.SettingsAccentAuto()).Tooltip(m.SettingsAccentAuto()).Size(24, 24).Center().Radius(999).Border(1.5, autoRing)
+									autoDot.Children(func() {
+										ui.Box(c).Size(16, 16).Radius(999).Border(1, p.PopoverBorder).LinearGradient(ui.LinearGradient{
+											Angle: 135,
+											From:  ui.Hex("#007aff"),
+											To:    ui.Hex("#34c759"),
+										}).Center().Children(func() {
+											if autoActive {
+												ui.Box(c).Size(6, 6).Radius(999).Background(ui.Hex("#ffffff"))
+											}
+										})
+									})
+									if autoDot.Clicked() {
+										a.setAppAccent("")
+									}
+									for _, sw := range accentSwatches {
+										s := sw
+										col := s.lightColor
+										if p.Dark {
+											col = s.darkColor
+										}
+										active := a.appAccent == s.id
+										ring := ui.Transparent
+										if active {
+											ring = col.Alpha(0.65)
+										}
+										tip := accentName(s.id)
+										dot := ui.ButtonBase(c).Key("app-accent-"+s.id).Label(tip).Tooltip(tip).Size(24, 24).Center().Radius(999).Border(1.5, ring)
+										dot.Children(func() {
+											ui.Box(c).Size(16, 16).Radius(999).Background(col).Center().Children(func() {
+												if active {
+													ui.Box(c).Size(6, 6).Radius(999).Background(ui.Hex("#ffffff"))
+												}
+											})
+										})
+										if dot.Clicked() {
+											a.setAppAccent(s.id)
+										}
+									}
+								})
+							})
+							ui.Box(c).FillWidth().Padding(0, 16).Children(func() {
+								ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+							})
+
+							// Row 3: Language selector.
 							ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(11, 16).Children(func() {
 								ui.Text(c, m.SettingsLanguage()).FontSize(13).FontWeight(500).TextColor(t.Text).Grow(1)
-								langBtn := ui.PopoverMenuButton(c, languageDisplayName(a.lang, m), func(menu *ui.Menu) {
+								langBtn := ui.PopoverMenuButton(c.Key("language-picker"), languageDisplayName(a.lang, m), func(menu *ui.Menu) {
 									if menu.Item(m.SettingsLangAuto()).Radio(a.lang == "").Chosen() {
 										a.setLanguage("")
 									}
@@ -86,10 +197,10 @@ func (a *App) accountView(c *ui.Context) {
 										}
 									}
 								}, appleMenuOpts(p))
-								langBtn.Key("language-picker").FontSize(12.5).Padding(4, 10).Radius(7)
+								langBtn.FontSize(12.5).Padding(4, 10).Radius(7)
 							})
 						})
-						footnote(m.SettingsLanguageFootnote())
+						footnote(m.SettingsAppearanceFootnote())
 					})
 
 					// Section 1: Cloud Sync Account & E2EE.

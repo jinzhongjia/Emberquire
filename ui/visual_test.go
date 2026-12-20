@@ -239,6 +239,7 @@ func TestVisualViews(t *testing.T) {
 	enAcct.syncKey = &esync.Key{}
 	enAcct.aiBase = "https://api.openai.com/v1"
 	enAcct.aiModel = "gpt-4o-mini"
+	enAcct.appAccent = "ember"
 	enAcct.devices = []esync.Device{
 		{ID: "d1", Name: "MacBook Pro", Platform: "darwin", LastSeenAt: 1766246400000, Current: true},
 		{ID: "d2", Name: "iPhone 16 Pro", Platform: "ios", LastSeenAt: 1766200000000, Current: false},

@@ -748,6 +748,16 @@ func (msgs Messages) ShelfReadingStats() string {
 	return Catalog.Format(msgs.locale, "shelfReadingStats", nil)
 }
 
+// ShelfSettings says "Settings"
+// in the language the app shows.
+func ShelfSettings() string { return In(i18n.Locale()).ShelfSettings() }
+
+// ShelfSettings says "Settings"
+// in the language of msgs.
+func (msgs Messages) ShelfSettings() string {
+	return Catalog.Format(msgs.locale, "shelfSettings", nil)
+}
+
 // ShelfSyncAccount says "Sync Account"
 // in the language the app shows.
 func ShelfSyncAccount() string { return In(i18n.Locale()).ShelfSyncAccount() }
@@ -1914,6 +1924,96 @@ func (msgs Messages) SettingsSectionAppearance() string {
 	return Catalog.Format(msgs.locale, "settingsSectionAppearance", nil)
 }
 
+// SettingsAppearance says "Appearance"
+// in the language the app shows.
+func SettingsAppearance() string { return In(i18n.Locale()).SettingsAppearance() }
+
+// SettingsAppearance says "Appearance"
+// in the language of msgs.
+func (msgs Messages) SettingsAppearance() string {
+	return Catalog.Format(msgs.locale, "settingsAppearance", nil)
+}
+
+// SettingsAccentColor says "Accent Color"
+// in the language the app shows.
+func SettingsAccentColor() string { return In(i18n.Locale()).SettingsAccentColor() }
+
+// SettingsAccentColor says "Accent Color"
+// in the language of msgs.
+func (msgs Messages) SettingsAccentColor() string {
+	return Catalog.Format(msgs.locale, "settingsAccentColor", nil)
+}
+
+// SettingsAccentAuto says "System"
+// in the language the app shows.
+func SettingsAccentAuto() string { return In(i18n.Locale()).SettingsAccentAuto() }
+
+// SettingsAccentAuto says "System"
+// in the language of msgs.
+func (msgs Messages) SettingsAccentAuto() string {
+	return Catalog.Format(msgs.locale, "settingsAccentAuto", nil)
+}
+
+// SettingsAccentBlue says "Blue"
+// in the language the app shows.
+func SettingsAccentBlue() string { return In(i18n.Locale()).SettingsAccentBlue() }
+
+// SettingsAccentBlue says "Blue"
+// in the language of msgs.
+func (msgs Messages) SettingsAccentBlue() string {
+	return Catalog.Format(msgs.locale, "settingsAccentBlue", nil)
+}
+
+// SettingsAccentEmber says "Ember"
+// in the language the app shows.
+func SettingsAccentEmber() string { return In(i18n.Locale()).SettingsAccentEmber() }
+
+// SettingsAccentEmber says "Ember"
+// in the language of msgs.
+func (msgs Messages) SettingsAccentEmber() string {
+	return Catalog.Format(msgs.locale, "settingsAccentEmber", nil)
+}
+
+// SettingsAccentPurple says "Purple"
+// in the language the app shows.
+func SettingsAccentPurple() string { return In(i18n.Locale()).SettingsAccentPurple() }
+
+// SettingsAccentPurple says "Purple"
+// in the language of msgs.
+func (msgs Messages) SettingsAccentPurple() string {
+	return Catalog.Format(msgs.locale, "settingsAccentPurple", nil)
+}
+
+// SettingsAccentPink says "Pink"
+// in the language the app shows.
+func SettingsAccentPink() string { return In(i18n.Locale()).SettingsAccentPink() }
+
+// SettingsAccentPink says "Pink"
+// in the language of msgs.
+func (msgs Messages) SettingsAccentPink() string {
+	return Catalog.Format(msgs.locale, "settingsAccentPink", nil)
+}
+
+// SettingsAccentGreen says "Green"
+// in the language the app shows.
+func SettingsAccentGreen() string { return In(i18n.Locale()).SettingsAccentGreen() }
+
+// SettingsAccentGreen says "Green"
+// in the language of msgs.
+func (msgs Messages) SettingsAccentGreen() string {
+	return Catalog.Format(msgs.locale, "settingsAccentGreen", nil)
+}
+
+// SettingsAccentGraphite says "Graphite"
+// in the language the app shows.
+func SettingsAccentGraphite() string { return In(i18n.Locale()).SettingsAccentGraphite() }
+
+// SettingsAccentGraphite says "Graphite"
+// in the language of msgs.
+func (msgs Messages) SettingsAccentGraphite() string {
+	return Catalog.Format(msgs.locale, "settingsAccentGraphite", nil)
+}
+
 // SettingsLanguage says "Language"
 // in the language the app shows.
 func SettingsLanguage() string { return In(i18n.Locale()).SettingsLanguage() }
@@ -1932,6 +2032,16 @@ func SettingsLangAuto() string { return In(i18n.Locale()).SettingsLangAuto() }
 // in the language of msgs.
 func (msgs Messages) SettingsLangAuto() string {
 	return Catalog.Format(msgs.locale, "settingsLangAuto", nil)
+}
+
+// SettingsAppearanceFootnote says "Appearance, accent color, and language apply immediately on this device and are not synced."
+// in the language the app shows.
+func SettingsAppearanceFootnote() string { return In(i18n.Locale()).SettingsAppearanceFootnote() }
+
+// SettingsAppearanceFootnote says "Appearance, accent color, and language apply immediately on this device and are not synced."
+// in the language of msgs.
+func (msgs Messages) SettingsAppearanceFootnote() string {
+	return Catalog.Format(msgs.locale, "settingsAppearanceFootnote", nil)
 }
 
 // SettingsLanguageFootnote says "Changes apply immediately on this device and are not synced."

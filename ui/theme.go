@@ -23,9 +23,44 @@ type applePalette struct {
 	TextTertiary    ui.Color
 }
 
-// emberTheme returns Emberquire's crisp Apple macOS Light/Dark theme.
-func emberTheme(c *ui.Context) *ui.Theme {
+type accentSwatch struct {
+	id         string
+	lightColor ui.Color
+	darkColor  ui.Color
+}
+
+var accentSwatches = []accentSwatch{
+	{id: "blue", lightColor: ui.Hex("#007aff"), darkColor: ui.Hex("#0a84ff")},
+	{id: "ember", lightColor: ui.Hex("#c8622a"), darkColor: ui.Hex("#e0824d")},
+	{id: "purple", lightColor: ui.Hex("#af52de"), darkColor: ui.Hex("#bf5af2")},
+	{id: "pink", lightColor: ui.Hex("#ff2d55"), darkColor: ui.Hex("#ff375f")},
+	{id: "green", lightColor: ui.Hex("#248a3d"), darkColor: ui.Hex("#30d158")},
+	{id: "graphite", lightColor: ui.Hex("#6e6e73"), darkColor: ui.Hex("#8e8e93")},
+}
+
+func resolveAccentColor(id string, dark bool) (ui.Color, bool) {
+	for _, s := range accentSwatches {
+		if s.id == id {
+			if dark {
+				return s.darkColor, true
+			}
+			return s.lightColor, true
+		}
+	}
+	return ui.Color{}, false
+}
+
+// emberTheme returns Emberquire's crisp Apple macOS Light/Dark theme,
+// honoring optional app-level appearance mode ("", "light", "dark") and
+// accent color overrides ("" = system default).
+func emberTheme(c *ui.Context, mode, accent string) *ui.Theme {
 	dark := c.Theme().Dark
+	switch mode {
+	case "light":
+		dark = false
+	case "dark":
+		dark = true
+	}
 	var t *ui.Theme
 	if dark {
 		t = &ui.Theme{
@@ -81,7 +116,14 @@ func emberTheme(c *ui.Context) *ui.Theme {
 			FontSize:        13,
 		}
 	}
-	return t.WithPreferences(c.Preferences())
+	prefs := c.Preferences()
+	if accent != "" {
+		if col, ok := resolveAccentColor(accent, dark); ok {
+			t = t.WithAccent(col)
+			prefs.Accent = ui.Color{}
+		}
+	}
+	return t.WithPreferences(prefs)
 }
 
 // paletteFor returns the supplemental Apple palette matching the active theme.

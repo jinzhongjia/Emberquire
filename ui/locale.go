@@ -71,3 +71,31 @@ func languageDisplayName(tag string, m locales.Messages) string {
 	}
 	return tag
 }
+
+// setAppTheme updates the app appearance mode ("", "light", or "dark") and
+// persists it locally in sync_state without syncing across devices.
+func (a *App) setAppTheme(mode string) {
+	switch mode {
+	case "", "light", "dark":
+	default:
+		return
+	}
+	a.appTheme = mode
+	if a.storage != nil {
+		_ = a.storage.SetSetting(a.ctx, "ui.theme", mode)
+	}
+}
+
+// setAppAccent updates the app accent color override ("" = system default)
+// and persists it locally in sync_state without syncing across devices.
+func (a *App) setAppAccent(accent string) {
+	if accent != "" {
+		if _, ok := resolveAccentColor(accent, false); !ok {
+			return
+		}
+	}
+	a.appAccent = accent
+	if a.storage != nil {
+		_ = a.storage.SetSetting(a.ctx, "ui.accent", accent)
+	}
+}

@@ -125,7 +125,41 @@ export function t(key: string, params?: Record<string, string | number>): string
   });
 }
 
+const THEME_STORAGE_KEY = "eq.theme";
+
+export function getThemePref(): string {
+  try {
+    const val = localStorage.getItem(THEME_STORAGE_KEY) ?? "";
+    return val === "light" || val === "dark" ? val : "";
+  } catch {
+    return "";
+  }
+}
+
+export function setThemePref(mode: string): void {
+  try {
+    if (mode === "light" || mode === "dark") {
+      localStorage.setItem(THEME_STORAGE_KEY, mode);
+    } else {
+      localStorage.removeItem(THEME_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  applyTheme();
+}
+
+export function applyTheme(): void {
+  const pref = getThemePref();
+  if (pref === "light" || pref === "dark") {
+    document.documentElement.dataset.theme = pref;
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
+}
+
 export function applyTranslations(): void {
+  applyTheme();
   document.documentElement.lang = currentLocale();
   document.title = t("webPageTitle");
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-i18n]"))) {
@@ -135,6 +169,23 @@ export function applyTranslations(): void {
   for (const el of Array.from(document.querySelectorAll<HTMLInputElement>("[data-i18n-placeholder]"))) {
     const key = el.dataset.i18nPlaceholder;
     if (key) el.placeholder = t(key);
+  }
+  const themeSelect = document.getElementById("theme-select") as HTMLSelectElement | null;
+  if (themeSelect) {
+    const pref = getThemePref();
+    themeSelect.setAttribute("aria-label", t("settingsAppearance"));
+    themeSelect.replaceChildren();
+    for (const [value, key] of [
+      ["", "settingsLangAuto"],
+      ["light", "readerThemeLight"],
+      ["dark", "readerThemeDark"],
+    ] as const) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = t(key);
+      opt.selected = value === pref;
+      themeSelect.append(opt);
+    }
   }
   const select = document.getElementById("lang-select") as HTMLSelectElement | null;
   if (select) {

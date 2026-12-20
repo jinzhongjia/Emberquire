@@ -39,4 +39,5 @@ var (
 	iconLaptop       = parseIcon(`<rect x="4" y="4.5" width="12" height="8.5" rx="1.4"/><path d="M2.5 15.2h15"/>`)
 	iconClose        = parseIcon(`<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>`)
 	iconCheck        = parseIcon(`<path d="M4.5 10.5l3.5 3.5 7.5-8"/>`)
+	iconSettings     = parseIcon(`<circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v1.8M10 15.4v1.8M4.9 4.9l1.3 1.3M13.8 13.8l1.3 1.3M2.8 10h1.8M15.4 10h1.8M4.9 15.1l1.3-1.3M13.8 6.2l1.3-1.3"/>`)
 )
