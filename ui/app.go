@@ -404,7 +404,7 @@ func (a *App) view(c *ui.Context) {
 			if !a.shelfFilterMatch(book.ID) {
 				continue
 			}
-			if strings.Contains(strings.ToLower(book.Title), strings.ToLower(a.query)) {
+			if a.bookMatches(book, a.query) {
 				filtered = append(filtered, book)
 			}
 		}
@@ -1046,4 +1046,19 @@ func (a *App) exportAllNotes() {
 			a.status = "已导出到 " + path
 		})
 	}()
+}
+
+// bookMatches reports whether a book matches the shelf query against
+// title, author, and its tag names.
+func (a *App) bookMatches(book core.Book, query string) bool {
+	query = strings.ToLower(query)
+	if strings.Contains(strings.ToLower(book.Title), query) || strings.Contains(strings.ToLower(book.Author), query) {
+		return true
+	}
+	for _, tag := range a.tagsBy[book.ID] {
+		if strings.Contains(strings.ToLower(tag), query) {
+			return true
+		}
+	}
+	return false
 }
