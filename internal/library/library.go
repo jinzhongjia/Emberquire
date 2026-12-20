@@ -18,6 +18,7 @@ import (
 	"emberquire/internal/core"
 	"emberquire/internal/formats/epub"
 	"emberquire/internal/formats/pdf"
+	"emberquire/internal/formats/text"
 	"emberquire/internal/store"
 	"github.com/oklog/ulid/v2"
 )
@@ -40,8 +41,8 @@ func New(root string, storage *store.Store) *Library { return &Library{root: roo
 
 func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	ext := strings.ToLower(filepath.Ext(path))
-	if ext != ".epub" && ext != ".pdf" {
-		return false, errors.New("initial import supports EPUB and PDF only")
+	if ext != ".epub" && ext != ".pdf" && ext != ".txt" {
+		return false, errors.New("import supports EPUB, PDF and TXT only")
 	}
 	source, err := os.Open(path)
 	if err != nil {
@@ -78,7 +79,11 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	var cover []byte
 	var coverExt string
 	var chunks []core.TextChunk
-	if ext == ".epub" {
+	if _, err := temp.Seek(0, io.SeekStart); err != nil {
+		return false, err
+	}
+	switch ext {
+	case ".epub":
 		publication, err := epub.Open(temp, size)
 		if err != nil {
 			return false, err
@@ -99,7 +104,7 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 				chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: name, Text: text})
 			}
 		}
-	} else {
+	case ".pdf":
 		if err := pdf.Validate(temp, size); err != nil {
 			return false, err
 		}
@@ -129,6 +134,14 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		}
 		if err := doc.Close(); err != nil {
 			return false, err
+		}
+	case ".txt":
+		doc, err := text.Open(temp, size)
+		if err != nil {
+			return false, err
+		}
+		for i, section := range doc.Sections {
+			chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: section.Title, Text: section.Title + " " + section.Text})
 		}
 	}
 	if err := temp.Sync(); err != nil {

@@ -52,6 +52,10 @@ func EPUB(t testing.TB) []byte {
 	return buf.Bytes()
 }
 
+func TXT() []byte {
+	return []byte("开场白。\n\n第二段。\n\n第一章 启程\n正文第一章。\n\n第二章 深入\n正文第二章。")
+}
+
 func PDF() []byte {
 	objects := []string{
 		`<< /Type /Catalog /Pages 2 0 R >>`,

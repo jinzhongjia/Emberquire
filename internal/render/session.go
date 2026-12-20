@@ -18,6 +18,7 @@ import (
 	"emberquire/internal/core"
 	"emberquire/internal/formats/epub"
 	"emberquire/internal/formats/pdf"
+	"emberquire/internal/formats/text"
 	"emberquire/internal/library"
 	"emberquire/internal/store"
 	"github.com/oklog/ulid/v2"
@@ -36,6 +37,7 @@ type Session struct {
 	file    *os.File
 	epub    *epub.Publication
 	pdf     *pdf.Document
+	text    *text.Document
 	storage *store.Store
 	closed  bool
 }
@@ -65,6 +67,14 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		if err == nil {
 			session.Count = session.pdf.Pages
 		}
+	case "txt":
+		session.text, err = text.Open(file, info.Size())
+		if err == nil {
+			session.Count = len(session.text.Sections)
+			for i, section := range session.text.Sections {
+				session.TOC = append(session.TOC, epub.TOCEntry{Label: section.Title, Index: i})
+			}
+		}
 	default:
 		err = errors.New("unsupported reading format")
 	}
@@ -82,7 +92,7 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 			session.index = loc.Page
 		} else {
 			session.index = loc.SpineIndex
-			for index, href := range session.epub.Spine {
+			for index, href := range epubSpine(session) {
 				if href == loc.Href {
 					session.index = index
 					break
@@ -92,6 +102,13 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		session.index = max(0, min(session.index, session.Count-1))
 	}
 	return session, nil
+}
+
+func epubSpine(s *Session) []string {
+	if s.epub == nil {
+		return nil
+	}
+	return s.epub.Spine
 }
 
 func setting(ctx context.Context, storage *store.Store, key string) string {
@@ -119,6 +136,8 @@ func (s *Session) locator(index int) core.Locator {
 	}
 	if s.epub != nil {
 		loc.Href, loc.SpineIndex = s.epub.Spine[index], index
+	} else if s.text != nil {
+		loc.SpineIndex = index
 	} else {
 		loc.Page = index
 	}
@@ -129,6 +148,8 @@ func (s *Session) URL(index int) string {
 	name := fmt.Sprintf("/page/%d", index)
 	if s.epub != nil && index >= 0 && index < len(s.epub.Spine) {
 		name = "/" + s.epub.Spine[index]
+	} else if s.text != nil {
+		name = fmt.Sprintf("/chapter/%d", index)
 	}
 	return (&url.URL{Scheme: "book", Host: s.Token, Path: name}).String()
 }
@@ -192,6 +213,10 @@ func (s *Session) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.servePDF(w, r, name)
 		return
 	}
+	if s.text != nil {
+		s.serveText(w, r, name)
+		return
+	}
 	data, media, err := s.epub.Resource(name)
 	if err != nil {
 		http.NotFound(w, r)
@@ -209,6 +234,29 @@ func (s *Session) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", media)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
+func (s *Session) serveText(w http.ResponseWriter, r *http.Request, name string) {
+	value, found := strings.CutPrefix(name, "chapter/")
+	index, err := strconv.Atoi(value)
+	if !found || err != nil || index < 0 || index >= s.Count {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := s.text.HTML(index)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	data, err = sanitize(data, name, s)
+	if err != nil {
+		http.Error(w, "cannot render section", http.StatusUnprocessableEntity)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(data)
 	}

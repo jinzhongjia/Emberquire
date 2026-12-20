@@ -106,6 +106,39 @@ func TestSessionRejectsUnscopedRequests(t *testing.T) {
 	}
 }
 
+func TestTextSession(t *testing.T) {
+	ctx := context.Background()
+	lib, storage, id := imported(t, "txt", testutil.TXT())
+	session, err := Open(ctx, lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if session.Count != 3 || len(session.TOC) != 3 || session.TOC[1].Label != "第一章 启程" {
+		t.Fatalf("session: %+v", session)
+	}
+	response := httptest.NewRecorder()
+	session.ServeHTTP(response, httptest.NewRequest("GET", session.URL(1), nil))
+	if response.Code != 200 || !strings.Contains(response.Body.String(), "正文第一章") {
+		t.Fatalf("section: %d %s", response.Code, response.Body.String())
+	}
+	if err := session.Move(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	if loc := session.Locator(); loc.Kind != "txt" || loc.SpineIndex != 2 {
+		t.Fatalf("locator: %+v", loc)
+	}
+	session.Close()
+	session, err = Open(ctx, lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if session.Position() != 2 {
+		t.Fatalf("restored section: %d", session.Position())
+	}
+}
+
 func TestPDFSession(t *testing.T) {
 	lib, storage, id := imported(t, "pdf", testutil.PDF())
 	session, err := Open(context.Background(), lib, storage, id)

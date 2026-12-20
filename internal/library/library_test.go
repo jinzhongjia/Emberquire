@@ -121,6 +121,38 @@ func TestEPUBMetadataAndInvalidImport(t *testing.T) {
 	}
 }
 
+func TestImportText(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	s, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	lib := New(root, s)
+	path := filepath.Join(t.TempDir(), "小说.txt")
+	if err := os.WriteFile(path, testutil.TXT(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := lib.Import(ctx, path); err != nil || !added {
+		t.Fatalf("import: %v, %v", added, err)
+	}
+	books, err := s.Books(ctx)
+	if err != nil || len(books) != 1 || books[0].Format != "txt" {
+		t.Fatalf("books: %v, %v", books, err)
+	}
+	hits, err := s.Search(ctx, "深入")
+	if err != nil || len(hits) != 1 || hits[0].Index() != 2 {
+		t.Fatalf("text search: %v, %v", hits, err)
+	}
+	if err := os.WriteFile(path, []byte{0xff, 0xfe}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Import(ctx, path); err == nil {
+		t.Fatal("accepted invalid text")
+	}
+}
+
 func TestOpenBookConfinedToLibrary(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
