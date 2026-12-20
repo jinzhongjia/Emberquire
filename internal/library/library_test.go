@@ -312,3 +312,27 @@ func TestImportURL(t *testing.T) {
 		t.Fatal("accepted URL without format hint")
 	}
 }
+
+func TestImportFB2(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	s, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	lib := New(root, s)
+	src := filepath.Join(root, "book.fb2")
+	data := `<?xml version="1.0"?><FictionBook><description><title-info><book-title>FB2 书</book-title></title-info></description><body><section><title><p>节一</p></title><p>正文段落。</p></section></body></FictionBook>`
+	if err := os.WriteFile(src, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	added, err := lib.Import(ctx, src)
+	if err != nil || !added {
+		t.Fatalf("import: %v %v", added, err)
+	}
+	books, _ := s.Books(ctx)
+	if len(books) != 1 || books[0].Format != "fb2" || books[0].Title != "FB2 书" {
+		t.Fatalf("book: %+v", books)
+	}
+}

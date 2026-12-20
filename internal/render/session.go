@@ -20,6 +20,7 @@ import (
 	"emberquire/internal/formats/cbr"
 	"emberquire/internal/formats/cbz"
 	"emberquire/internal/formats/epub"
+	"emberquire/internal/formats/fb2"
 	"emberquire/internal/formats/mobi"
 	"emberquire/internal/formats/pdf"
 	"emberquire/internal/formats/text"
@@ -112,6 +113,16 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		if err == nil {
 			session.Count = len(session.text.Sections)
 			for i, section := range session.text.Sections {
+				session.TOC = append(session.TOC, epub.TOCEntry{Label: section.Title, Index: i})
+			}
+		}
+	case "fb2":
+		var doc *fb2.Document
+		doc, err = fb2.Open(file, info.Size())
+		if err == nil {
+			session.text = &text.Document{Sections: doc.Sections}
+			session.Count = len(doc.Sections)
+			for i, section := range doc.Sections {
 				session.TOC = append(session.TOC, epub.TOCEntry{Label: section.Title, Index: i})
 			}
 		}

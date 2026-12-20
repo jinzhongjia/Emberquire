@@ -19,6 +19,7 @@ import (
 	"emberquire/internal/formats/cbr"
 	"emberquire/internal/formats/cbz"
 	"emberquire/internal/formats/epub"
+	"emberquire/internal/formats/fb2"
 	"emberquire/internal/formats/mobi"
 	"emberquire/internal/formats/pdf"
 	"emberquire/internal/formats/text"
@@ -43,8 +44,8 @@ func New(root string, storage *store.Store) *Library { return &Library{root: roo
 
 func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	ext := strings.ToLower(filepath.Ext(path))
-	if ext != ".epub" && ext != ".pdf" && ext != ".txt" && ext != ".mobi" && ext != ".azw3" && ext != ".cbz" && ext != ".cbr" {
-		return false, errors.New("import supports EPUB, PDF, TXT, MOBI, AZW3, CBZ and CBR only")
+	if ext != ".epub" && ext != ".pdf" && ext != ".txt" && ext != ".mobi" && ext != ".azw3" && ext != ".cbz" && ext != ".cbr" && ext != ".fb2" {
+		return false, errors.New("import supports EPUB, PDF, TXT, MOBI, AZW3, CBZ, CBR and FB2 only")
 	}
 	source, err := os.Open(path)
 	if err != nil {
@@ -142,6 +143,18 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+		for i, section := range doc.Sections {
+			chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: section.Title, Text: section.Title + " " + section.Text})
+		}
+	case ".fb2":
+		doc, err := fb2.Open(temp, size)
+		if err != nil {
+			return false, err
+		}
+		if doc.Title != "" {
+			title = doc.Title
+		}
+		author = doc.Author
 		for i, section := range doc.Sections {
 			chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: section.Title, Text: section.Title + " " + section.Text})
 		}
