@@ -98,13 +98,25 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		if data, media, err := publication.Cover(); err == nil {
 			cover, coverExt = data, coverExtensions[media]
 		}
+		tocLabels := map[int]string{}
+		for _, entry := range publication.TOC {
+			if _, seen := tocLabels[entry.Index]; !seen {
+				if label := strings.TrimSpace(entry.Label); label != "" {
+					tocLabels[entry.Index] = label
+				}
+			}
+		}
 		for i, name := range publication.Spine {
 			if err := ctx.Err(); err != nil {
 				return false, err
 			}
 			text, err := publication.Text(name)
 			if err == nil && text != "" {
-				chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: name, Text: text})
+				label := tocLabels[i]
+				if label == "" {
+					label = name
+				}
+				chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: label, Text: text})
 			}
 		}
 	case ".pdf":

@@ -99,6 +99,10 @@ func TestEPUBMetadataAndInvalidImport(t *testing.T) {
 	if _, err := lib.Cover(ctx, "missing-book"); err == nil {
 		t.Fatal("served a cover for an unknown book")
 	}
+	paths, err := storage.SectionPaths(ctx, books[0].ID)
+	if err != nil || paths["0"] != "第一章" || paths["1"] != "第二章" {
+		t.Fatalf("EPUB section paths: %v, %v", paths, err)
+	}
 	hits, err := storage.Search(ctx, "恢复")
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("search: %v, %v", hits, err)

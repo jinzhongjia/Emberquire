@@ -304,6 +304,9 @@ func (a *App) view(c *ui.Context) {
 			if ui.Button(c, "导出笔记").Key("export-all").Disabled(a.busy).Clicked() {
 				a.exportAllNotes()
 			}
+			if ui.Button(c, "导出 JSON").Key("export-all-json").Disabled(a.busy).Clicked() {
+				a.exportAllNotesJSON()
+			}
 			if last := a.lastRead(); last != "" {
 				if ui.Button(c, "继续《"+a.bookTitle(last)+"》").Key("continue").Disabled(a.busy).Clicked() {
 					a.openBook(last)
@@ -1153,6 +1156,34 @@ func (a *App) exportAllNotes() {
 		}
 		if err == nil {
 			err = os.WriteFile(path, []byte(data), 0o600)
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "导出失败：" + err.Error()
+				return
+			}
+			a.status = "已导出到 " + path
+		})
+	}()
+}
+
+// exportAllNotesJSON writes every book's bookmarks and notes as JSON.
+func (a *App) exportAllNotesJSON() {
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: "emberquire-notes.json"})
+	if err != nil || path == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		data, err := export.AllJSON(a.ctx, a.storage, a.books)
+		if err == nil && string(data) == "[]" {
+			err = errors.New("还没有任何书签或笔记")
+		}
+		if err == nil {
+			err = os.WriteFile(path, append(data, '\n'), 0o600)
 		}
 		a.window.Update(func() {
 			a.busy = false
