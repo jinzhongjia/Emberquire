@@ -825,7 +825,7 @@ func noteUIColor(color string) ui.Color {
 	return ui.Hex("#ffb300")
 }
 
-var themeOrder = []string{"", "light", "dark", "sepia"}
+var themeOrder = []string{"", "light", "dark", "sepia", "eink"}
 
 func themeName(theme string) string {
 	switch theme {
@@ -835,6 +835,8 @@ func themeName(theme string) string {
 		return "深色"
 	case "sepia":
 		return "沙色"
+	case "eink":
+		return "墨水屏"
 	}
 	return "自动"
 }
