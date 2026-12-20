@@ -102,12 +102,12 @@ func revision(ctx context.Context, tx *sql.Tx) (string, error) {
 	return hlc + "@" + device, nil
 }
 
-func enqueue(ctx context.Context, tx *sql.Tx, entity, id, hlc string, payload any) error {
+func enqueue(ctx context.Context, tx *sql.Tx, entity, id, hlc, kind string, payload any) error {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO outbox (op_id, entity, entity_id, hlc, kind, payload, created_at) VALUES (?, ?, ?, ?, 'upsert', ?, ?)", ulid.Make().String(), entity, id, hlc, string(data), time.Now().UnixMilli())
+	_, err = tx.ExecContext(ctx, "INSERT INTO outbox (op_id, entity, entity_id, hlc, kind, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", ulid.Make().String(), entity, id, hlc, kind, string(data), time.Now().UnixMilli())
 	return err
 }
 
@@ -136,7 +136,7 @@ func (s *Store) AddBook(ctx context.Context, book core.Book) (bool, error) {
 	if count == 0 {
 		return false, nil
 	}
-	if err := enqueue(ctx, tx, "book", book.ID, hlc, book); err != nil {
+	if err := enqueue(ctx, tx, "book", book.ID, hlc, "upsert", book); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
@@ -182,10 +182,38 @@ func (s *Store) SaveProgress(ctx context.Context, bookID string, loc core.Locato
 	if err != nil {
 		return err
 	}
-	if err := enqueue(ctx, tx, "progress", bookID, hlc, struct {
+	if err := enqueue(ctx, tx, "progress", bookID, hlc, "upsert", struct {
 		BookID  string       `json:"bookId"`
 		Locator core.Locator `json:"locator"`
 	}{bookID, loc}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) DeleteBook(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE books SET deleted = 1, hlc = ? WHERE id = ? AND deleted = 0", hlc, id)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		if err == nil {
+			err = sql.ErrNoRows
+		}
+		return err
+	}
+	if err := enqueue(ctx, tx, "book", id, hlc, "delete", struct {
+		ID string `json:"id"`
+	}{id}); err != nil {
 		return err
 	}
 	return tx.Commit()

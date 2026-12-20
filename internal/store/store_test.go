@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"math"
 	"path/filepath"
 	"testing"
@@ -67,6 +69,35 @@ func TestBusinessWriteRollsBackWithOutbox(t *testing.T) {
 	books, err := s.Books(ctx)
 	if err != nil || len(books) != 0 {
 		t.Fatalf("business write was not rolled back: %v, %v", books, err)
+	}
+}
+
+func TestDeleteBook(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	book := core.Book{ID: "book-1", Hash: "hash-1", Format: "epub", Path: "books/a.epub", Title: "删除我", AddedAt: time.Now()}
+	if _, err := s.AddBook(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteBook(ctx, book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if books, err := s.Books(ctx); err != nil || len(books) != 0 {
+		t.Fatalf("deleted book still listed: %v, %v", books, err)
+	}
+	if _, err := s.Book(ctx, book.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("deleted book still readable: %v", err)
+	}
+	var kind string
+	if err := s.db.QueryRow("SELECT kind FROM outbox WHERE entity_id = ? ORDER BY seq DESC", book.ID).Scan(&kind); err != nil || kind != "delete" {
+		t.Fatalf("outbox: %q, %v", kind, err)
+	}
+	if err := s.DeleteBook(ctx, book.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("double delete: %v", err)
 	}
 }
 
