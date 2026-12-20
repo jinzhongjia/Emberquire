@@ -729,7 +729,7 @@ func (a *App) importBooks() {
 			Filters: []mygo.FileFilter{{Name: "电子书", Extensions: []string{"epub", "pdf", "txt", "md", "markdown", "html", "htm", "mobi", "azw3", "cbz", "cbr", "fb2"}}},
 		})
 		if err != nil {
-			a.finishImport(0, err)
+			a.finishImport(0, []string{err.Error()})
 			return
 		}
 		a.importPaths(paths)
@@ -742,25 +742,26 @@ func (a *App) importPaths(paths []string) {
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		var err error
 		added := 0
+		var fails []string
 		for _, path := range paths {
-			var created bool
-			created, err = a.library.Import(a.ctx, path)
+			created, err := a.library.Import(a.ctx, path)
 			if err != nil {
-				break
+				fails = append(fails, filepath.Base(path)+"："+err.Error())
+				continue
 			}
 			if created {
 				added++
 			}
 		}
-		a.finishImport(added, err)
+		a.finishImport(added, fails)
 	}()
 }
 
-func (a *App) finishImport(added int, err error) {
+func (a *App) finishImport(added int, fails []string) {
 	books, loadErr := a.storage.Books(a.ctx)
-	if err == nil {
+	var err error
+	if loadErr != nil {
 		err = loadErr
 	}
 	if added > 0 {
@@ -772,6 +773,9 @@ func (a *App) finishImport(added int, err error) {
 			a.books = books
 		}
 		a.status = fmt.Sprintf("已导入 %d 本书，相同内容自动去重。", added)
+		if len(fails) > 0 {
+			a.status = fmt.Sprintf("已导入 %d 本，%d 个失败：%s", added, len(fails), fails[0])
+		}
 		if err != nil {
 			a.status = "导入失败：" + err.Error()
 		}
@@ -966,7 +970,11 @@ func (a *App) importFromURL() {
 		defer a.jobs.Done()
 		added, err := a.library.ImportURL(a.ctx, raw)
 		_ = added
-		a.finishImport(map[bool]int{true: 1, false: 0}[added], err)
+		var fails []string
+		if err != nil {
+			fails = []string{err.Error()}
+		}
+		a.finishImport(map[bool]int{true: 1, false: 0}[added], fails)
 		if added {
 			a.window.Update(func() { a.urlDraft = "" })
 		}
