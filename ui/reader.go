@@ -160,6 +160,9 @@ func (a *App) readerView(c *ui.Context) {
 							if ui.PrimaryButton(c, "提问").Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Clicked() {
 								a.askAI()
 							}
+							if ui.Button(c, "总结本"+unit).Key("ai-summary").Disabled(a.busy || a.aiBusy).Clicked() {
+								a.summarizeSection()
+							}
 							if ui.Button(c, "新会话").Key("ai-new").Disabled(a.busy || a.aiBusy).Clicked() {
 								a.newChat()
 							}
@@ -545,8 +548,29 @@ func (a *App) searchBook() {
 }
 
 func (a *App) askAI() {
-	session := a.reader
 	question := strings.TrimSpace(a.aiQuestion)
+	if question == "" {
+		return
+	}
+	title := question
+	if len([]rune(title)) > 24 {
+		title = string([]rune(title)[:24]) + "…"
+	}
+	a.askAIWith(question, title, false, true)
+}
+
+// summarizeSection asks the assistant to summarize the current section.
+func (a *App) summarizeSection() {
+	session := a.reader
+	if session == nil {
+		return
+	}
+	unit := unitFor(session.Book.Format)
+	a.askAIWith("请总结本"+unit+"的主要内容，列出要点和关键术语。", "总结本"+unit, true, false)
+}
+
+func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
+	session := a.reader
 	if session == nil || question == "" || a.aiBusy {
 		return
 	}
@@ -556,15 +580,17 @@ func (a *App) askAI() {
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		contextText, citations := a.retrieveContext(session.Book.ID, chunkID, question, cfg)
+		var contextText string
+		var citations []core.Citation
+		if currentOnly {
+			contextText, citations = a.currentSectionContext(session.Book.ID, chunkID)
+		} else {
+			contextText, citations = a.retrieveContext(session.Book.ID, chunkID, question, cfg)
+		}
 		var err error
 		convID := a.convID
 		if convID == "" {
 			var conv core.Conversation
-			title := question
-			if len([]rune(title)) > 24 {
-				title = string([]rune(title)[:24]) + "…"
-			}
 			if conv, err = a.storage.CreateConversation(a.ctx, session.Book.ID, title); err == nil {
 				convID = conv.ID
 			}
@@ -628,7 +654,9 @@ func (a *App) askAI() {
 			if len(a.convos) == 0 {
 				a.convos = []core.Conversation{{ID: convID}}
 			}
-			a.aiQuestion = ""
+			if clearDraft {
+				a.aiQuestion = ""
+			}
 			a.status = "AI 已回答"
 		})
 	}()
@@ -638,6 +666,15 @@ func (a *App) askAI() {
 // sections it came from: with an embedding model it indexes every section
 // once, then returns the top-4 sections similar to the question; otherwise
 // the current section.
+func (a *App) currentSectionContext(bookID, chunkID string) (string, []core.Citation) {
+	paths, _ := a.storage.SectionPaths(a.ctx, bookID)
+	current, _ := a.storage.SectionText(a.ctx, bookID, chunkID)
+	if strings.TrimSpace(current) == "" {
+		return current, nil
+	}
+	return current, []core.Citation{{ChunkID: chunkID, Title: strings.TrimSpace(paths[chunkID])}}
+}
+
 func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) (string, []core.Citation) {
 	paths, _ := a.storage.SectionPaths(a.ctx, bookID)
 	current, _ := a.storage.SectionText(a.ctx, bookID, chunkID)
