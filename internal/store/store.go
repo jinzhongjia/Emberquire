@@ -10,7 +10,9 @@ import (
 	"math"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
+	"unicode"
 
 	"emberquire/internal/core"
 	"github.com/oklog/ulid/v2"
@@ -118,7 +120,7 @@ func enqueue(ctx context.Context, tx *sql.Tx, entity, id, hlc, kind string, payl
 	return err
 }
 
-func (s *Store) AddBook(ctx context.Context, book core.Book) (bool, error) {
+func (s *Store) AddBook(ctx context.Context, book core.Book, chunks ...core.TextChunk) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -142,6 +144,11 @@ func (s *Store) AddBook(ctx context.Context, book core.Book) (bool, error) {
 	}
 	if count == 0 {
 		return false, nil
+	}
+	for _, chunk := range chunks {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO book_fts (book_id, chunk_id, title_path, text) VALUES (?, ?, ?, ?)", book.ID, chunk.ID, chunk.Path, ftsText(chunk.Text)); err != nil {
+			return false, err
+		}
 	}
 	if err := enqueue(ctx, tx, "book", book.ID, hlc, "upsert", book); err != nil {
 		return false, err
@@ -198,6 +205,57 @@ func (s *Store) SaveProgress(ctx context.Context, bookID string, loc core.Locato
 	return tx.Commit()
 }
 
+// ftsText separates consecutive CJK ideographs with zero-width spaces so
+// the unicode61 tokenizer indexes them as single characters, which makes
+// Chinese queries match substrings anywhere in a word.
+func ftsText(s string) string {
+	var out strings.Builder
+	var prev bool
+	for _, r := range s {
+		if ideograph(r) && prev {
+			out.WriteRune('\u200b')
+		}
+		out.WriteRune(r)
+		prev = ideograph(r)
+	}
+	return out.String()
+}
+
+func ideograph(r rune) bool {
+	return unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r)
+}
+
+func (s *Store) Search(ctx context.Context, query string) ([]core.SearchHit, error) {
+	terms := strings.Fields(query)
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	parts := make([]string, len(terms))
+	for i, term := range terms {
+		parts[i] = `"` + strings.ReplaceAll(ftsText(term), `"`, `""`) + `"`
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT b.id, b.hash, b.format, b.path, b.size, b.title, b.author, COALESCE(b.cover_path, ''), b.added_at, book_fts.chunk_id, snippet(book_fts, 2, '', '', '…', 24)
+FROM book_fts JOIN books b ON b.id = book_fts.book_id
+WHERE book_fts MATCH ? AND b.deleted = 0
+ORDER BY rank LIMIT 50`, strings.Join(parts, " "))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	hits := []core.SearchHit{}
+	for rows.Next() {
+		var hit core.SearchHit
+		var added int64
+		if err := rows.Scan(&hit.Book.ID, &hit.Book.Hash, &hit.Book.Format, &hit.Book.Path, &hit.Book.Size, &hit.Book.Title, &hit.Book.Author, &hit.Book.Cover, &added, &hit.ChunkID, &hit.Snippet); err != nil {
+			return nil, err
+		}
+		hit.Book.AddedAt = time.UnixMilli(added).UTC()
+		hit.Snippet = strings.ReplaceAll(hit.Snippet, "\u200b", "")
+		hits = append(hits, hit)
+	}
+	return hits, rows.Err()
+}
+
 func (s *Store) DeleteBook(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -216,6 +274,9 @@ func (s *Store) DeleteBook(ctx context.Context, id string) error {
 		if err == nil {
 			err = sql.ErrNoRows
 		}
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM book_fts WHERE book_id = ?", id); err != nil {
 		return err
 	}
 	if err := enqueue(ctx, tx, "book", id, hlc, "delete", struct {

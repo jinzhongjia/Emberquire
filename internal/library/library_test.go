@@ -57,6 +57,10 @@ func TestImportAndDeduplicate(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("source changed: %v", err)
 	}
+	hits, err := s.Search(ctx, "Second")
+	if err != nil || len(hits) != 1 || hits[0].Index() != 1 {
+		t.Fatalf("pdf search: %v, %v", hits, err)
+	}
 }
 
 func TestEPUBMetadataAndInvalidImport(t *testing.T) {
@@ -91,6 +95,19 @@ func TestEPUBMetadataAndInvalidImport(t *testing.T) {
 	}
 	if _, err := lib.Cover(ctx, "missing-book"); err == nil {
 		t.Fatal("served a cover for an unknown book")
+	}
+	hits, err := storage.Search(ctx, "恢复")
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("search: %v, %v", hits, err)
+	}
+	if hits[0].Book.ID != books[0].ID || hits[0].Index() != 1 || !strings.Contains(hits[0].Snippet, "恢复") {
+		t.Fatalf("search hit: %+v", hits[0])
+	}
+	if hits, err := storage.Search(ctx, "不存在的词语xyz"); err != nil || len(hits) != 0 {
+		t.Fatalf("search: %v, %v", hits, err)
+	}
+	if hits, err := storage.Search(ctx, `" OR 1=1 --`); err == nil && len(hits) != 0 {
+		t.Fatalf("FTS syntax was injected: %v", hits)
 	}
 	if err := os.WriteFile(source, []byte("not an EPUB"), 0600); err != nil {
 		t.Fatal(err)

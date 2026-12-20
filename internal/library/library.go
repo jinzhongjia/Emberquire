@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"image/png"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,6 +77,7 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	author := ""
 	var cover []byte
 	var coverExt string
+	var chunks []core.TextChunk
 	if ext == ".epub" {
 		publication, err := epub.Open(temp, size)
 		if err != nil {
@@ -86,6 +89,15 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		author = publication.Author
 		if data, media, err := publication.Cover(); err == nil {
 			cover, coverExt = data, coverExtensions[media]
+		}
+		for i, name := range publication.Spine {
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+			text, err := publication.Text(name)
+			if err == nil && text != "" {
+				chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: name, Text: text})
+			}
 		}
 	} else {
 		if err := pdf.Validate(temp, size); err != nil {
@@ -99,6 +111,16 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 			title = strings.TrimSpace(doc.Title)
 		}
 		author = strings.TrimSpace(doc.Author)
+		for i := range min(doc.Pages, 5000) {
+			if err := ctx.Err(); err != nil {
+				doc.Close()
+				return false, err
+			}
+			text, err := doc.Text(i)
+			if err == nil && strings.TrimSpace(text) != "" {
+				chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: fmt.Sprintf("第 %d 页", i+1), Text: text})
+			}
+		}
 		if img, renderErr := doc.RenderSize(0, 480, 640); renderErr == nil {
 			var buf bytes.Buffer
 			if png.Encode(&buf, img) == nil {
@@ -138,7 +160,7 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		ID: ulid.Make().String(), Hash: digest, Format: strings.TrimPrefix(ext, "."),
 		Path: filepath.ToSlash(relative), Size: size, Cover: coverPath,
 		Title: title, Author: author, AddedAt: time.Now().UTC(),
-	})
+	}, chunks...)
 }
 
 type contextReader struct {

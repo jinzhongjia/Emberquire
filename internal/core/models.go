@@ -1,6 +1,9 @@
 package core
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 type Book struct {
 	ID      string    `json:"id"`
@@ -12,6 +15,28 @@ type Book struct {
 	Author  string    `json:"author"`
 	Cover   string    `json:"cover,omitempty"`
 	AddedAt time.Time `json:"addedAt"`
+}
+
+// TextChunk is one indexable unit of a book's full text: a chapter
+// for EPUB, a page for PDF. ID carries the navigation index.
+type TextChunk struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+// SearchHit is a full-text match inside a book.
+type SearchHit struct {
+	Book    Book   `json:"book"`
+	ChunkID string `json:"chunkId"`
+	Snippet string `json:"snippet"`
+}
+
+// Index returns the navigation index carried by the chunk: the spine
+// index for EPUB, the page index for PDF.
+func (h SearchHit) Index() int {
+	i, _ := strconv.Atoi(h.ChunkID)
+	return i
 }
 
 type Bookmark struct {

@@ -80,11 +80,14 @@ func TestDeleteBook(t *testing.T) {
 	}
 	defer s.Close()
 	book := core.Book{ID: "book-1", Hash: "hash-1", Format: "epub", Path: "books/a.epub", Title: "删除我", AddedAt: time.Now()}
-	if _, err := s.AddBook(ctx, book); err != nil {
+	if _, err := s.AddBook(ctx, book, core.TextChunk{ID: "0", Path: "a.xhtml", Text: "将被删除的正文"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DeleteBook(ctx, book.ID); err != nil {
 		t.Fatal(err)
+	}
+	if hits, err := s.Search(ctx, "将被删除"); err != nil || len(hits) != 0 {
+		t.Fatalf("deleted book still searchable: %v, %v", hits, err)
 	}
 	if books, err := s.Books(ctx); err != nil || len(books) != 0 {
 		t.Fatalf("deleted book still listed: %v, %v", books, err)

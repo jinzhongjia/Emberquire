@@ -1,7 +1,7 @@
 # Emberquire 项目约定
 
 ## 范围与架构
-- 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、EPUB 目录与章节阅读、PDF 逐页阅读、进度恢复和书架删除；尚未达到完整 M0 验收，AI 与同步未实现。
+- 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、全文搜索（CJK 子串）、EPUB 目录/章节阅读、PDF 逐页阅读、进度恢复、书签和书架删除；尚未达到完整 M0 验收，AI 与同步未实现。
 - EPUB 当前采用 Go 解析与安全 HTML WebView 降级路线，未接入 foliate-js；PDF 采用 PDFium WASM 位图路线，未接入 PDF.js。EPUB 只恢复章节，PDF 只恢复页码，不声称支持 CFI 或页内位置。
 - `internal/render.Session` 管理文件、格式解析器、位置和只读资源服务；原生 UI 驱动导航。
 - Go 模块名为 `emberquire`；桌面入口为 `cmd/reader`。
@@ -9,6 +9,7 @@
 - `internal/store` 是唯一操作 SQLite 的包；业务写入、HLC 和 outbox 必须在同一事务内提交。
 - UI 通过 library/store 访问业务能力，不直接执行 SQL；存储层不得反向依赖 UI。
 - 数据库迁移按序应用：0001 为 books、reading_state、outbox、sync_state 与 FTS5，0002 为 bookmarks；新增表按编号追加迁移文件并注册进 `migrations`。
+- `book_fts` 在导入时按章/页写入 `core.TextChunk`；CJK 连续表意文字用零宽空格逐字切分以支持子串查询，snippet 返回前去掉该字符。删除书籍时同事务清掉其索引行。
 - 桌面构建必须支持 `CGO_ENABLED=0`。MyGo 的移动端宿主需要 Xcode/NDK 和 cgo，不能将桌面交叉编译保证套用到移动端。
 
 ## 运行与验证

@@ -82,6 +82,24 @@ func Open(ctx context.Context, reader io.ReadSeeker, size int64) (*Document, err
 	return doc, nil
 }
 
+func (d *Document) Text(index int) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return "", errors.New("PDF is closed")
+	}
+	if index < 0 || index >= d.Pages {
+		return "", errors.New("PDF page outside document")
+	}
+	timer := time.AfterFunc(30*time.Second, d.cancel)
+	defer timer.Stop()
+	result, err := d.instance.GetPageText(&requests.GetPageText{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: d.ref, Index: index}}})
+	if err != nil {
+		return "", err
+	}
+	return result.Text, nil
+}
+
 func (d *Document) Render(index int) (image.Image, error) {
 	return d.RenderSize(index, 1400, 1800)
 }
