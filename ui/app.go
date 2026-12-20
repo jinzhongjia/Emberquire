@@ -33,6 +33,10 @@ type App struct {
 	panel        string
 	marks        []core.Bookmark
 	notes        []core.Annotation
+	shelves      []core.Shelf
+	shelfByBook  map[string]string // bookID → shelfID (first membership)
+	shelfFilter  string            // ""=all, "-"=unshelved, else shelfID
+	newShelf     string
 	draftNote    string
 	noteColor    string
 	hits         []core.SearchHit
@@ -74,7 +78,59 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 		a.theme = theme
 	}
 	a.loadSyncState()
+	a.refreshShelfData()
 	return a, nil
+}
+
+// refreshShelfData reloads shelf metadata and per-book membership.
+func (a *App) refreshShelfData() {
+	shelves, _ := a.storage.Shelves(a.ctx)
+	a.shelves = shelves
+	a.shelfByBook = map[string]string{}
+	for _, book := range a.books {
+		if id, _ := a.storage.ShelfOf(a.ctx, book.ID); id != "" {
+			a.shelfByBook[book.ID] = id
+		}
+	}
+}
+
+// shelfFilterMatch reports whether a book belongs to the active filter.
+func (a *App) shelfFilterMatch(bookID string) bool {
+	shelf := a.shelfByBook[bookID]
+	switch a.shelfFilter {
+	case "":
+		return true
+	case "-":
+		return shelf == ""
+	}
+	return shelf == a.shelfFilter
+}
+
+// nextShelfID cycles 未归档 → shelves → 未归档 for a book card.
+func (a *App) nextShelfID(bookID string) (string, string) {
+	current := a.shelfByBook[bookID]
+	order := make([]string, 0, len(a.shelves)+1)
+	order = append(order, "")
+	for _, s := range a.shelves {
+		order = append(order, s.ID)
+	}
+	next := ""
+	for i, id := range order {
+		if id == current {
+			next = order[(i+1)%len(order)]
+			break
+		}
+	}
+	return next, a.shelfName(next)
+}
+
+func (a *App) shelfName(id string) string {
+	for _, s := range a.shelves {
+		if s.ID == id {
+			return s.Name
+		}
+	}
+	return "未归档"
 }
 
 func (a *App) Run() error {
@@ -132,6 +188,24 @@ func (a *App) view(c *ui.Context) {
 				a.syncNow()
 			}
 		})
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			if ui.Button(c, "全部").Key("shelf-all").Clicked() {
+				a.shelfFilter = ""
+			}
+			if ui.Button(c, "未归档").Key("shelf-none").Clicked() {
+				a.shelfFilter = "-"
+			}
+			for _, shelf := range a.shelves {
+				s := shelf
+				if ui.Button(c, s.Name).Key("shelf-" + s.ID).Clicked() {
+					a.shelfFilter = s.ID
+				}
+			}
+			ui.TextInput(c, &a.newShelf).Placeholder("新分组名").Width(160)
+			if ui.Button(c, "新建分组").Key("shelf-new").Disabled(a.busy || strings.TrimSpace(a.newShelf) == "").Clicked() {
+				a.createShelf()
+			}
+		})
 		ui.Textf(c, "%d 本书 · EPUB / PDF / TXT / MOBI", len(a.books))
 		if a.search {
 			ui.Text(c, "正在搜索全文…").TextColor(c.Theme().TextMuted)
@@ -150,6 +224,9 @@ func (a *App) view(c *ui.Context) {
 		}
 		filtered := make([]core.Book, 0, len(a.books))
 		for _, book := range a.books {
+			if !a.shelfFilterMatch(book.ID) {
+				continue
+			}
 			if strings.Contains(strings.ToLower(book.Title), strings.ToLower(a.query)) {
 				filtered = append(filtered, book)
 			}
@@ -175,6 +252,10 @@ func (a *App) view(c *ui.Context) {
 					if ui.Button(c, "删除 "+book.Title).Key("delete-" + book.ID).Disabled(a.busy).Clicked() {
 						a.deleteBook(book)
 					}
+					_, nextName := a.nextShelfID(book.ID)
+					if ui.Button(c, "移到 "+nextName).Key("move-" + book.ID).Disabled(a.busy).Clicked() {
+						a.moveBookShelf(book.ID)
+					}
 				})
 			})
 		}).Grow(1).Gap(16)
@@ -182,6 +263,61 @@ func (a *App) view(c *ui.Context) {
 			ui.Text(c, a.status)
 		}
 	})
+}
+
+func (a *App) createShelf() {
+	name := strings.TrimSpace(a.newShelf)
+	if name == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		shelf, err := a.storage.CreateShelf(a.ctx, name)
+		if err == nil {
+			a.kickSync()
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "创建分组失败：" + err.Error()
+				return
+			}
+			a.newShelf = ""
+			a.shelves = append(a.shelves, shelf)
+			a.status = "已创建分组 " + shelf.Name
+		})
+	}()
+}
+
+func (a *App) moveBookShelf(bookID string) {
+	next, nextName := a.nextShelfID(bookID)
+	current := a.shelfByBook[bookID]
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		var err error
+		if current != "" {
+			err = a.storage.RemoveFromShelf(a.ctx, current, bookID)
+		}
+		if err == nil && next != "" {
+			err = a.storage.AddToShelf(a.ctx, next, bookID)
+		}
+		if err == nil {
+			a.kickSync()
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "移动失败：" + err.Error()
+				return
+			}
+			a.shelfByBook[bookID] = next
+			a.status = "已移到 " + nextName
+		})
+	}()
 }
 
 // syncClient builds the sync API client lazily from stored credentials.

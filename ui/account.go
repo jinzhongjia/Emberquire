@@ -172,6 +172,7 @@ func (a *App) syncNow() {
 			if books != nil {
 				a.books = books
 			}
+			a.refreshShelfData()
 			a.lastSyncAt = lastSync
 			switch {
 			case err != nil:
