@@ -615,3 +615,75 @@ async function deleteBook(book: Book, li: HTMLLIElement) {
     $("sync-status").textContent = `删除失败：${err}`;
   }
 }
+
+$("upload-btn").onclick = () => input("upload").click();
+$("upload").onchange = async () => {
+  const files = input("upload").files;
+  if (!files || !state.session) return;
+  for (const file of Array.from(files)) {
+    await uploadBook(file);
+  }
+  input("upload").value = "";
+  await refresh();
+};
+
+const extFormat: Record<string, string> = {
+  epub: "epub", pdf: "pdf", txt: "txt", mobi: "mobi", azw3: "azw3", cbz: "cbz", cbr: "cbr",
+};
+
+// uploadBook hashes the file, uploads the bytes, then announces the book
+// through the op log so every device sees it.
+async function uploadBook(file: File) {
+  const s = state.session!;
+  const format = extFormat[file.name.split(".").pop()?.toLowerCase() ?? ""];
+  if (!format) {
+    note(`不支持的格式：${file.name}`);
+    return;
+  }
+  if (file.size <= 0 || file.size > 200 * 1024 * 1024) {
+    note(`大小超出限制：${file.name}`);
+    return;
+  }
+  note(`正在上传 ${file.name}…`);
+  if (!/^[0-9A-Z]{26}$/.test(s.device)) {
+    s.device = ulid();
+    saveSession(s);
+  }
+  const bytes = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const put = await fetch(`${s.base}/books/${hash}?format=${format === "azw3" ? "azw3" : format}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${s.access}`, "content-length": String(file.size) },
+    body: bytes,
+  });
+  if (!put.ok) {
+    note(`上传失败 ${file.name}：${put.status}`);
+    return;
+  }
+  const book = {
+    id: ulid(),
+    hash,
+    format,
+    path: "",
+    size: file.size,
+    title: file.name.replace(/\.[^.]+$/, ""),
+    author: "",
+    addedAt: new Date().toISOString(),
+  };
+  const op = {
+    op_id: ulid(),
+    device_id: s.device,
+    entity: "book",
+    entity_id: book.id,
+    hlc: hlc(),
+    kind: "upsert",
+    payload: { v: 1, n: "", c: btoa(JSON.stringify(book)) },
+  };
+  await api("/sync/push", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_id: s.device, ops: [op] }),
+  });
+  note(`已上传 ${file.name}`);
+}
