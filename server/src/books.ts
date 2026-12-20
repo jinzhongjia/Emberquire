@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Env, Vars } from "./index";
 
 const MAX_BOOK_BYTES = 200 * 1024 * 1024;
-const formats = new Set(["epub", "pdf", "txt", "mobi", "fb2", "azw3"]);
+const formats = new Set(["epub", "pdf", "txt", "mobi", "fb2", "azw3", "cbz", "cbr"]);
 
 export const bookRoutes = new Hono<{ Bindings: Env; Variables: Vars }>();
 

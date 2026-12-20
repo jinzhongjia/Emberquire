@@ -91,4 +91,18 @@ describe("books", () => {
     const get = await call(env, `/v1/books/${"0".repeat(64)}`, bearer(token));
     expect(get.status).toBe(404);
   });
+  it("accepts comic archive formats", async () => {
+    const env = createEnv();
+    const token = await login(env);
+    const body = new TextEncoder().encode("comic bytes");
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", body))]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    const put = await call(env, `/v1/books/${hash}?format=cbz`, {
+      ...bearer(token),
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-length": String(body.length) },
+      body,
+    });
+    expect(put.status).toBe(201);
+  });
 });
