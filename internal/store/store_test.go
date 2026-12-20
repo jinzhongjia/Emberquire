@@ -435,3 +435,24 @@ func TestRenameShelf(t *testing.T) {
 		t.Fatal("renamed missing shelf")
 	}
 }
+
+func TestReorderShelf(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	a, _ := s.CreateShelf(ctx, "甲")
+	b, _ := s.CreateShelf(ctx, "乙")
+	if err := s.ReorderShelf(ctx, b.ID, -1); err != nil {
+		t.Fatal(err)
+	}
+	shelves, _ := s.Shelves(ctx)
+	if shelves[0].ID != b.ID || shelves[1].ID != a.ID {
+		t.Fatalf("order: %+v", shelves)
+	}
+	if err := s.ReorderShelf(ctx, b.ID, -1); err != nil {
+		t.Fatal(err) // already first: no-op, not an error
+	}
+}

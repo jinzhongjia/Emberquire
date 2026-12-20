@@ -26,7 +26,10 @@ func (s *Store) CreateShelf(ctx context.Context, name string) (core.Shelf, error
 	if err != nil {
 		return shelf, err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO shelves (id, name, hlc, created_at) VALUES (?, ?, ?, ?)", shelf.ID, name, hlc, shelf.CreatedAt.UnixMilli()); err != nil {
+	var nextPos int
+	_ = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(position)+1,0) FROM shelves WHERE deleted = 0").Scan(&nextPos)
+	shelf.Position = nextPos
+	if _, err := tx.ExecContext(ctx, "INSERT INTO shelves (id, name, position, hlc, created_at) VALUES (?, ?, ?, ?, ?)", shelf.ID, name, shelf.Position, hlc, shelf.CreatedAt.UnixMilli()); err != nil {
 		return shelf, err
 	}
 	if err := markEntity(ctx, tx, "shelf", shelf.ID, hlc); err != nil {
@@ -311,6 +314,75 @@ func (s *Store) RenameShelf(ctx context.Context, id, name string) error {
 	}
 	if err := enqueue(ctx, tx, "shelf", id, hlc, "upsert", shelf); err != nil {
 		return err
+	}
+	return tx.Commit()
+}
+
+// ReorderShelf swaps a shelf with its neighbor (dir -1 up, +1 down) and
+// replicates both position updates.
+func (s *Store) ReorderShelf(ctx context.Context, id string, dir int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, position, created_at FROM shelves WHERE deleted = 0 ORDER BY position, created_at, id")
+	if err != nil {
+		return err
+	}
+	type row struct {
+		id      string
+		pos     int
+		created int64
+	}
+	var list []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.pos, &r.created); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, r)
+	}
+	rows.Close()
+	at := -1
+	for i, r := range list {
+		if r.id == id {
+			at = i
+		}
+	}
+	if at < 0 {
+		return sql.ErrNoRows
+	}
+	other := at + dir
+	if other < 0 || other >= len(list) {
+		return nil
+	}
+	// Positions may be uninitialized or drifted; normalize to row order
+	// first so the swap is meaningful and stable across devices.
+	for i := range list {
+		list[i].pos = i
+	}
+	list[at].pos, list[other].pos = list[other].pos, list[at].pos
+	for _, r := range []row{list[at], list[other]} {
+		if _, err := tx.ExecContext(ctx, "UPDATE shelves SET position = ?, hlc = ? WHERE id = ?", r.pos, hlc, r.id); err != nil {
+			return err
+		}
+		if err := markEntity(ctx, tx, "shelf", r.id, hlc); err != nil {
+			return err
+		}
+		var name string
+		if err := tx.QueryRowContext(ctx, "SELECT name FROM shelves WHERE id = ?", r.id).Scan(&name); err != nil {
+			return err
+		}
+		shelf := core.Shelf{ID: r.id, Name: name, Position: r.pos, CreatedAt: time.UnixMilli(r.created).UTC()}
+		if err := enqueue(ctx, tx, "shelf", r.id, hlc, "upsert", shelf); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
