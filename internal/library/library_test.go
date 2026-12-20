@@ -1,9 +1,12 @@
 package library
 
 import (
+	"bytes"
 	"context"
+	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"emberquire/internal/core"
@@ -39,6 +42,14 @@ func TestImportAndDeduplicate(t *testing.T) {
 	if book.Title != "Offline Reading" || book.Author != "Test Author" || book.Format != "pdf" || len(book.Hash) != 64 {
 		t.Fatalf("metadata: %+v", book)
 	}
+	cover, err := lib.Cover(ctx, book.ID)
+	if err != nil {
+		t.Fatalf("cover: %v", err)
+	}
+	img, err := png.Decode(bytes.NewReader(cover))
+	if err != nil || img.Bounds().Empty() {
+		t.Fatalf("cover image: %v", err)
+	}
 	copied, err := os.ReadFile(filepath.Join(root, book.Path))
 	if err != nil || string(copied) != string(content) {
 		t.Fatalf("copy: %q, %v", copied, err)
@@ -70,6 +81,16 @@ func TestEPUBMetadataAndInvalidImport(t *testing.T) {
 	}
 	if len(books) != 1 || books[0].Title != "离线阅读" || books[0].Author != "测试作者" {
 		t.Fatalf("metadata: %+v", books)
+	}
+	if books[0].Cover == "" || !strings.HasSuffix(books[0].Cover, ".png") {
+		t.Fatalf("cover path: %+v", books[0])
+	}
+	cover, err := lib.Cover(ctx, books[0].ID)
+	if err != nil || !bytes.Equal(cover, testutil.CoverPNG) {
+		t.Fatalf("cover bytes: %v", err)
+	}
+	if _, err := lib.Cover(ctx, "missing-book"); err == nil {
+		t.Fatal("served a cover for an unknown book")
 	}
 	if err := os.WriteFile(source, []byte("not an EPUB"), 0600); err != nil {
 		t.Fatal(err)

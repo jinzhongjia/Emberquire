@@ -4,19 +4,35 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"io"
 	"strings"
 	"testing"
 )
+
+// CoverPNG is a small PNG used as a book cover in fixtures.
+var CoverPNG = func() []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	draw.Draw(img, img.Bounds(), image.NewUniform(color.NRGBA{R: 64, G: 96, B: 160, A: 255}), image.Point{}, draw.Src)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		panic(err)
+	}
+	return buf.Bytes()
+}()
 
 func EPUB(t testing.TB) []byte {
 	t.Helper()
 	files := map[string]string{
 		"mimetype":               "application/epub+zip",
 		"META-INF/container.xml": `<container><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
-		"OPS/book.opf":           `<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>离线阅读</dc:title><dc:creator>测试作者</dc:creator></metadata><manifest><item id="a" href="first.xhtml" media-type="application/xhtml+xml"/><item id="b" href="second.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>`,
+		"OPS/book.opf":           `<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>离线阅读</dc:title><dc:creator>测试作者</dc:creator><meta name="cover" content="cover"/></metadata><manifest><item id="a" href="first.xhtml" media-type="application/xhtml+xml"/><item id="b" href="second.xhtml" media-type="application/xhtml+xml"/><item id="cover" href="cover.png" media-type="image/png"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>`,
 		"OPS/first.xhtml":        `<html><body><h1>第一章</h1><p>本地优先，离线阅读。</p><script>window.pwned = true</script><img src="https://example.invalid/tracker" onerror="alert(1)"/></body></html>`,
 		"OPS/second.xhtml":       `<html><body><h1>第二章</h1><p>恢复阅读进度。</p></body></html>`,
+		"OPS/cover.png":          string(CoverPNG),
 	}
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)

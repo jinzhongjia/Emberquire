@@ -21,6 +21,7 @@ type Publication struct {
 	Author   string
 	Language string
 	Spine    []string
+	cover    string
 	files    map[string]*zip.File
 	media    map[string]string
 }
@@ -31,11 +32,16 @@ type packageDocument struct {
 		Title    string   `xml:"title"`
 		Creators []string `xml:"creator"`
 		Language string   `xml:"language"`
+		Metas    []struct {
+			Name    string `xml:"name,attr"`
+			Content string `xml:"content,attr"`
+		} `xml:"meta"`
 	} `xml:"metadata"`
 	Manifest []struct {
-		ID        string `xml:"id,attr"`
-		Href      string `xml:"href,attr"`
-		MediaType string `xml:"media-type,attr"`
+		ID         string `xml:"id,attr"`
+		Href       string `xml:"href,attr"`
+		MediaType  string `xml:"media-type,attr"`
+		Properties string `xml:"properties,attr"`
 	} `xml:"manifest>item"`
 	Spine []struct {
 		ID string `xml:"idref,attr"`
@@ -112,7 +118,13 @@ func Open(reader io.ReaderAt, size int64) (*Publication, error) {
 	book.Author = strings.Join(doc.Metadata.Creators, ", ")
 	book.Language = strings.TrimSpace(doc.Metadata.Language)
 	ids := make(map[string]string)
+	var coverID string
 	for _, item := range doc.Manifest {
+		for _, property := range strings.Fields(item.Properties) {
+			if property == "cover-image" {
+				coverID = item.ID
+			}
+		}
 		if item.ID == "" || ids[item.ID] != "" {
 			return nil, errors.New("missing or duplicate EPUB manifest ID")
 		}
@@ -130,6 +142,17 @@ func Open(reader io.ReaderAt, size int64) (*Publication, error) {
 		ids[item.ID] = name
 		book.media[name] = item.MediaType
 	}
+	if coverID == "" {
+		for _, meta := range doc.Metadata.Metas {
+			if meta.Name == "cover" {
+				coverID = meta.Content
+				break
+			}
+		}
+	}
+	if name, exists := ids[coverID]; exists && coverMedia(book.media[name]) {
+		book.cover = name
+	}
 	for _, ref := range doc.Spine {
 		name, exists := ids[ref.ID]
 		if !exists || book.media[name] != "application/xhtml+xml" {
@@ -144,6 +167,21 @@ func Open(reader io.ReaderAt, size int64) (*Publication, error) {
 }
 
 func (p *Publication) MediaType(name string) string { return p.media[name] }
+
+func (p *Publication) Cover() ([]byte, string, error) {
+	if p.cover == "" {
+		return nil, "", fs.ErrNotExist
+	}
+	return p.Resource(p.cover)
+}
+
+func coverMedia(media string) bool {
+	switch media {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return true
+	}
+	return false
+}
 
 func (p *Publication) Resource(name string) ([]byte, string, error) {
 	media, exists := p.media[name]

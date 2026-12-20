@@ -121,7 +121,11 @@ func (s *Store) AddBook(ctx context.Context, book core.Book) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO books (id, hash, format, path, size, title, author, added_at, hlc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(hash) DO NOTHING", book.ID, book.Hash, book.Format, book.Path, book.Size, book.Title, book.Author, book.AddedAt.UnixMilli(), hlc)
+	var cover any
+	if book.Cover != "" {
+		cover = book.Cover
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO books (id, hash, format, path, size, title, author, cover_path, added_at, hlc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(hash) DO NOTHING", book.ID, book.Hash, book.Format, book.Path, book.Size, book.Title, book.Author, cover, book.AddedAt.UnixMilli(), hlc)
 	if err != nil {
 		return false, err
 	}
@@ -139,7 +143,7 @@ func (s *Store) AddBook(ctx context.Context, book core.Book) (bool, error) {
 }
 
 func (s *Store) Books(ctx context.Context) ([]core.Book, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, hash, format, path, size, title, author, added_at FROM books WHERE deleted = 0 ORDER BY added_at DESC, id DESC")
+	rows, err := s.db.QueryContext(ctx, "SELECT id, hash, format, path, size, title, author, COALESCE(cover_path, ''), added_at FROM books WHERE deleted = 0 ORDER BY added_at DESC, id DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +152,7 @@ func (s *Store) Books(ctx context.Context) ([]core.Book, error) {
 	for rows.Next() {
 		var b core.Book
 		var added int64
-		if err := rows.Scan(&b.ID, &b.Hash, &b.Format, &b.Path, &b.Size, &b.Title, &b.Author, &added); err != nil {
+		if err := rows.Scan(&b.ID, &b.Hash, &b.Format, &b.Path, &b.Size, &b.Title, &b.Author, &b.Cover, &added); err != nil {
 			return nil, err
 		}
 		b.AddedAt = time.UnixMilli(added).UTC()

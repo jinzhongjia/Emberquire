@@ -1,10 +1,12 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,6 +21,13 @@ import (
 )
 
 const MaxBookBytes = 200 * 1024 * 1024
+
+var coverExtensions = map[string]string{
+	"image/png":  ".png",
+	"image/jpeg": ".jpg",
+	"image/gif":  ".gif",
+	"image/webp": ".webp",
+}
 
 type Library struct {
 	root  string
@@ -64,6 +73,8 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	}
 	title := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	author := ""
+	var cover []byte
+	var coverExt string
 	if ext == ".epub" {
 		publication, err := epub.Open(temp, size)
 		if err != nil {
@@ -73,6 +84,9 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 			title = publication.Title
 		}
 		author = publication.Author
+		if data, media, err := publication.Cover(); err == nil {
+			cover, coverExt = data, coverExtensions[media]
+		}
 	} else {
 		if err := pdf.Validate(temp, size); err != nil {
 			return false, err
@@ -85,6 +99,12 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 			title = strings.TrimSpace(doc.Title)
 		}
 		author = strings.TrimSpace(doc.Author)
+		if img, renderErr := doc.RenderSize(0, 480, 640); renderErr == nil {
+			var buf bytes.Buffer
+			if png.Encode(&buf, img) == nil {
+				cover, coverExt = buf.Bytes(), ".png"
+			}
+		}
 		if err := doc.Close(); err != nil {
 			return false, err
 		}
@@ -104,9 +124,19 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	if err := os.Link(temp.Name(), target); err != nil && !os.IsExist(err) {
 		return false, err
 	}
+	var coverPath string
+	if len(cover) > 0 && coverExt != "" {
+		coverPath = filepath.ToSlash(filepath.Join("covers", digest+coverExt))
+		if err := os.MkdirAll(filepath.Join(l.root, "covers"), 0700); err != nil {
+			return false, err
+		}
+		if err := os.WriteFile(filepath.Join(l.root, coverPath), cover, 0600); err != nil && !os.IsExist(err) {
+			return false, err
+		}
+	}
 	return l.store.AddBook(ctx, core.Book{
 		ID: ulid.Make().String(), Hash: digest, Format: strings.TrimPrefix(ext, "."),
-		Path: filepath.ToSlash(relative), Size: size,
+		Path: filepath.ToSlash(relative), Size: size, Cover: coverPath,
 		Title: title, Author: author, AddedAt: time.Now().UTC(),
 	})
 }

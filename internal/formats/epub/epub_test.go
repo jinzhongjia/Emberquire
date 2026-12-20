@@ -94,6 +94,61 @@ func TestResourcesAreManifestOnlyAndBounded(t *testing.T) {
 	}
 }
 
+func TestCover(t *testing.T) {
+	png := "\x89PNG\r\n\x1a\nfake-png"
+	cases := map[string]func(map[string]string) (wantMedia string, wantBytes string){
+		"meta cover": func(f map[string]string) (string, string) {
+			f["OPS/content.opf"] = strings.Replace(f["OPS/content.opf"], "</metadata>", `<meta name="cover" content="pic"/></metadata>`, 1)
+			f["OPS/content.opf"] = strings.Replace(f["OPS/content.opf"], "</manifest>", `<item id="pic" href="cover.png" media-type="image/png"/></manifest>`, 1)
+			f["OPS/cover.png"] = png
+			return "image/png", png
+		},
+		"cover-image property": func(f map[string]string) (string, string) {
+			f["OPS/content.opf"] = strings.Replace(f["OPS/content.opf"], "</manifest>", `<item id="pic" href="cover.jpg" media-type="image/jpeg" properties="nav cover-image"/></manifest>`, 1)
+			f["OPS/cover.jpg"] = "jpeg-bytes"
+			return "image/jpeg", "jpeg-bytes"
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			files := fixture()
+			wantMedia, wantBytes := mutate(files)
+			data := archive(t, files)
+			book, err := Open(bytes.NewReader(data), int64(len(data)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, media, err := book.Cover()
+			if err != nil || media != wantMedia || string(data) != wantBytes {
+				t.Fatalf("cover: %q %q %v", media, data, err)
+			}
+		})
+	}
+	t.Run("no cover", func(t *testing.T) {
+		data := archive(t, fixture())
+		book, err := Open(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := book.Cover(); err == nil {
+			t.Fatal("reported a cover that does not exist")
+		}
+	})
+	t.Run("non raster cover ignored", func(t *testing.T) {
+		files := fixture()
+		files["OPS/content.opf"] = strings.Replace(files["OPS/content.opf"], "</manifest>", `<item id="pic" href="cover.svg" media-type="image/svg+xml" properties="cover-image"/></manifest>`, 1)
+		files["OPS/cover.svg"] = "<svg/>"
+		data := archive(t, files)
+		book, err := Open(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := book.Cover(); err == nil {
+			t.Fatal("served an SVG cover")
+		}
+	})
+}
+
 func FuzzOpen(f *testing.F) {
 	f.Add([]byte("not a zip"))
 	f.Fuzz(func(t *testing.T, data []byte) {

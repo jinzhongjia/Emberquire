@@ -83,6 +83,10 @@ func Open(ctx context.Context, reader io.ReadSeeker, size int64) (*Document, err
 }
 
 func (d *Document) Render(index int) (image.Image, error) {
+	return d.RenderSize(index, 1400, 1800)
+}
+
+func (d *Document) RenderSize(index, width, height int) (image.Image, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -91,9 +95,12 @@ func (d *Document) Render(index int) (image.Image, error) {
 	if index < 0 || index >= d.Pages {
 		return nil, errors.New("PDF page outside document")
 	}
+	if width <= 0 || height <= 0 || width > 4096 || height > 4096 {
+		return nil, errors.New("invalid PDF render size")
+	}
 	timer := time.AfterFunc(30*time.Second, d.cancel)
 	defer timer.Stop()
-	result, err := d.instance.RenderPageInPixels(&requests.RenderPageInPixels{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: d.ref, Index: index}}, Width: 1400, Height: 1800})
+	result, err := d.instance.RenderPageInPixels(&requests.RenderPageInPixels{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: d.ref, Index: index}}, Width: width, Height: height})
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ type Book struct {
 	Size    int64     `json:"size"`
 	Title   string    `json:"title"`
 	Author  string    `json:"author"`
+	Cover   string    `json:"cover,omitempty"`
 	AddedAt time.Time `json:"addedAt"`
 }
 
