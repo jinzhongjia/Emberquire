@@ -17,6 +17,7 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/internal/formats/epub"
+	"emberquire/internal/formats/mobi"
 	"emberquire/internal/formats/pdf"
 	"emberquire/internal/formats/text"
 	"emberquire/internal/library"
@@ -36,6 +37,7 @@ type Session struct {
 	index   int
 	file    *os.File
 	epub    *epub.Publication
+	mobi    *mobi.Document
 	pdf     *pdf.Document
 	text    *text.Document
 	storage *store.Store
@@ -66,6 +68,14 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		session.pdf, err = pdf.Open(ctx, file, info.Size())
 		if err == nil {
 			session.Count = session.pdf.Pages
+		}
+	case "mobi":
+		session.mobi, err = mobi.Open(file, info.Size())
+		if err == nil {
+			session.Count = len(session.mobi.Sections)
+			for i, section := range session.mobi.Sections {
+				session.TOC = append(session.TOC, epub.TOCEntry{Label: section.Title, Index: i})
+			}
 		}
 	case "txt":
 		session.text, err = text.Open(file, info.Size())
@@ -136,7 +146,7 @@ func (s *Session) locator(index int) core.Locator {
 	}
 	if s.epub != nil {
 		loc.Href, loc.SpineIndex = s.epub.Spine[index], index
-	} else if s.text != nil {
+	} else if s.text != nil || s.mobi != nil {
 		loc.SpineIndex = index
 	} else {
 		loc.Page = index
@@ -148,7 +158,7 @@ func (s *Session) URL(index int) string {
 	name := fmt.Sprintf("/page/%d", index)
 	if s.epub != nil && index >= 0 && index < len(s.epub.Spine) {
 		name = "/" + s.epub.Spine[index]
-	} else if s.text != nil {
+	} else if s.text != nil || s.mobi != nil {
 		name = fmt.Sprintf("/chapter/%d", index)
 	}
 	return (&url.URL{Scheme: "book", Host: s.Token, Path: name}).String()
@@ -217,6 +227,10 @@ func (s *Session) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveText(w, r, name)
 		return
 	}
+	if s.mobi != nil {
+		s.serveMobi(w, r, name)
+		return
+	}
 	data, media, err := s.epub.Resource(name)
 	if err != nil {
 		http.NotFound(w, r)
@@ -252,6 +266,41 @@ func (s *Session) serveText(w http.ResponseWriter, r *http.Request, name string)
 		return
 	}
 	data, err = sanitize(data, name, s)
+	if err != nil {
+		http.Error(w, "cannot render section", http.StatusUnprocessableEntity)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
+func (s *Session) serveMobi(w http.ResponseWriter, r *http.Request, name string) {
+	if value, found := strings.CutPrefix(name, "image/"); found {
+		index, err := strconv.Atoi(value)
+		if err != nil || index < 1 {
+			http.NotFound(w, r)
+			return
+		}
+		data, ext, err := s.mobi.Image(s.file, index)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/"+ext)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(data)
+		}
+		return
+	}
+	value, found := strings.CutPrefix(name, "chapter/")
+	index, err := strconv.Atoi(value)
+	if !found || err != nil || index < 0 || index >= s.Count {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := sanitize([]byte(s.mobi.Sections[index].HTML), name, s)
 	if err != nil {
 		http.Error(w, "cannot render section", http.StatusUnprocessableEntity)
 		return

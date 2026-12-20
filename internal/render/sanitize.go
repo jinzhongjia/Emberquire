@@ -96,6 +96,15 @@ func sanitize(data []byte, chapter string, session *Session) ([]byte, error) {
 }
 
 func (s *Session) resourceURL(chapter, raw string, image bool) string {
+	if s.mobi != nil {
+		if !image || !strings.HasPrefix(raw, "mobi-image:") {
+			return ""
+		}
+		return (&url.URL{Scheme: "book", Host: s.Token, Path: "/image/" + strings.TrimPrefix(raw, "mobi-image:")}).String()
+	}
+	if s.epub == nil {
+		return ""
+	}
 	ref, err := url.Parse(raw)
 	if err != nil || ref.IsAbs() || ref.Host != "" || ref.RawQuery != "" || strings.HasPrefix(ref.Path, "/") || strings.ContainsAny(ref.Path, "\\\x00") {
 		return ""

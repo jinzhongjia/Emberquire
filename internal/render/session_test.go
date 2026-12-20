@@ -139,6 +139,50 @@ func TestTextSession(t *testing.T) {
 	}
 }
 
+func TestMobiSession(t *testing.T) {
+	ctx := context.Background()
+	lib, storage, id := imported(t, "mobi", testutil.MOBI())
+	session, err := Open(ctx, lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if session.Count != 2 || len(session.TOC) != 2 || session.TOC[0].Label != "第一章 启程" {
+		t.Fatalf("session: %+v", session)
+	}
+	response := httptest.NewRecorder()
+	session.ServeHTTP(response, httptest.NewRequest("GET", session.URL(0), nil))
+	body := response.Body.String()
+	if response.Code != 200 || !strings.Contains(body, "MOBI 正文") {
+		t.Fatalf("section: %d %s", response.Code, body)
+	}
+	if strings.Contains(body, "mobi-image:") || !strings.Contains(body, "book://"+session.Token+"/image/1") {
+		t.Fatalf("image not rewritten: %s", body)
+	}
+	image := httptest.NewRecorder()
+	session.ServeHTTP(image, httptest.NewRequest("GET", "book://"+session.Token+"/image/1", nil))
+	if image.Code != 200 || image.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("image: %d %s", image.Code, image.Header())
+	}
+	response = httptest.NewRecorder()
+	session.ServeHTTP(response, httptest.NewRequest("GET", session.URL(1), nil))
+	if strings.Contains(response.Body.String(), "bad()") {
+		t.Fatalf("script survived sanitize: %s", response.Body.String())
+	}
+	if err := session.Move(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	session.Close()
+	session, err = Open(ctx, lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if session.Position() != 1 {
+		t.Fatalf("restored section: %d", session.Position())
+	}
+}
+
 func TestPDFSession(t *testing.T) {
 	lib, storage, id := imported(t, "pdf", testutil.PDF())
 	session, err := Open(context.Background(), lib, storage, id)

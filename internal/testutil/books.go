@@ -3,6 +3,7 @@ package testutil
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"image"
 	"image/color"
@@ -50,6 +51,49 @@ func EPUB(t testing.TB) []byte {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+// MOBI builds a minimal uncompressed MOBI book with two sections, an EXTH
+// author and one PNG image record.
+func MOBI() []byte {
+	const body = `<html><body><h1>第一章 启程</h1><p>MOBI 正文。</p><img recindex="1"><mbp:pagebreak/><h1>第二章 深入</h1><p>第二章的文字。</p><script>bad()</script></body></html>`
+	name, author := "MOBI 样书", "作者甲"
+	exthBody := []byte(author)
+	var exth bytes.Buffer
+	exth.WriteString("EXTH")
+	_ = binary.Write(&exth, binary.BigEndian, uint32(12+8+len(exthBody)))
+	_ = binary.Write(&exth, binary.BigEndian, uint32(1))
+	_ = binary.Write(&exth, binary.BigEndian, uint32(100))
+	_ = binary.Write(&exth, binary.BigEndian, uint32(8+len(exthBody)))
+	exth.Write(exthBody)
+	const mobiLen = 224
+	nameOffset := 16 + mobiLen + exth.Len() + 16
+	record0 := make([]byte, nameOffset+len(name))
+	binary.BigEndian.PutUint16(record0[0:], 1)
+	binary.BigEndian.PutUint32(record0[4:], uint32(len(body)))
+	binary.BigEndian.PutUint16(record0[8:], 1)
+	binary.BigEndian.PutUint16(record0[10:], 4096)
+	copy(record0[16:20], "MOBI")
+	binary.BigEndian.PutUint32(record0[20:], mobiLen)
+	binary.BigEndian.PutUint32(record0[28:], 65001)
+	binary.BigEndian.PutUint32(record0[80:], 2)
+	copy(record0[16+mobiLen:], exth.Bytes())
+	copy(record0[nameOffset:], name)
+	binary.BigEndian.PutUint32(record0[84:], uint32(nameOffset))
+	binary.BigEndian.PutUint32(record0[88:], uint32(len(name)))
+	binary.BigEndian.PutUint32(record0[108:], 2)
+	binary.BigEndian.PutUint32(record0[128:], 1<<6)
+	records := [][]byte{record0, append([]byte(body), 0, 0), CoverPNG}
+	out := make([]byte, 78+8*len(records))
+	copy(out[:32], name)
+	binary.BigEndian.PutUint16(out[76:], uint16(len(records)))
+	offset := len(out)
+	for i, rec := range records {
+		binary.BigEndian.PutUint32(out[78+i*8:], uint32(offset))
+		out = append(out, rec...)
+		offset += len(rec)
+	}
+	return out
 }
 
 func TXT() []byte {

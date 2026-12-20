@@ -17,6 +17,7 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/internal/formats/epub"
+	"emberquire/internal/formats/mobi"
 	"emberquire/internal/formats/pdf"
 	"emberquire/internal/formats/text"
 	"emberquire/internal/store"
@@ -41,8 +42,8 @@ func New(root string, storage *store.Store) *Library { return &Library{root: roo
 
 func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	ext := strings.ToLower(filepath.Ext(path))
-	if ext != ".epub" && ext != ".pdf" && ext != ".txt" {
-		return false, errors.New("import supports EPUB, PDF and TXT only")
+	if ext != ".epub" && ext != ".pdf" && ext != ".txt" && ext != ".mobi" && ext != ".azw3" {
+		return false, errors.New("import supports EPUB, PDF, TXT, MOBI and AZW3 only")
 	}
 	source, err := os.Open(path)
 	if err != nil {
@@ -143,12 +144,31 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		for i, section := range doc.Sections {
 			chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: section.Title, Text: section.Title + " " + section.Text})
 		}
+	case ".mobi", ".azw3":
+		doc, err := mobi.Open(temp, size)
+		if err != nil {
+			return false, err
+		}
+		if doc.Title != "" {
+			title = doc.Title
+		}
+		author = doc.Author
+		if data, e := doc.Cover(); len(data) > 0 && e != "" {
+			cover, coverExt = data, "."+e
+		}
+		for i, section := range doc.Sections {
+			chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: section.Title, Text: section.Title + " " + doc.Text(i)})
+		}
 	}
 	if err := temp.Sync(); err != nil {
 		return false, err
 	}
 	if err := temp.Close(); err != nil {
 		return false, err
+	}
+	format := strings.TrimPrefix(ext, ".")
+	if format == "azw3" {
+		format = "mobi"
 	}
 	digest := hex.EncodeToString(hash.Sum(nil))
 	relative := filepath.Join("books", digest[:2], digest+ext)
@@ -170,7 +190,7 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		}
 	}
 	return l.store.AddBook(ctx, core.Book{
-		ID: ulid.Make().String(), Hash: digest, Format: strings.TrimPrefix(ext, "."),
+		ID: ulid.Make().String(), Hash: digest, Format: format,
 		Path: filepath.ToSlash(relative), Size: size, Cover: coverPath,
 		Title: title, Author: author, AddedAt: time.Now().UTC(),
 	}, chunks...)

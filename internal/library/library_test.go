@@ -153,6 +153,40 @@ func TestImportText(t *testing.T) {
 	}
 }
 
+func TestImportMobi(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	s, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	lib := New(root, s)
+	path := filepath.Join(t.TempDir(), "小说.mobi")
+	if err := os.WriteFile(path, testutil.MOBI(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := lib.Import(ctx, path); err != nil || !added {
+		t.Fatalf("import: %v, %v", added, err)
+	}
+	books, err := s.Books(ctx)
+	if err != nil || len(books) != 1 {
+		t.Fatalf("books: %v, %v", books, err)
+	}
+	book := books[0]
+	if book.Format != "mobi" || book.Title != "MOBI 样书" || book.Author != "作者甲" || book.Cover == "" {
+		t.Fatalf("book: %+v", book)
+	}
+	cover, err := lib.Cover(ctx, book.ID)
+	if err != nil || len(cover) == 0 {
+		t.Fatalf("cover: %v", err)
+	}
+	hits, err := s.Search(ctx, "第二章的文字")
+	if err != nil || len(hits) != 1 || hits[0].Index() != 1 {
+		t.Fatalf("mobi search: %v, %v", hits, err)
+	}
+}
+
 func TestOpenBookConfinedToLibrary(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
