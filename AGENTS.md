@@ -1,7 +1,7 @@
 # Emberquire 项目约定
 
 ## 范围与架构
-- 设计依据：`docs/design.md`。当前支持本地导入、EPUB 章节阅读、PDF 逐页阅读与进度恢复；尚未达到完整 M0 验收，AI 与同步未实现。
+- 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、EPUB 章节阅读、PDF 逐页阅读与进度恢复；尚未达到完整 M0 验收，AI 与同步未实现。
 - EPUB 当前采用 Go 解析与安全 HTML WebView 降级路线，未接入 foliate-js；PDF 采用 PDFium WASM 位图路线，未接入 PDF.js。EPUB 只恢复章节，PDF 只恢复页码，不声称支持 CFI 或页内位置。
 - `internal/render.Session` 管理文件、格式解析器、位置和只读资源服务；原生 UI 驱动导航。
 - Go 模块名为 `emberquire`；桌面入口为 `cmd/reader`。
@@ -28,7 +28,8 @@
 - Web 当前独立构建，尚未嵌入桌面；桌面章节通过 `book://<session>/<resource>` 只读协议提供。Worker 只有 `/healthz`，没有鉴权、同步或 R2/D1 绑定。
 
 ## 安全与第三方代码
-- 导入限 EPUB/PDF，200 MiB 上限。EPUB 校验容器、manifest 与 spine 并抽取标题/作者；PDF 校验签名和尾标记，再由 PDFium 解析元数据。封面抽取尚未实现。
+- 导入限 EPUB/PDF，200 MiB 上限。EPUB 校验容器、manifest 与 spine 并抽取标题/作者；PDF 校验签名和尾标记，再由 PDFium 解析元数据。
+- 封面在导入时提取：EPUB 取 `cover-image` manifest 项或 `<meta name="cover">`（仅位图，SVG 封面不取）；PDF 用 PDFium 渲染首页为 PNG。封面存于 `covers/<hash>.<ext>`，`Book.Cover` 记录相对路径，经 `Library.Cover` 以 OpenRoot 受限读取，上限 16 MiB。
 - EPUB 单资源上限 16 MiB、总展开上限 512 MiB、最多 10000 项，不解压落盘。字体混淆/加密资源暂不支持，检测到 encryption.xml 时明确拒绝。
 - 书籍访问使用 `os.OpenRoot` 防止目录穿越和越界符号链接；资源只允许 manifest 中的可读类型，每次阅读使用独立会话 URL。
 - 书页 WebView 必须设置 Untrusted。保留 `web/index.html` 的严格 CSP；Go 提供的章节还必须设置 `render.ContentSecurityPolicy`，禁用全部脚本并清理活动内容。

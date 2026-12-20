@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"emberquire/internal/core"
+	"emberquire/internal/testutil"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,6 +13,28 @@ func TestEmptyShelf(t *testing.T) {
 	tt := ui.NewTester(a.view, 1080, 720)
 	if !tt.HasText("Emberquire") || !tt.HasText("书架还是空的，导入第一本书开始。 ") {
 		t.Fatalf("unexpected view: %v", tt.Texts())
+	}
+}
+
+func TestShelfCover(t *testing.T) {
+	bitmap, err := ui.DecodeBitmap(testutil.CoverPNG)
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := core.Book{ID: "b1", Title: "有封面", Format: "epub", Cover: "covers/x.png"}
+	a := &App{books: []core.Book{book}, covers: map[string]ui.ImageSource{book.ID: bitmap}}
+	if a.coverFor(book) == nil {
+		t.Fatal("cached cover not used")
+	}
+	tt := ui.NewTester(a.view, 1080, 720)
+	if !tt.HasText("有封面") {
+		t.Fatalf("unexpected shelf: %v", tt.Texts())
+	}
+	if tt.Image() == nil {
+		t.Fatal("shelf did not render")
+	}
+	if a.coverFor(core.Book{ID: "b2"}) != nil {
+		t.Fatal("book without a cover got an image")
 	}
 }
 

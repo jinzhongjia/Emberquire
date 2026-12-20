@@ -20,6 +20,7 @@ type App struct {
 	storage *store.Store
 	library *library.Library
 	books   []core.Book
+	covers  map[string]ui.ImageSource
 	query   string
 	status  string
 	busy    bool
@@ -95,10 +96,14 @@ func (a *App) view(c *ui.Context) {
 				filtered = append(filtered, book)
 			}
 		}
-		ui.GridView(c, &a.grid, len(filtered), 220, 200, func(i int) {
+		ui.GridView(c, &a.grid, len(filtered), 220, 290, func(i int) {
 			book := filtered[i]
 			ui.Column(c).Gap(12).Padding(16).Children(func() {
-				ui.Text(c, strings.ToUpper(book.Format)).Bold()
+				if cover := a.coverFor(book); cover != nil {
+					ui.Image(c, cover).Fit(ui.Contain).Height(120)
+				} else {
+					ui.Text(c, strings.ToUpper(book.Format)).Bold()
+				}
 				ui.Text(c, book.Title).FontSize(18)
 				ui.Text(c, book.Author).TextColor(c.Theme().TextMuted)
 				ui.Text(c, fmt.Sprintf("%.1f MB", float64(book.Size)/(1024*1024))).TextColor(c.Theme().TextMuted)
@@ -111,6 +116,26 @@ func (a *App) view(c *ui.Context) {
 			ui.Text(c, a.status)
 		}
 	})
+}
+
+func (a *App) coverFor(book core.Book) ui.ImageSource {
+	if book.Cover == "" {
+		return nil
+	}
+	if a.covers == nil {
+		a.covers = make(map[string]ui.ImageSource)
+	}
+	if src, loaded := a.covers[book.ID]; loaded {
+		return src
+	}
+	var src ui.ImageSource
+	if a.library != nil {
+		if data, err := a.library.Cover(context.Background(), book.ID); err == nil {
+			src, _ = ui.DecodeImage(data)
+		}
+	}
+	a.covers[book.ID] = src
+	return src
 }
 
 func (a *App) importBooks() {
