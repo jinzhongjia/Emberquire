@@ -143,6 +143,8 @@ func Open(reader io.ReaderAt, size int64) (*Publication, error) {
 	return book, nil
 }
 
+func (p *Publication) MediaType(name string) string { return p.media[name] }
+
 func (p *Publication) Resource(name string) ([]byte, string, error) {
 	media, exists := p.media[name]
 	if !exists {

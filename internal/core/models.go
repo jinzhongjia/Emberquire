@@ -14,12 +14,14 @@ type Book struct {
 }
 
 type Locator struct {
-	Kind    string  `json:"kind"`
-	CFI     string  `json:"cfi,omitempty"`
-	Page    int     `json:"page,omitempty"`
-	X       float64 `json:"x,omitempty"`
-	Y       float64 `json:"y,omitempty"`
-	Percent float64 `json:"percent"`
+	Kind       string  `json:"kind"`
+	CFI        string  `json:"cfi,omitempty"`
+	Href       string  `json:"href,omitempty"`
+	SpineIndex int     `json:"spineIndex,omitempty"`
+	Page       int     `json:"page,omitempty"`
+	X          float64 `json:"x,omitempty"`
+	Y          float64 `json:"y,omitempty"`
+	Percent    float64 `json:"percent"`
 }
 
 type Anchor struct {

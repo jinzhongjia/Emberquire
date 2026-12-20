@@ -1,0 +1,127 @@
+package render
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"emberquire/internal/library"
+	"emberquire/internal/store"
+	"emberquire/internal/testutil"
+)
+
+func imported(t *testing.T, ext string, data []byte) (*library.Library, *store.Store, string) {
+	t.Helper()
+	root := t.TempDir()
+	storage, err := store.Open(context.Background(), filepath.Join(root, "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { storage.Close() })
+	lib := library.New(root, storage)
+	source := filepath.Join(t.TempDir(), "book."+ext)
+	if err := os.WriteFile(source, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Import(context.Background(), source); err != nil {
+		t.Fatal(err)
+	}
+	books, err := storage.Books(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lib, storage, books[0].ID
+}
+
+func TestEPUBSessionResourcesAndProgress(t *testing.T) {
+	ctx := context.Background()
+	lib, storage, id := imported(t, "epub", testutil.EPUB(t))
+	session, err := Open(ctx, lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if session.Count != 2 || session.Position() != 0 {
+		t.Fatalf("unexpected session: %+v", session)
+	}
+	request := httptest.NewRequest("GET", session.URL(0), nil)
+	response := httptest.NewRecorder()
+	session.ServeHTTP(response, request)
+	if response.Code != 200 {
+		t.Fatalf("response: %d %s", response.Code, response.Body.String())
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, "本地优先") || strings.Contains(body, "window.pwned") || strings.Contains(body, "example.invalid") || strings.Contains(body, "onerror") {
+		t.Fatalf("unsafe chapter: %s", body)
+	}
+	if response.Header().Get("Content-Security-Policy") == "" {
+		t.Fatal("missing CSP")
+	}
+	if err := session.Move(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Move(ctx, 2); err == nil {
+		t.Fatal("navigated outside publication")
+	}
+	session.Close()
+	session, err = Open(ctx, lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if session.Position() != 1 {
+		t.Fatalf("restored chapter: %d", session.Position())
+	}
+}
+
+func TestSessionRejectsUnscopedRequests(t *testing.T) {
+	lib, storage, id := imported(t, "epub", testutil.EPUB(t))
+	session, err := Open(context.Background(), lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	for _, target := range []string{"book://wrong/OPS/first.xhtml", session.URL(0) + "/../../book.opf", "book://" + session.Token + "/META-INF/container.xml"} {
+		response := httptest.NewRecorder()
+		session.ServeHTTP(response, httptest.NewRequest("GET", target, nil))
+		if response.Code == 200 {
+			t.Errorf("served %s", target)
+		}
+	}
+	response := httptest.NewRecorder()
+	session.ServeHTTP(response, httptest.NewRequest("POST", session.URL(0), strings.NewReader("data")))
+	if response.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("method status: %d", response.Code)
+	}
+	session.Close()
+	response = httptest.NewRecorder()
+	session.ServeHTTP(response, httptest.NewRequest("GET", session.URL(0), nil))
+	if response.Code != http.StatusGone {
+		t.Fatalf("closed status: %d", response.Code)
+	}
+}
+
+func TestPDFSession(t *testing.T) {
+	lib, storage, id := imported(t, "pdf", testutil.PDF())
+	session, err := Open(context.Background(), lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if session.Count != 2 {
+		t.Fatalf("page count: %d", session.Count)
+	}
+	response := httptest.NewRecorder()
+	session.ServeHTTP(response, httptest.NewRequest("GET", "book://"+session.Token+"/page/1.png", nil))
+	if response.Code != 200 || response.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("PDF image: %d %s", response.Code, response.Header())
+	}
+	if _, err := io.Copy(io.Discard, response.Result().Body); err != nil {
+		t.Fatal(err)
+	}
+}
