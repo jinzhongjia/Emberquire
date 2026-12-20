@@ -45,3 +45,26 @@ func TestShelfSearch(t *testing.T) {
 		t.Fatalf("unexpected filtered view: %v", tt.Texts())
 	}
 }
+
+func TestFormatFilter(t *testing.T) {
+	a := &App{books: []core.Book{
+		{Title: "EPUB 书", Format: "epub"},
+		{Title: "PDF 书", Format: "pdf"},
+	}}
+	a.cycleFormat()
+	if a.formatFilter != "epub" {
+		t.Fatalf("format: %q", a.formatFilter)
+	}
+	tt := ui.NewTester(a.view, 1080, 720)
+	if !tt.HasText("EPUB 书") || tt.HasText("PDF 书") {
+		t.Fatalf("filtered view: %v", tt.Texts())
+	}
+	a.cycleFormat()
+	if a.formatFilter != "pdf" {
+		t.Fatalf("format: %q", a.formatFilter)
+	}
+	a.cycleFormat()
+	if a.formatFilter != "" {
+		t.Fatalf("format: %q", a.formatFilter)
+	}
+}

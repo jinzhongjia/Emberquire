@@ -41,6 +41,7 @@ type App struct {
 	progressBy   map[string]float64
 	progressAt   map[string]int64
 	sortBy       string // ""=added, "recent"=last read, "title"
+	formatFilter string // ""=all, else e.g. "epub"
 	statsOpen    bool
 	statsLoading bool
 	stats        []core.ReadingStat
@@ -127,6 +128,9 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 	}
 	if sort, err := storage.Setting(ctx, "shelf.sort"); err == nil {
 		a.sortBy = sort
+	}
+	if format, err := storage.Setting(ctx, "shelf.format"); err == nil {
+		a.formatFilter = format
 	}
 	a.loadSyncState()
 	a.refreshShelfData()
@@ -293,6 +297,9 @@ func (a *App) view(c *ui.Context) {
 			if ui.Button(c, "排序："+a.sortLabel()).Key("sort").Clicked() {
 				a.cycleSort()
 			}
+			if ui.Button(c, "格式："+a.formatLabel()).Key("format").Clicked() {
+				a.cycleFormat()
+			}
 			for _, shelf := range a.shelves {
 				s := shelf
 				if ui.Button(c, s.Name).Key("shelf-" + s.ID).Clicked() {
@@ -374,6 +381,9 @@ func (a *App) view(c *ui.Context) {
 		}
 		filtered := make([]core.Book, 0, len(a.books))
 		for _, book := range a.books {
+			if a.formatFilter != "" && book.Format != a.formatFilter {
+				continue
+			}
 			if !a.shelfFilterMatch(book.ID) {
 				continue
 			}
@@ -939,4 +949,50 @@ func (a *App) saveBookMeta() {
 			a.status = "已保存《" + title + "》。"
 		})
 	}()
+}
+
+var formatOrder = []string{"epub", "pdf", "txt", "mobi", "cbz", "cbr"}
+
+func (a *App) formatLabel() string {
+	if a.formatFilter == "" {
+		return "全部"
+	}
+	return strings.ToUpper(a.formatFilter)
+}
+
+// cycleFormat walks "" and the known formats, skipping formats no book uses.
+func (a *App) cycleFormat() {
+	order := append([]string{""}, formatOrder...)
+	index := 0
+	for i, format := range order {
+		if format == a.formatFilter {
+			index = i
+		}
+	}
+	for step := 1; step <= len(order); step++ {
+		next := order[(index+step)%len(order)]
+		if next == "" || a.hasFormat(next) {
+			a.formatFilter = next
+			a.persistFormat()
+			return
+		}
+	}
+}
+
+func (a *App) hasFormat(format string) bool {
+	for _, book := range a.books {
+		if book.Format == format {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) persistFormat() {
+	if a.storage == nil {
+		return
+	}
+	if err := a.storage.SetSyncedSetting(a.ctx, "shelf.format", a.formatFilter); err == nil {
+		a.kickSync()
+	}
 }
