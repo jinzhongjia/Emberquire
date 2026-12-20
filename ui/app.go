@@ -38,6 +38,10 @@ type App struct {
 	shelfFilter  string            // ""=all, "-"=unshelved, "reading"=在读, else shelfID
 	progressBy   map[string]float64
 	newShelf     string
+	tagsBy       map[string][]string // bookID → tag names
+	tagNames     []string
+	tagBook      string // book currently receiving a tag
+	tagDraft     string
 	draftNote    string
 	noteColor    string
 	bookQuery    string
@@ -108,6 +112,12 @@ func (a *App) refreshShelfData() {
 		}
 	}
 	a.progressBy, _ = a.storage.ProgressByBook(a.ctx)
+	ids := make([]string, len(a.books))
+	for i, book := range a.books {
+		ids[i] = book.ID
+	}
+	a.tagsBy, _ = a.storage.TagsFor(a.ctx, ids...)
+	a.tagNames, _ = a.storage.TagNames(a.ctx)
 }
 
 // shelfFilterMatch reports whether a book belongs to the active filter.
@@ -121,6 +131,14 @@ func (a *App) shelfFilterMatch(bookID string) bool {
 	case "reading":
 		percent := a.progressBy[bookID]
 		return percent > 0 && percent < 1
+	}
+	if name, ok := strings.CutPrefix(a.shelfFilter, "@"); ok {
+		for _, tag := range a.tagsBy[bookID] {
+			if tag == name {
+				return true
+			}
+		}
+		return false
 	}
 	return shelf == a.shelfFilter
 }
@@ -228,6 +246,29 @@ func (a *App) view(c *ui.Context) {
 				a.createShelf()
 			}
 		})
+		if len(a.tagNames) > 0 {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "标签：").TextColor(c.Theme().TextMuted)
+				for _, name := range a.tagNames {
+					n := name
+					if ui.Button(c, "#"+n).Key("tag-" + n).Clicked() {
+						a.shelfFilter = "@" + n
+					}
+				}
+			})
+		}
+		if a.tagBook != "" {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "给《"+a.bookTitle(a.tagBook)+"》加标签：").TextColor(c.Theme().TextMuted)
+				ui.TextInput(c, &a.tagDraft).Placeholder("标签名").Width(160)
+				if ui.PrimaryButton(c, "添加").Key("tag-add").Disabled(a.busy || strings.TrimSpace(a.tagDraft) == "").Clicked() {
+					a.addTag()
+				}
+				if ui.Button(c, "取消").Key("tag-cancel").Clicked() {
+					a.tagBook, a.tagDraft = "", ""
+				}
+			})
+		}
 		ui.Textf(c, "%d 本书 · EPUB / PDF / TXT / MOBI", len(a.books))
 		if a.search {
 			ui.Text(c, "正在搜索全文…").TextColor(c.Theme().TextMuted)
@@ -263,6 +304,9 @@ func (a *App) view(c *ui.Context) {
 				}
 				ui.Text(c, book.Title).FontSize(18)
 				ui.Text(c, book.Author).TextColor(c.Theme().TextMuted)
+				if len(a.tagsBy[book.ID]) > 0 {
+					ui.Text(c, "#"+strings.Join(a.tagsBy[book.ID], " #")).TextColor(c.Theme().Accent)
+				}
 				if book.Path == "" {
 					ui.Text(c, "云端 · 首次打开时下载").TextColor(c.Theme().Accent)
 				}
@@ -280,6 +324,10 @@ func (a *App) view(c *ui.Context) {
 					_, nextName := a.nextShelfID(book.ID)
 					if ui.Button(c, "移到 "+nextName).Key("move-" + book.ID).Disabled(a.busy).Clicked() {
 						a.moveBookShelf(book.ID)
+					}
+					if ui.Button(c, "标签 "+book.Title).Key("tagbtn-" + book.ID).Disabled(a.busy).Clicked() {
+						a.tagBook = book.ID
+						a.tagDraft = ""
 					}
 				})
 			})
@@ -312,6 +360,43 @@ func (a *App) createShelf() {
 			a.newShelf = ""
 			a.shelves = append(a.shelves, shelf)
 			a.status = "已创建分组 " + shelf.Name
+		})
+	}()
+}
+
+func (a *App) bookTitle(id string) string {
+	for _, book := range a.books {
+		if book.ID == id {
+			return book.Title
+		}
+	}
+	return ""
+}
+
+func (a *App) addTag() {
+	name := strings.TrimSpace(a.tagDraft)
+	bookID := a.tagBook
+	if name == "" || bookID == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.TagBook(a.ctx, bookID, name)
+		if err == nil {
+			a.kickSync()
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "加标签失败：" + err.Error()
+				return
+			}
+			a.tagsBy[bookID] = append(a.tagsBy[bookID], name)
+			a.tagNames, _ = a.storage.TagNames(a.ctx)
+			a.tagDraft = ""
+			a.status = "已加标签 #" + name
 		})
 	}()
 }
