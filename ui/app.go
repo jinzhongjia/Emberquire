@@ -37,6 +37,10 @@ type App struct {
 	shelfByBook  map[string]string // bookID → shelfID (first membership)
 	shelfFilter  string            // ""=all, "-"=unshelved, "reading"=在读, else shelfID
 	progressBy   map[string]float64
+	statsOpen    bool
+	statsLoading bool
+	stats        []core.ReadingStat
+	statsTotal   int64
 	newShelf     string
 	tagsBy       map[string][]string // bookID → tag names
 	tagNames     []string
@@ -236,6 +240,9 @@ func (a *App) view(c *ui.Context) {
 			if ui.Button(c, "在读").Key("shelf-reading").Clicked() {
 				a.shelfFilter = "reading"
 			}
+			if ui.Button(c, "统计").Key("stats").Clicked() {
+				a.toggleStats()
+			}
 			for _, shelf := range a.shelves {
 				s := shelf
 				if ui.Button(c, s.Name).Key("shelf-" + s.ID).Clicked() {
@@ -270,7 +277,10 @@ func (a *App) view(c *ui.Context) {
 				}
 			})
 		}
-		ui.Textf(c, "%d 本书 · EPUB / PDF / TXT / MOBI", len(a.books))
+		if a.statsOpen {
+			a.statsView(c)
+		}
+		ui.Textf(c, "%d 本书 · EPUB / PDF / TXT / MOBI / CBZ / CBR", len(a.books))
 		if a.search {
 			ui.Text(c, "正在搜索全文…").TextColor(c.Theme().TextMuted)
 		}
@@ -582,6 +592,57 @@ func (a *App) importBooks() {
 			if err != nil {
 				a.status = "导入失败：" + err.Error()
 			}
+		})
+	}()
+}
+
+func formatDuration(seconds int64) string {
+	if seconds < 60 {
+		return fmt.Sprintf("%d 秒", seconds)
+	}
+	if seconds < 3600 {
+		return fmt.Sprintf("%d 分钟", seconds/60)
+	}
+	return fmt.Sprintf("%d 小时 %d 分钟", seconds/3600, seconds%3600/60)
+}
+
+// statsView renders the local reading-time panel.
+func (a *App) statsView(c *ui.Context) {
+	ui.Column(c).Gap(8).Padding(12).Children(func() {
+		ui.Text(c, "阅读统计").FontSize(20).Bold()
+		if a.statsLoading {
+			ui.Text(c, "正在统计…").TextColor(c.Theme().TextMuted)
+			return
+		}
+		ui.Text(c, "累计阅读 "+formatDuration(a.statsTotal)).TextColor(c.Theme().TextMuted)
+		for i, stat := range a.stats {
+			title := a.bookTitle(stat.BookID)
+			if title == "" {
+				title = "已删除的书"
+			}
+			ui.Textf(c, "%s · %s · %d 天", title, formatDuration(stat.Seconds), stat.Days).Key(fmt.Sprintf("stat-%d", i))
+		}
+	})
+}
+
+func (a *App) toggleStats() {
+	if a.statsOpen {
+		a.statsOpen = false
+		return
+	}
+	a.statsOpen, a.statsLoading = true, true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		stats, err := a.storage.ReadingStats(a.ctx)
+		total, err2 := a.storage.ReadingTotal(a.ctx)
+		a.window.Update(func() {
+			a.statsLoading = false
+			if err != nil || err2 != nil {
+				a.status = "统计读取失败"
+				return
+			}
+			a.stats, a.statsTotal = stats, total
 		})
 	}()
 }
