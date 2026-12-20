@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -282,5 +284,31 @@ func TestImportCBR(t *testing.T) {
 	books, _ := s.Books(ctx)
 	if len(books) != 1 || books[0].Format != "cbr" || books[0].Cover == "" {
 		t.Fatalf("book: %+v", books)
+	}
+}
+
+func TestImportURL(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	s, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	lib := New(root, s)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("开场白。\n\n第一章 启程\n远程正文。"))
+	}))
+	defer server.Close()
+	added, err := lib.ImportURL(ctx, server.URL+"/remote/书.txt")
+	if err != nil || !added {
+		t.Fatalf("import url: %v %v", added, err)
+	}
+	books, _ := s.Books(ctx)
+	if len(books) != 1 || books[0].Format != "txt" || books[0].Title != "书" {
+		t.Fatalf("book: %+v", books)
+	}
+	if _, err := lib.ImportURL(ctx, server.URL+"/no-extension"); err == nil {
+		t.Fatal("accepted URL without format hint")
 	}
 }
