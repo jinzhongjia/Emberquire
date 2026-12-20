@@ -662,7 +662,7 @@ async function uploadBook(file: File) {
     return;
   }
   const book = {
-    id: ulid(),
+    id: hash,
     hash,
     format,
     path: "",
