@@ -1,13 +1,18 @@
 // Emberquire web shelf: code-login against the sync worker, then pull the
 // operation log and render book/progress entities. E2EE payloads are
 // shown as "已加密" (decryption is not wired yet).
-import { EpubBook } from "./epub";
+import { EpubBook, unzip } from "./epub";
 
 type Book = { id: string; title: string; author: string; format: string; hash: string; size: number; encrypted?: boolean };
 type Session = { base: string; access: string; refresh: string; device: string };
 
-type Reader = { kind: "epub"; book: EpubBook; index: number } | { kind: "text"; pages: string[]; index: number };
+type Reader =
+  | { kind: "epub"; book: EpubBook; index: number }
+  | { kind: "text"; pages: string[]; index: number }
+  | { kind: "comic"; pages: string[]; index: number };
 let reader: Reader | null = null;
+let comicFiles: Map<string, Uint8Array> | null = null;
+let comicBlob: string | null = null;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const note = (msg: string) => ($("status").textContent = msg);
@@ -137,7 +142,7 @@ async function refresh() {
         btn.textContent = "下载";
         btn.onclick = () => void downloadBook(book);
         li.append(btn);
-        if (book.format === "epub" || book.format === "txt") {
+        if (book.format === "epub" || book.format === "txt" || book.format === "cbz") {
           const read = document.createElement("button");
           read.textContent = "在线阅读";
           read.onclick = () => void openReader(book);
@@ -216,6 +221,13 @@ async function openReader(book: Book) {
     if (book.format === "epub") {
       const epub = await EpubBook.open(bytes);
       reader = { kind: "epub", book: epub, index: 0 };
+    } else if (book.format === "cbz") {
+      const files = await unzip(bytes);
+      const isImage = /\.(jpe?g|png|gif|webp|avif|bmp)$/i;
+      const pages = [...files.keys()].filter((n) => isImage.test(n)).sort();
+      if (pages.length === 0) throw new Error("压缩包里没有图片页");
+      comicFiles = files;
+      reader = { kind: "comic", pages, index: 0 };
     } else {
       const text = decodeText(bytes);
       reader = { kind: "text", pages: text.split(/\n\s*\n/).filter((p) => p.trim()), index: 0 };
@@ -250,6 +262,12 @@ function showPage() {
   const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
   if (reader.kind === "epub") {
     frame.srcdoc = reader.book.chapter(reader.index);
+  } else if (reader.kind === "comic") {
+    if (comicBlob) URL.revokeObjectURL(comicBlob);
+    const name = reader.pages[reader.index];
+    const data = comicFiles?.get(name);
+    comicBlob = data ? URL.createObjectURL(new Blob([data as BlobPart])) : "";
+    frame.srcdoc = `<!doctype html><html><body style="margin:0;background:#111;text-align:center"><img src="${comicBlob}" style="max-width:100%;height:auto"></body></html>`;
   } else {
     frame.srcdoc = `<!doctype html><html><body style="max-width:46rem;margin:0 auto;padding:2rem;font:19px/1.9 Georgia,serif"><p>${esc(reader.pages[reader.index] ?? "").replace(/\n/g, "<br>")}</p></body></html>`;
   }
@@ -267,6 +285,9 @@ function moveReader(delta: number) {
 
 function closeReader() {
   if (reader?.kind === "epub") reader.book.close();
+  if (comicBlob) URL.revokeObjectURL(comicBlob);
+  comicBlob = null;
+  comicFiles = null;
   reader = null;
   ($("reader-page") as HTMLIFrameElement).srcdoc = "";
   $("reader").hidden = true;
