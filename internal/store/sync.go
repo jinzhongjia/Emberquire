@@ -182,6 +182,10 @@ func applyOp(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
 		if err := applyProgress(ctx, tx, op); err != nil {
 			return err
 		}
+	case "annotation":
+		if err := applyAnnotation(ctx, tx, op); err != nil {
+			return err
+		}
 	case "bookmark":
 		if err := applyBookmark(ctx, tx, op); err != nil {
 			return err

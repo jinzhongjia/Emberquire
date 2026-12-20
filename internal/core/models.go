@@ -47,6 +47,20 @@ type Bookmark struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// Annotation is a highlight/note anchored at a locator. Until the
+// untrusted WebView can report a text selection (no JS→Go bridge),
+// annotations anchor a whole chapter/page and Text stays empty.
+type Annotation struct {
+	ID        string    `json:"id"`
+	BookID    string    `json:"bookId"`
+	Locator   Locator   `json:"locator"`
+	Color     string    `json:"color"`
+	Text      string    `json:"text,omitempty"`
+	Note      string    `json:"note"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
 type Locator struct {
 	Kind       string  `json:"kind"`
 	CFI        string  `json:"cfi,omitempty"`

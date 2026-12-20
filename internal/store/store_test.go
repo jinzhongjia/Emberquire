@@ -182,3 +182,57 @@ func TestInvalidProgressDoesNotEnqueue(t *testing.T) {
 		t.Fatalf("outbox: %d, %v", count, err)
 	}
 }
+
+func TestAnnotations(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := core.Book{ID: "book-a", Hash: "hash-a", Format: "epub", Path: "books/a.epub", Title: "A", AddedAt: time.Now()}
+	if _, err := s.AddBook(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	ann, err := s.UpsertAnnotation(ctx, core.Annotation{
+		BookID:  book.ID,
+		Locator: core.Locator{Kind: "epub", SpineIndex: 2, Percent: 0.2},
+		Color:   "yellow",
+		Note:    "要点",
+	})
+	if err != nil || ann.ID == "" {
+		t.Fatalf("upsert: %v %v", ann.ID, err)
+	}
+	ann.Note = "修订要点"
+	if _, err := s.UpsertAnnotation(ctx, ann); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Annotations(ctx, book.ID)
+	if err != nil || len(list) != 1 || list[0].Note != "修订要点" || list[0].Color != "yellow" {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	if err := s.DeleteAnnotation(ctx, ann.ID); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = s.Annotations(ctx, book.ID)
+	if len(list) != 0 {
+		t.Fatalf("after delete: %d", len(list))
+	}
+	ops, err := s.Outbox(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var upserts, deletes int
+	for _, op := range ops {
+		if op.Entity != "annotation" {
+			continue
+		}
+		if op.Kind == "delete" {
+			deletes++
+		} else {
+			upserts++
+		}
+	}
+	if upserts != 2 || deletes != 1 {
+		t.Fatalf("outbox: %d upserts, %d deletes", upserts, deletes)
+	}
+}
