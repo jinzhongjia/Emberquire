@@ -14,6 +14,14 @@ type Book struct {
 	AddedAt time.Time `json:"addedAt"`
 }
 
+type Bookmark struct {
+	ID        string    `json:"id"`
+	BookID    string    `json:"bookId"`
+	Locator   Locator   `json:"locator"`
+	Label     string    `json:"label"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type Locator struct {
 	Kind       string  `json:"kind"`
 	CFI        string  `json:"cfi,omitempty"`

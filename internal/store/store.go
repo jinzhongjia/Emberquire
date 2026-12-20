@@ -18,7 +18,12 @@ import (
 )
 
 //go:embed migrations/0001_init.sql
-var initialSchema string
+var migration0001 string
+
+//go:embed migrations/0002_bookmarks.sql
+var migration0002 string
+
+var migrations = []string{migration0001, migration0002}
 
 type Store struct{ db *sql.DB }
 
@@ -53,14 +58,16 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > len(migrations) {
 		return fmt.Errorf("unsupported database version: %d", version)
 	}
-	if version == 0 {
-		if _, err := tx.ExecContext(ctx, initialSchema); err != nil {
-			return err
+	for i := version; i < len(migrations); i++ {
+		if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
+			return fmt.Errorf("migration %d: %w", i+1, err)
 		}
-		if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 1"); err != nil {
+	}
+	if version != len(migrations) {
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", len(migrations))); err != nil {
 			return err
 		}
 	}

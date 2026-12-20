@@ -101,6 +101,43 @@ func TestDeleteBook(t *testing.T) {
 	}
 }
 
+func TestBookmarks(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	book := core.Book{ID: "book-1", Hash: "hash-1", Format: "epub", Path: "books/a.epub", AddedAt: time.Now()}
+	if _, err := s.AddBook(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	mark, err := s.AddBookmark(ctx, book.ID, core.Locator{Kind: "epub", SpineIndex: 1, Href: "OPS/b.xhtml", Percent: 0.5}, "第 2 章")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks, err := s.Bookmarks(ctx, book.ID)
+	if err != nil || len(marks) != 1 || marks[0].Label != "第 2 章" || marks[0].Locator.SpineIndex != 1 {
+		t.Fatalf("bookmarks: %+v, %v", marks, err)
+	}
+	if err := s.DeleteBookmark(ctx, mark.ID); err != nil {
+		t.Fatal(err)
+	}
+	if marks, err := s.Bookmarks(ctx, book.ID); err != nil || len(marks) != 0 {
+		t.Fatalf("deleted bookmark still listed: %v, %v", marks, err)
+	}
+	if err := s.DeleteBookmark(ctx, mark.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("double delete: %v", err)
+	}
+	var upserts, deletes int
+	if err := s.db.QueryRow("SELECT count(*) FROM outbox WHERE entity = 'bookmark' AND kind = 'upsert'").Scan(&upserts); err != nil || upserts != 1 {
+		t.Fatalf("upserts: %d, %v", upserts, err)
+	}
+	if err := s.db.QueryRow("SELECT count(*) FROM outbox WHERE entity = 'bookmark' AND kind = 'delete'").Scan(&deletes); err != nil || deletes != 1 {
+		t.Fatalf("deletes: %d, %v", deletes, err)
+	}
+}
+
 func TestInvalidProgressDoesNotEnqueue(t *testing.T) {
 	ctx := context.Background()
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))

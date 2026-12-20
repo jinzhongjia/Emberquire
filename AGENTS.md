@@ -8,7 +8,7 @@
 - `internal/core` 仅定义领域模型和接口，不导入 MyGo、SQLite、`database/sql` 或 `net/http`。
 - `internal/store` 是唯一操作 SQLite 的包；业务写入、HLC 和 outbox 必须在同一事务内提交。
 - UI 通过 library/store 访问业务能力，不直接执行 SQL；存储层不得反向依赖 UI。
-- 当前数据库迁移只包含 books、reading_state、outbox、sync_state 和 FTS5；其他表随功能引入。
+- 数据库迁移按序应用：0001 为 books、reading_state、outbox、sync_state 与 FTS5，0002 为 bookmarks；新增表按编号追加迁移文件并注册进 `migrations`。
 - 桌面构建必须支持 `CGO_ENABLED=0`。MyGo 的移动端宿主需要 Xcode/NDK 和 cgo，不能将桌面交叉编译保证套用到移动端。
 
 ## 运行与验证

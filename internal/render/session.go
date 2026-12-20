@@ -93,6 +93,25 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 
 func (s *Session) Position() int { s.mu.RLock(); defer s.mu.RUnlock(); return s.index }
 
+func (s *Session) Locator() core.Locator {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.locator(s.index)
+}
+
+func (s *Session) locator(index int) core.Locator {
+	loc := core.Locator{Kind: s.Book.Format}
+	if s.Count > 1 {
+		loc.Percent = float64(index) / float64(s.Count-1)
+	}
+	if s.epub != nil {
+		loc.Href, loc.SpineIndex = s.epub.Spine[index], index
+	} else {
+		loc.Page = index
+	}
+	return loc
+}
+
 func (s *Session) URL(index int) string {
 	name := fmt.Sprintf("/page/%d", index)
 	if s.epub != nil && index >= 0 && index < len(s.epub.Spine) {
@@ -110,15 +129,7 @@ func (s *Session) Move(ctx context.Context, index int) error {
 	if index < 0 || index >= s.Count {
 		return errors.New("reading position outside book")
 	}
-	loc := core.Locator{Kind: s.Book.Format}
-	if s.Count > 1 {
-		loc.Percent = float64(index) / float64(s.Count-1)
-	}
-	if s.epub != nil {
-		loc.Href, loc.SpineIndex = s.epub.Spine[index], index
-	} else {
-		loc.Page = index
-	}
+	loc := s.locator(index)
 	if err := s.storage.SaveProgress(ctx, s.Book.ID, loc); err != nil {
 		return err
 	}
