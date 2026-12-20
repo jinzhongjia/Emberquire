@@ -228,6 +228,15 @@ func (a *App) shelfName(id string) string {
 	return "未归档"
 }
 
+// truncateLabel shortens a display label for narrow cards.
+func truncateLabel(text string, limit int) string {
+	runes := []rune(strings.TrimSpace(text))
+	if len(runes) <= limit {
+		return string(runes)
+	}
+	return string(runes[:limit]) + "…"
+}
+
 func (a *App) Run() error {
 	mygo.App.SetName("Emberquire")
 	defer func() {
@@ -279,11 +288,13 @@ func (a *App) view(c *ui.Context) {
 		a.accountView(c)
 		return
 	}
-	ui.Column(c).Fill().Gap(20).Padding(32).Children(func() {
-		ui.Text(c, "Emberquire").FontSize(30).Bold()
-		ui.Text(c, "本地优先 · 你的阅读书库").TextColor(c.Theme().TextMuted)
-		ui.Row(c).Gap(16).Children(func() {
-			ui.TextInput(c, &a.query).Placeholder("搜索书名/作者/标签").Label("搜索").Width(360)
+	ui.Column(c).Fill().Gap(12).Padding(24).Children(func() {
+		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "Emberquire").FontSize(28).Bold()
+			ui.Text(c, "本地优先 · 你的阅读书库").TextColor(c.Theme().TextMuted)
+		})
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c, &a.query).Placeholder("搜索书名/作者/标签").Label("搜索").Width(320)
 			if ui.Button(c, "全文搜索").Key("search").Disabled(a.busy || a.search || strings.TrimSpace(a.query) == "").Clicked() {
 				a.searchAll()
 			}
@@ -330,6 +341,8 @@ func (a *App) view(c *ui.Context) {
 			if ui.Button(c, "格式："+a.formatLabel()).Key("format").Clicked() {
 				a.cycleFormat()
 			}
+		})
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			for _, shelf := range a.shelves {
 				s := shelf
 				if ui.Button(c, s.Name).Key("shelf-" + s.ID).Clicked() {
@@ -348,13 +361,13 @@ func (a *App) view(c *ui.Context) {
 					a.deleteShelf(s.ID)
 				}
 			}
-			ui.TextInput(c, &a.urlDraft).Placeholder("https://…/book.epub").Width(220)
-			if ui.Button(c, "链接导入").Key("url-import").Disabled(a.busy || strings.TrimSpace(a.urlDraft) == "").Clicked() {
-				a.importFromURL()
-			}
-			ui.TextInput(c, &a.newShelf).Placeholder("新分组名").Width(160)
+			ui.TextInput(c, &a.newShelf).Placeholder("新分组名").Width(140)
 			if ui.Button(c, "新建分组").Key("shelf-new").Disabled(a.busy || strings.TrimSpace(a.newShelf) == "").Clicked() {
 				a.createShelf()
+			}
+			ui.TextInput(c, &a.urlDraft).Placeholder("https://…/book.epub").Width(190)
+			if ui.Button(c, "链接导入").Key("url-import").Disabled(a.busy || strings.TrimSpace(a.urlDraft) == "").Clicked() {
+				a.importFromURL()
 			}
 		})
 		if len(a.tagNames) > 0 {
@@ -471,16 +484,18 @@ func (a *App) view(c *ui.Context) {
 				return pi > pj
 			})
 		}
-		ui.GridView(c, &a.grid, len(filtered), 220, 290, func(i int) {
+		ui.GridView(c, &a.grid, len(filtered), 220, 340, func(i int) {
 			book := filtered[i]
-			ui.Column(c).Gap(12).Padding(16).Children(func() {
+			ui.Column(c).Gap(6).Padding(12).Children(func() {
 				if cover := a.coverFor(book); cover != nil {
-					ui.Image(c, cover).Fit(ui.Contain).Height(120)
+					ui.Image(c, cover).Fit(ui.Contain).Height(84)
 				} else {
 					ui.Text(c, strings.ToUpper(book.Format)).Bold()
 				}
-				ui.Text(c, book.Title).FontSize(18)
-				ui.Text(c, book.Author).TextColor(c.Theme().TextMuted)
+				ui.Text(c, book.Title).FontSize(17)
+				if book.Author != "" {
+					ui.Text(c, book.Author).TextColor(c.Theme().TextMuted)
+				}
 				if len(a.tagsBy[book.ID]) > 0 {
 					ui.Text(c, "#"+strings.Join(a.tagsBy[book.ID], " #")).TextColor(c.Theme().Accent)
 				}
@@ -490,37 +505,48 @@ func (a *App) view(c *ui.Context) {
 				if book.Path == "" {
 					ui.Text(c, "云端 · 首次打开时下载").TextColor(c.Theme().Accent)
 				}
-				if counts := a.markCounts[book.ID]; counts[0]+counts[1] > 0 {
+				counts := a.markCounts[book.ID]
+				percent := a.progressBy[book.ID]
+				hasProgress := percent > 0
+				hasMarks := counts[0]+counts[1] > 0
+				if hasProgress && hasMarks {
+					ui.Row(c).Gap(8).Children(func() {
+						ui.Text(c, fmt.Sprintf("读到 %.0f%%", percent*100)).TextColor(c.Theme().Accent)
+						ui.Text(c, fmt.Sprintf("书签 %d · 笔记 %d", counts[0], counts[1])).TextColor(c.Theme().TextMuted)
+					})
+				} else if hasProgress {
+					ui.Text(c, fmt.Sprintf("读到 %.0f%%", percent*100)).TextColor(c.Theme().Accent)
+				} else if hasMarks {
 					ui.Text(c, fmt.Sprintf("书签 %d · 笔记 %d", counts[0], counts[1])).TextColor(c.Theme().TextMuted)
 				}
-				if percent := a.progressBy[book.ID]; percent > 0 {
-					ui.Text(c, fmt.Sprintf("读到 %.0f%%", percent*100)).TextColor(c.Theme().Accent)
-				}
-				ui.Text(c, fmt.Sprintf("%.1f MB", float64(book.Size)/(1024*1024))).TextColor(c.Theme().TextMuted)
-				ui.Row(c).Gap(8).Children(func() {
-					if ui.Button(c, "阅读 "+book.Title).Key(book.ID).Disabled(a.busy).Clicked() {
+				ui.Row(c).Gap(4).Children(func() {
+					if ui.PrimaryButton(c, "阅读").Key(book.ID).Disabled(a.busy).Clicked() {
 						a.openBook(book.ID)
 					}
-					if ui.Button(c, "删除 "+book.Title).Key("delete-" + book.ID).Disabled(a.busy).Clicked() {
-						a.deleteBook(book)
-					}
-					_, nextName := a.nextShelfID(book.ID)
-					if ui.Button(c, "移到 "+nextName).Key("move-" + book.ID).Disabled(a.busy).Clicked() {
-						a.moveBookShelf(book.ID)
-					}
-					if pct := a.progressBy[book.ID]; pct > 0 && pct < 1 {
-						if ui.Button(c, "标记读完 "+book.Title).Key("finish-" + book.ID).Disabled(a.busy).Clicked() {
-							a.markFinished(book.ID)
-						}
-					}
-					if ui.Button(c, "标签 "+book.Title).Key("tagbtn-" + book.ID).Disabled(a.busy).Clicked() {
+					if ui.Button(c, "标签").Key("tagbtn-" + book.ID).Disabled(a.busy).Clicked() {
 						a.tagBook = book.ID
 						a.tagDraft = ""
 					}
-					if ui.Button(c, "信息 "+book.Title).Key("meta-" + book.ID).Disabled(a.busy).Clicked() {
+					if ui.Button(c, "信息").Key("meta-" + book.ID).Disabled(a.busy).Clicked() {
 						a.editBook, a.editTitle, a.editAuthor = book.ID, book.Title, book.Author
 					}
 				})
+				ui.Row(c).Gap(4).Children(func() {
+					_, nextName := a.nextShelfID(book.ID)
+					if ui.Button(c, "移到 "+truncateLabel(nextName, 5)).Key("move-" + book.ID).Disabled(a.busy).Clicked() {
+						a.moveBookShelf(book.ID)
+					}
+					if ui.Button(c, "删除").Key("delete-" + book.ID).Disabled(a.busy).Clicked() {
+						a.deleteBook(book)
+					}
+				})
+				if percent > 0 && percent < 1 {
+					ui.Row(c).Children(func() {
+						if ui.Button(c, "读完").Key("finish-" + book.ID).Disabled(a.busy).Clicked() {
+							a.markFinished(book.ID)
+						}
+					})
+				}
 			})
 		}).Grow(1).Gap(16)
 		if a.lastSync != "" {
