@@ -51,6 +51,7 @@ type App struct {
 	statsLoading bool
 	stats        []core.ReadingStat
 	statsTotal   int64
+	statsWeek    int64
 	lastSync     string
 	newShelf     string
 	urlDraft     string
@@ -771,7 +772,7 @@ func (a *App) statsView(c *ui.Context) {
 			ui.Text(c, "正在统计…").TextColor(c.Theme().TextMuted)
 			return
 		}
-		ui.Text(c, "累计阅读 "+formatDuration(a.statsTotal)).TextColor(c.Theme().TextMuted)
+		ui.Text(c, "累计阅读 "+formatDuration(a.statsTotal)+" · 近 7 天 "+formatDuration(a.statsWeek)).TextColor(c.Theme().TextMuted)
 		for i, stat := range a.stats {
 			title := a.bookTitle(stat.BookID)
 			if title == "" {
@@ -793,13 +794,14 @@ func (a *App) toggleStats() {
 		defer a.jobs.Done()
 		stats, err := a.storage.ReadingStats(a.ctx)
 		total, err2 := a.storage.ReadingTotal(a.ctx)
+		week, err3 := a.storage.ReadingSince(a.ctx, 7)
 		a.window.Update(func() {
 			a.statsLoading = false
-			if err != nil || err2 != nil {
+			if err != nil || err2 != nil || err3 != nil {
 				a.status = "统计读取失败"
 				return
 			}
-			a.stats, a.statsTotal = stats, total
+			a.stats, a.statsTotal, a.statsWeek = stats, total, week
 		})
 	}()
 }
