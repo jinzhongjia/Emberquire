@@ -101,7 +101,8 @@ func (a *App) accountView(c *ui.Context) {
 		}
 		ui.Text(c, "AI 阅读助手（可选，密钥只保存在本机，不参与同步）").Bold()
 		ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label("接口地址")
-		ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label("模型")
+		ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label("对话模型")
+		ui.TextInput(c, &a.aiSummary).Placeholder("留空使用对话模型").Label("摘要模型")
 		ui.TextInput(c, &a.aiEmbed).Placeholder("text-embedding-3-small（留空仅用当前节）").Label("向量模型")
 		ui.TextInput(c, &a.aiKey).Placeholder("sk-…").Label("API 密钥")
 		if ui.Button(c, "保存 AI 配置").Key("ai-save").Disabled(a.busy).Clicked() {
@@ -452,10 +453,11 @@ func (a *App) saveAIConfig() {
 		defer a.jobs.Done()
 		var err error
 		for k, v := range map[string]string{
-			"ai.base_url":    strings.TrimSuffix(strings.TrimSpace(a.aiBase), "/"),
-			"ai.model":       strings.TrimSpace(a.aiModel),
-			"ai.embed_model": strings.TrimSpace(a.aiEmbed),
-			"ai.api_key":     strings.TrimSpace(a.aiKey),
+			"ai.base_url":      strings.TrimSuffix(strings.TrimSpace(a.aiBase), "/"),
+			"ai.model":         strings.TrimSpace(a.aiModel),
+			"ai.summary_model": strings.TrimSpace(a.aiSummary),
+			"ai.embed_model":   strings.TrimSpace(a.aiEmbed),
+			"ai.api_key":       strings.TrimSpace(a.aiKey),
 		} {
 			if err == nil {
 				err = a.storage.SetSetting(a.ctx, k, v)
@@ -584,6 +586,7 @@ func (a *App) loadSyncState() {
 	a.setLastSync()
 	a.aiBase, _ = a.storage.Setting(a.ctx, "ai.base_url")
 	a.aiModel, _ = a.storage.Setting(a.ctx, "ai.model")
+	a.aiSummary, _ = a.storage.Setting(a.ctx, "ai.summary_model")
 	a.aiEmbed, _ = a.storage.Setting(a.ctx, "ai.embed_model")
 	a.aiKey, _ = a.storage.Setting(a.ctx, "ai.api_key")
 	if a.syncServer != "" && a.accessToken != "" {

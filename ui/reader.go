@@ -611,7 +611,7 @@ func (a *App) summarizeToNote() {
 	if session == nil || a.aiBusy {
 		return
 	}
-	cfg := ai.Config{BaseURL: a.aiBase, Model: a.aiModel, APIKey: a.aiKey, EmbedModel: a.aiEmbed}
+	cfg := ai.Config{BaseURL: a.aiBase, Model: a.aiModel, SummaryModel: a.aiSummary, APIKey: a.aiKey, EmbedModel: a.aiEmbed}
 	chunkID := strconv.Itoa(session.Position())
 	a.busy, a.aiBusy = true, true
 	a.status = "AI 正在生成摘要笔记…"
@@ -678,6 +678,9 @@ func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
 		return
 	}
 	cfg := ai.Config{BaseURL: a.aiBase, Model: a.aiModel, APIKey: a.aiKey, EmbedModel: a.aiEmbed}
+	if currentOnly && strings.TrimSpace(a.aiSummary) != "" {
+		cfg.Model = strings.TrimSpace(a.aiSummary)
+	}
 	chunkID := strconv.Itoa(session.Position())
 	a.busy, a.aiBusy = true, true
 	a.jobs.Add(1)

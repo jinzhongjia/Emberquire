@@ -83,12 +83,20 @@ func TestChatStream(t *testing.T) {
 
 func TestSummarize(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Model != "s" {
+			http.Error(w, "wrong model", 400)
+			return
+		}
 		content := "```json\n" + `{"summary":"一段摘要","key_points":["要点一"," "],"terms":[{"term":"潮声","def":"海浪的声音"}],"questions":["为什么出发？"]}` + "\n```"
 		payload, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
 		w.Write(payload)
 	}))
 	defer server.Close()
-	cfg := Config{BaseURL: server.URL, APIKey: "k", Model: "m"}
+	cfg := Config{BaseURL: server.URL, APIKey: "k", Model: "m", SummaryModel: "s"}
 	summary, err := cfg.Summarize(context.Background(), "正文")
 	if err != nil {
 		t.Fatal(err)

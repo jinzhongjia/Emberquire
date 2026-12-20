@@ -79,6 +79,7 @@ type App struct {
 	streamText   string
 	aiModel      string
 	aiEmbed      string
+	aiSummary    string
 	aiKey        string
 	aiQuestion   string
 	aiBusy       bool

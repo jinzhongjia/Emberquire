@@ -21,6 +21,8 @@ type Config struct {
 	BaseURL string // e.g. https://api.openai.com/v1
 	APIKey  string
 	Model   string
+	// SummaryModel optionally overrides Model for section summaries.
+	SummaryModel string
 	// EmbedModel enables RAG retrieval; empty means "current section only".
 	EmbedModel string
 }
@@ -357,6 +359,9 @@ func ParseSectionSummary(reply string) (SectionSummary, error) {
 // text and returns it parsed.
 func (c Config) Summarize(ctx context.Context, contextText string) (SectionSummary, error) {
 	prompt := "请总结上述书籍内容，只输出一个合法的 JSON 对象，不要输出代码块或额外文字。字段：summary（2-3 句摘要字符串）、key_points（3-5 条要点字符串数组）、terms（术语数组，每项含 term 与 def 字符串）、questions（2-3 个思考问题字符串数组）。"
+	if model := strings.TrimSpace(c.SummaryModel); model != "" {
+		c.Model = model
+	}
 	reply, err := c.Chat(ctx, contextText, []Turn{{Role: "user", Content: prompt}})
 	if err != nil {
 		return SectionSummary{}, err
