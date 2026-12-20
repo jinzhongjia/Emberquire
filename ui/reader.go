@@ -335,7 +335,7 @@ func markIndex(loc core.Locator) int {
 
 func unitFor(format string) string {
 	switch format {
-	case "pdf":
+	case "pdf", "cbz":
 		return "页"
 	case "txt", "mobi":
 		return "节"

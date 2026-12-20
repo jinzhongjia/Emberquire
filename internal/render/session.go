@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"emberquire/internal/core"
+	"emberquire/internal/formats/cbz"
 	"emberquire/internal/formats/epub"
 	"emberquire/internal/formats/mobi"
 	"emberquire/internal/formats/pdf"
@@ -39,6 +40,7 @@ type Session struct {
 	epub    *epub.Publication
 	mobi    *mobi.Document
 	pdf     *pdf.Document
+	cbz     *cbz.Document
 	text    *text.Document
 	storage *store.Store
 	closed  bool
@@ -77,6 +79,11 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 				session.TOC = append(session.TOC, epub.TOCEntry{Label: section.Title, Index: i})
 			}
 		}
+	case "cbz":
+		session.cbz, err = cbz.Open(file, info.Size())
+		if err == nil {
+			session.Count = session.cbz.Pages()
+		}
 	case "txt":
 		session.text, err = text.Open(file, info.Size())
 		if err == nil {
@@ -98,7 +105,7 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		return nil, err
 	}
 	if loc.Kind == book.Format {
-		if book.Format == "pdf" {
+		if book.Format == "pdf" || book.Format == "cbz" {
 			session.index = loc.Page
 		} else {
 			session.index = loc.SpineIndex
@@ -217,6 +224,10 @@ func (s *Session) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/")
 	if r.URL.Host != s.Token || !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00") {
 		http.NotFound(w, r)
+		return
+	}
+	if s.cbz != nil {
+		s.serveCBZ(w, r, name)
 		return
 	}
 	if s.pdf != nil {
@@ -341,6 +352,38 @@ func (s *Session) servePDF(w http.ResponseWriter, r *http.Request, name string) 
 		return
 	}
 	_ = png.Encode(w, img)
+}
+
+// serveCBZ renders comic pages: page/N is an HTML wrapper, page/N/img
+// is the raw image payload.
+func (s *Session) serveCBZ(w http.ResponseWriter, r *http.Request, name string) {
+	value, found := strings.CutPrefix(name, "page/")
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	raw := strings.HasSuffix(value, "/img")
+	index, err := strconv.Atoi(strings.TrimSuffix(value, "/img"))
+	if err != nil || index < 0 || index >= s.Count {
+		http.NotFound(w, r)
+		return
+	}
+	if !raw {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.Method != http.MethodHead {
+			_, _ = fmt.Fprintf(w, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>%s</title><style>html,body{margin:0;background:#111}img{display:block;max-width:100%%;height:auto;margin:auto}</style></head><body><img alt="第 %d 页" src="%s/img"></body></html>`, html.EscapeString(s.Book.Title), index+1, html.EscapeString(s.URL(index)))
+		}
+		return
+	}
+	data, media, err := s.cbz.Page(index)
+	if err != nil || !strings.HasPrefix(media, "image/") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", media)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
 }
 
 func allowedMedia(media string) bool {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"emberquire/internal/core"
+	"emberquire/internal/formats/cbz"
 	"emberquire/internal/formats/epub"
 	"emberquire/internal/formats/mobi"
 	"emberquire/internal/formats/pdf"
@@ -42,8 +43,8 @@ func New(root string, storage *store.Store) *Library { return &Library{root: roo
 
 func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	ext := strings.ToLower(filepath.Ext(path))
-	if ext != ".epub" && ext != ".pdf" && ext != ".txt" && ext != ".mobi" && ext != ".azw3" {
-		return false, errors.New("import supports EPUB, PDF, TXT, MOBI and AZW3 only")
+	if ext != ".epub" && ext != ".pdf" && ext != ".txt" && ext != ".mobi" && ext != ".azw3" && ext != ".cbz" {
+		return false, errors.New("import supports EPUB, PDF, TXT, MOBI, AZW3 and CBZ only")
 	}
 	source, err := os.Open(path)
 	if err != nil {
@@ -143,6 +144,15 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		}
 		for i, section := range doc.Sections {
 			chunks = append(chunks, core.TextChunk{ID: strconv.Itoa(i), Path: section.Title, Text: section.Title + " " + section.Text})
+		}
+	case ".cbz":
+		doc, err := cbz.Open(temp, size)
+		if err != nil {
+			return false, err
+		}
+		title = doc.Title(title)
+		if data, media, e := doc.Cover(); e == nil {
+			cover, coverExt = data, coverExtensions[media]
 		}
 	case ".mobi", ".azw3":
 		doc, err := mobi.Open(temp, size)

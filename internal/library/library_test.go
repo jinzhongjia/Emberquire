@@ -1,6 +1,7 @@
 package library
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"image/png"
@@ -226,4 +227,38 @@ func TestImportRejectsUnsupportedAndEmpty(t *testing.T) {
 			t.Errorf("accepted %s", name)
 		}
 	}
+}
+
+func TestImportCBZ(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	s, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	lib := New(root, s)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("01.png")
+	w.Write([]byte("\x89PNG\r\n\x1a\nfake"))
+	w, _ = zw.Create("02.png")
+	w.Write([]byte("\x89PNG\r\n\x1a\nfake2"))
+	zw.Close()
+	path := filepath.Join(t.TempDir(), "漫画.cbz")
+	if err := os.WriteFile(path, buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := lib.Import(ctx, path); err != nil || !added {
+		t.Fatalf("import: %v, %v", added, err)
+	}
+	books, _ := s.Books(ctx)
+	if len(books) != 1 || books[0].Format != "cbz" || books[0].Cover == "" {
+		t.Fatalf("book: %+v", books)
+	}
+	_, file, err := lib.OpenBook(ctx, books[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
 }
