@@ -49,274 +49,283 @@ func (a *App) readerView(c *ui.Context) {
 			a.closeBook()
 		}
 	})
-	ui.Column(c).Fill().Gap(12).Padding(16).Children(func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
+	t := c.Theme()
+	panelBtn := func(label, key, panel string) {
+		var el ui.Element
+		if a.panel == panel {
+			el = ui.PrimaryButton(c, label)
+		} else {
+			el = ui.Button(c, label)
+		}
+		el.Key(key).Radius(9).Padding(4, 11).FontSize(13)
+		if el.Clicked() {
+			a.togglePanel(panel)
+		}
+	}
+	panel := func(title string, width float32, build func()) {
+		ui.Column(c).Width(width).FillHeight().Gap(8).Padding(12).Background(t.Surface).Border(1, t.Border).Radius(12).Children(func() {
+			ui.Text(c, title).FontSize(13).Bold().TextColor(t.TextMuted)
+			ui.Scroll(c).Grow(1).Children(func() {
+				ui.Column(c).Gap(6).Children(build)
+			})
+		})
+	}
+	ui.Column(c).Fill().Gap(10).Padding(14).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "返回书架").Key("back").Disabled(a.busy).Clicked() {
 				a.closeBook()
 			}
+			ui.Column(c).Gap(0).Children(func() {
+				ui.Text(c, session.Book.Title).FontSize(18).Bold().SingleLine()
+				ui.Text(c, fmt.Sprintf("%d / %d %s", position+1, session.Count, unit)).FontSize(12).TextColor(t.TextMuted)
+			})
+			ui.Spacer(c)
 			if len(session.TOC) > 0 {
-				if ui.Button(c, "目录").Key("toc").Clicked() {
-					a.togglePanel("toc")
-				}
+				panelBtn("目录", "toc", "toc")
 			}
-			if ui.Button(c, "书签").Key("marks").Clicked() {
-				a.togglePanel("marks")
-			}
-			if ui.Button(c, "笔记").Key("notes").Clicked() {
-				a.togglePanel("notes")
-			}
-			if ui.Button(c, "书内搜索").Key("find").Clicked() {
-				a.togglePanel("find")
-			}
-			if ui.Button(c, "问 AI").Key("ai").Clicked() {
-				a.togglePanel("ai")
-			}
-			if ui.Button(c, "收藏本"+unit).Key("bookmark").Disabled(a.busy).Clicked() {
+			panelBtn("书签", "marks", "marks")
+			panelBtn("笔记", "notes", "notes")
+			panelBtn("书内搜索", "find", "find")
+			panelBtn("问 AI", "ai", "ai")
+			if ui.Button(c, "收藏本"+unit).Key("bookmark").Disabled(a.busy).Padding(4, 10).FontSize(13).Clicked() {
 				a.addBookmark()
 			}
-			if ui.Button(c, "导出笔记").Key("export").Disabled(a.busy).Clicked() {
+			if ui.Button(c, "导出笔记").Key("export").Disabled(a.busy).Padding(4, 10).FontSize(13).Clicked() {
 				a.exportNotes()
 			}
-			ui.Text(c, session.Book.Title).FontSize(20).Bold()
-			ui.Text(c, fmt.Sprintf("%d / %d %s", position+1, session.Count, unit)).TextColor(c.Theme().TextMuted)
 		})
-		ui.Row(c).Grow(1).Gap(12).Children(func() {
+		ui.Row(c).Grow(1).AlignItems(ui.Stretch).Gap(12).Children(func() {
 			switch a.panel {
 			case "toc":
 				if len(session.TOC) > 0 {
-					ui.Scroll(c).Width(240).Children(func() {
-						ui.Column(c).Gap(4).Children(func() {
-							for i, entry := range session.TOC {
-								label := strings.Repeat("　", entry.Depth) + entry.Label
-								if ui.Button(c, label).Key(fmt.Sprintf("toc-%d", i)).Disabled(a.busy).Clicked() {
-									a.moveReader(entry.Index)
-								}
+					panel("目录", 260, func() {
+						for i, entry := range session.TOC {
+							label := strings.Repeat("　", entry.Depth) + entry.Label
+							if ui.Button(c, label).Key(fmt.Sprintf("toc-%d", i)).Disabled(a.busy).WidthPercent(100).Justify(ui.Start).Clicked() {
+								a.moveReader(entry.Index)
 							}
-						})
+						}
 					})
 				}
 			case "marks":
-				ui.Scroll(c).Width(240).Children(func() {
-					ui.Column(c).Gap(4).Children(func() {
-						if len(a.marks) == 0 {
-							ui.Text(c, "还没有书签").TextColor(c.Theme().TextMuted)
+				panel("书签", 260, func() {
+					if len(a.marks) == 0 {
+						ui.Text(c, "还没有书签").TextColor(t.TextMuted)
+					}
+					for _, mark := range a.marks {
+						if ui.Button(c, mark.Label).Key("mark-" + mark.ID).Disabled(a.busy).WidthPercent(100).Justify(ui.Start).Clicked() {
+							a.moveReader(markIndex(mark.Locator))
 						}
-						for _, mark := range a.marks {
-							if ui.Button(c, mark.Label).Key("mark-" + mark.ID).Disabled(a.busy).Clicked() {
-								a.moveReader(markIndex(mark.Locator))
-							}
-							if a.editMark == mark.ID {
-								ui.TextInput(c, &a.markDraft).Placeholder("书签名称")
-								ui.Row(c).Gap(4).Children(func() {
-									if ui.PrimaryButton(c, "存名").Key("rensave-" + mark.ID).Disabled(a.busy || a.markDraft == "").Clicked() {
-										a.renameBookmark(mark.ID)
-									}
-									if ui.Button(c, "算了").Key("rencancel-" + mark.ID).Clicked() {
-										a.editMark = ""
-									}
-								})
-							} else if ui.Button(c, "改名 "+mark.Label).Key("rename-" + mark.ID).Disabled(a.busy).Clicked() {
-								a.editMark, a.markDraft = mark.ID, mark.Label
-							}
-							if ui.Button(c, "删除 "+mark.Label).Key("unmark-" + mark.ID).Disabled(a.busy).Clicked() {
-								a.deleteBookmark(mark.ID)
-							}
-						}
-					})
-				})
-			case "find":
-				ui.Scroll(c).Width(280).Children(func() {
-					ui.Column(c).Gap(6).Children(func() {
-						ui.TextInput(c, &a.bookQuery).Placeholder("搜索本书内容").Label("书内搜索")
-						if ui.PrimaryButton(c, "搜索本书").Key("find-go").Disabled(a.busy || a.bookSearch || strings.TrimSpace(a.bookQuery) == "").Clicked() {
-							a.searchBook()
-						}
-						if a.bookSearch {
-							ui.Text(c, "正在搜索…").TextColor(c.Theme().TextMuted)
-						}
-						for i, hit := range a.bookHits {
-							if ui.Button(c, hit.Snippet).Key(fmt.Sprintf("find-%d", i)).Disabled(a.busy).Clicked() {
-								a.moveReader(hit.Index())
-							}
-						}
-					})
-				})
-			case "ai":
-				ui.Scroll(c).Width(320).Children(func() {
-					ui.Column(c).Gap(6).Children(func() {
-						if len(a.convos) > 1 {
-							for _, conv := range a.convos {
-								label := conv.Title
-								if conv.ID == a.convID {
-									label = "▸ " + label
-								}
-								if ui.Button(c, label).Key("conv-" + conv.ID).Disabled(a.busy || a.aiBusy).Clicked() {
-									a.selectChat(conv.ID)
-								}
-							}
-						}
-						ui.TextInput(c, &a.aiQuestion).Placeholder("对本" + unit + "提问…").Label("问题")
-						ui.Row(c).Gap(8).Children(func() {
-							if ui.PrimaryButton(c, "提问").Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Clicked() {
-								a.askAI()
-							}
-							if ui.Button(c, "总结本"+unit).Key("ai-summary").Disabled(a.busy || a.aiBusy).Clicked() {
-								a.summarizeSection()
-							}
-						})
-						ui.Row(c).Gap(8).Children(func() {
-							if ui.Button(c, "摘要成笔记").Key("ai-note").Disabled(a.busy || a.aiBusy).Clicked() {
-								a.summarizeToNote()
-							}
-							if ui.Button(c, "新会话").Key("ai-new").Disabled(a.busy || a.aiBusy).Clicked() {
-								a.newChat()
-							}
-						})
-						if a.aiBusy {
-							ui.Text(c, "AI 正在思考…").TextColor(c.Theme().TextMuted)
-						}
-						for _, msg := range a.chat {
-							name := "我"
-							if msg.Role == "assistant" {
-								name = "AI"
-							}
-							ui.Text(c, name+"："+msg.Content)
-							if msg.Role == "assistant" && len(msg.Citations) > 0 {
-								for i, cite := range msg.Citations {
-									label := cite.Title
-									if label == "" {
-										label = "节选 " + cite.ChunkID
-									}
-									if ui.Button(c, "引用："+label).Key(fmt.Sprintf("cite-%s-%d", msg.ID, i)).Disabled(a.busy).Clicked() {
-										if index, convErr := strconv.Atoi(cite.ChunkID); convErr == nil {
-											a.moveReader(index)
-										}
-									}
-								}
-							}
-						}
-						if a.aiLive != "" {
-							ui.Text(c, "AI："+a.aiLive).TextColor(c.Theme().Accent)
-						}
-						if len(a.chat) == 0 && !a.aiBusy {
-							ui.Text(c, "基于当前章节内容提问，对话会随同步保存。").TextColor(c.Theme().TextMuted)
-						}
-					})
-				})
-			case "notes":
-				ui.Scroll(c).Width(280).Children(func() {
-					ui.Column(c).Gap(6).Children(func() {
-						aiNotes := 0
-						for _, note := range a.notes {
-							if note.Source == "ai" {
-								aiNotes++
-							}
-						}
-						if aiNotes > 0 {
-							label := "隐藏 AI 笔记"
-							if a.hideAINotes {
-								label = "显示 AI 笔记（已隐藏 " + strconv.Itoa(aiNotes) + "）"
-							}
-							if ui.Button(c, label).Key("toggle-ai-notes").Clicked() {
-								a.hideAINotes = !a.hideAINotes
-							}
-						}
-						ui.TextInput(c, &a.draftNote).Placeholder("写点什么…").Label("笔记")
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							if ui.Button(c, "颜色:"+noteColorName(a.noteColor)).Key("note-color").Clicked() {
-								a.noteColor = nextNoteColor(a.noteColor)
-							}
-							saveLabel := "保存到本" + unit
-							if a.editNoteID != "" {
-								saveLabel = "更新笔记"
-							}
-							if ui.PrimaryButton(c, saveLabel).Key("save-note").Disabled(a.busy).Clicked() {
-								a.addNote()
-							}
-							if a.editNoteID != "" && ui.Button(c, "取消").Key("note-cancel").Clicked() {
-								a.editNoteID, a.draftNote, a.noteColor = "", "", ""
-							}
-						})
-						visible := 0
-						for _, note := range a.notes {
-							if note.Source == "ai" && a.hideAINotes {
-								continue
-							}
-							visible++
-						}
-						if visible == 0 {
-							if len(a.notes) > 0 && a.hideAINotes {
-								ui.Text(c, "AI 笔记已隐藏").TextColor(c.Theme().TextMuted)
-							} else {
-								ui.Text(c, "还没有笔记").TextColor(c.Theme().TextMuted)
-							}
-						}
-						for _, note := range a.notes {
-							if note.Source == "ai" && a.hideAINotes {
-								continue
-							}
-							title := note.Note
-							if title == "" {
-								title = note.Text
-							}
-							title = noteSummaryTitle(title, 36)
-							if note.Source == "ai" {
-								title = "AI · " + title
-							}
+						if a.editMark == mark.ID {
+							ui.TextInput(c, &a.markDraft).Placeholder("书签名称")
 							ui.Row(c).Gap(4).Children(func() {
-								ui.Text(c, "●").TextColor(noteUIColor(note.Color)).Width(16)
-								if ui.Button(c, title).Key("note-" + note.ID).Disabled(a.busy).Clicked() {
-									a.moveReader(markIndex(note.Locator))
+								if ui.PrimaryButton(c, "存名").Key("rensave-" + mark.ID).Disabled(a.busy || a.markDraft == "").Clicked() {
+									a.renameBookmark(mark.ID)
 								}
-								if ui.Button(c, "改").Key("ednote-" + note.ID).Disabled(a.busy).Clicked() {
-									a.editNoteID, a.draftNote, a.noteColor = note.ID, note.Note, note.Color
-								}
-								if ui.Button(c, "删").Key("unnote-" + note.ID).Disabled(a.busy).Clicked() {
-									a.deleteNote(note.ID)
+								if ui.Button(c, "算了").Key("rencancel-" + mark.ID).Clicked() {
+									a.editMark = ""
 								}
 							})
+						} else if ui.Button(c, "改名 "+mark.Label).Key("rename-"+mark.ID).Disabled(a.busy).FontSize(12).Padding(3, 8).Clicked() {
+							a.editMark, a.markDraft = mark.ID, mark.Label
+						}
+						if ui.Button(c, "删除 "+mark.Label).Key("unmark-"+mark.ID).Disabled(a.busy).FontSize(12).Padding(3, 8).Clicked() {
+							a.deleteBookmark(mark.ID)
+						}
+					}
+				})
+			case "find":
+				panel("书内搜索", 300, func() {
+					ui.TextInput(c, &a.bookQuery).Placeholder("搜索本书内容").Label("书内搜索")
+					if ui.PrimaryButton(c, "搜索本书").Key("find-go").Disabled(a.busy || a.bookSearch || strings.TrimSpace(a.bookQuery) == "").Clicked() {
+						a.searchBook()
+					}
+					if a.bookSearch {
+						ui.Text(c, "正在搜索…").TextColor(t.TextMuted)
+					}
+					for i, hit := range a.bookHits {
+						if ui.Button(c, hit.Snippet).Key(fmt.Sprintf("find-%d", i)).Disabled(a.busy).WidthPercent(100).Justify(ui.Start).Clicked() {
+							a.moveReader(hit.Index())
+						}
+					}
+				})
+			case "ai":
+				panel("AI 阅读助手", 340, func() {
+					if len(a.convos) > 1 {
+						for _, conv := range a.convos {
+							label := conv.Title
+							if conv.ID == a.convID {
+								label = "▸ " + label
+							}
+							if ui.Button(c, label).Key("conv-" + conv.ID).Disabled(a.busy || a.aiBusy).WidthPercent(100).Justify(ui.Start).Clicked() {
+								a.selectChat(conv.ID)
+							}
+						}
+					}
+					ui.TextInput(c, &a.aiQuestion).Placeholder("对本" + unit + "提问…").Label("问题")
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.PrimaryButton(c, "提问").Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Clicked() {
+							a.askAI()
+						}
+						if ui.Button(c, "总结本"+unit).Key("ai-summary").Disabled(a.busy || a.aiBusy).Clicked() {
+							a.summarizeSection()
 						}
 					})
+					ui.Row(c).Gap(6).Children(func() {
+						if ui.Button(c, "摘要成笔记").Key("ai-note").Disabled(a.busy || a.aiBusy).Clicked() {
+							a.summarizeToNote()
+						}
+						if ui.Button(c, "新会话").Key("ai-new").Disabled(a.busy || a.aiBusy).Clicked() {
+							a.newChat()
+						}
+					})
+					if a.aiBusy {
+						ui.Text(c, "AI 正在思考…").TextColor(t.TextMuted)
+					}
+					for _, msg := range a.chat {
+						name := "我"
+						if msg.Role == "assistant" {
+							name = "AI"
+						}
+						ui.Text(c, name+"："+msg.Content).FontSize(13)
+						if msg.Role == "assistant" && len(msg.Citations) > 0 {
+							for i, cite := range msg.Citations {
+								label := cite.Title
+								if label == "" {
+									label = "节选 " + cite.ChunkID
+								}
+								if ui.Button(c, "引用："+label).Key(fmt.Sprintf("cite-%s-%d", msg.ID, i)).Disabled(a.busy).FontSize(12).Padding(3, 8).Clicked() {
+									if index, convErr := strconv.Atoi(cite.ChunkID); convErr == nil {
+										a.moveReader(index)
+									}
+								}
+							}
+						}
+					}
+					if a.aiLive != "" {
+						ui.Text(c, "AI："+a.aiLive).TextColor(t.Accent).FontSize(13)
+					}
+					if len(a.chat) == 0 && !a.aiBusy {
+						ui.Text(c, "基于当前章节内容提问，对话会随同步保存。").TextColor(t.TextMuted).FontSize(13)
+					}
+				})
+			case "notes":
+				panel("笔记", 300, func() {
+					aiNotes := 0
+					for _, note := range a.notes {
+						if note.Source == "ai" {
+							aiNotes++
+						}
+					}
+					if aiNotes > 0 {
+						label := "隐藏 AI 笔记"
+						if a.hideAINotes {
+							label = "显示 AI 笔记（已隐藏 " + strconv.Itoa(aiNotes) + "）"
+						}
+						if ui.Button(c, label).Key("toggle-ai-notes").FontSize(12).Padding(3, 8).Clicked() {
+							a.hideAINotes = !a.hideAINotes
+						}
+					}
+					ui.TextInput(c, &a.draftNote).Placeholder("写点什么…").Label("笔记")
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						if ui.Button(c, "颜色:"+noteColorName(a.noteColor)).Key("note-color").FontSize(13).Padding(4, 8).Clicked() {
+							a.noteColor = nextNoteColor(a.noteColor)
+						}
+						saveLabel := "保存到本" + unit
+						if a.editNoteID != "" {
+							saveLabel = "更新笔记"
+						}
+						if ui.PrimaryButton(c, saveLabel).Key("save-note").Disabled(a.busy).Clicked() {
+							a.addNote()
+						}
+						if a.editNoteID != "" && ui.Button(c, "取消").Key("note-cancel").Clicked() {
+							a.editNoteID, a.draftNote, a.noteColor = "", "", ""
+						}
+					})
+					visible := 0
+					for _, note := range a.notes {
+						if note.Source == "ai" && a.hideAINotes {
+							continue
+						}
+						visible++
+					}
+					if visible == 0 {
+						if len(a.notes) > 0 && a.hideAINotes {
+							ui.Text(c, "AI 笔记已隐藏").TextColor(t.TextMuted)
+						} else {
+							ui.Text(c, "还没有笔记").TextColor(t.TextMuted)
+						}
+					}
+					for _, note := range a.notes {
+						if note.Source == "ai" && a.hideAINotes {
+							continue
+						}
+						title := note.Note
+						if title == "" {
+							title = note.Text
+						}
+						title = noteSummaryTitle(title, 36)
+						if note.Source == "ai" {
+							title = "AI · " + title
+						}
+						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "●").TextColor(noteUIColor(note.Color)).Width(16)
+							if ui.Button(c, title).Key("note-"+note.ID).Disabled(a.busy).Grow(1).FontSize(12).Padding(3, 8).Justify(ui.Start).Clicked() {
+								a.moveReader(markIndex(note.Locator))
+							}
+							if ui.Button(c, "改").Key("ednote-"+note.ID).Disabled(a.busy).FontSize(12).Padding(3, 8).Clicked() {
+								a.editNoteID, a.draftNote, a.noteColor = note.ID, note.Note, note.Color
+							}
+							if ui.Button(c, "删").Key("unnote-"+note.ID).Disabled(a.busy).FontSize(12).Padding(3, 8).Clicked() {
+								a.deleteNote(note.ID)
+							}
+						})
+					}
 				})
 			}
 			if a.webview != nil {
-				ui.WebView(c, a.webview).Grow(1)
+				ui.Column(c).Grow(1).Clip().Radius(12).Children(func() {
+					ui.WebView(c, a.webview).Grow(1)
+				})
 			}
 		})
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 12).Background(t.Surface).Border(1, t.Border).Radius(12).Children(func() {
 			if a.sliderFor != position {
 				a.sliderFor, a.sliderPos = position, float64(position)
 			}
-			if session.Count > 1 && ui.Slider(c, &a.sliderPos, 0, float64(session.Count-1)).Width(160).Changed() {
+			if session.Count > 1 && ui.Slider(c, &a.sliderPos, 0, float64(session.Count-1)).Width(130).Changed() {
 				a.moveReader(int(a.sliderPos + 0.5))
 			}
-			if ui.Button(c, "上一"+unit).Key("previous").Disabled(a.busy || position == 0).Clicked() {
+			if ui.Button(c, "上一"+unit).Key("previous").Disabled(a.busy || position == 0).FontSize(13).Padding(4, 10).Clicked() {
 				a.moveReader(position - 1)
 			}
-			if ui.PrimaryButton(c, "下一"+unit).Key("next").Disabled(a.busy || position+1 == session.Count).Clicked() {
+			if ui.PrimaryButton(c, "下一"+unit).Key("next").Disabled(a.busy || position+1 == session.Count).FontSize(13).Padding(4, 12).Clicked() {
 				a.moveReader(position + 1)
 			}
-			if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).Clicked() {
+			if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).FontSize(13).Padding(4, 9).Clicked() {
 				a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading, a.vertical)
 			}
-			if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).Clicked() {
+			if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).FontSize(13).Padding(4, 9).Clicked() {
 				a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading, a.vertical)
 			}
 			if session.Book.Format != "pdf" && session.Book.Format != "cbz" && session.Book.Format != "cbr" {
-				if ui.Button(c, "主题:"+themeName(a.theme)).Key("theme").Clicked() {
+				if ui.Button(c, "主题:"+themeName(a.theme)).Key("theme").FontSize(13).Padding(4, 9).Clicked() {
 					a.changeStyle(a.scale, nextTheme(a.theme), a.font, a.leading, a.vertical)
 				}
-				if ui.Button(c, "字体:"+fontName(a.font)).Key("font").Clicked() {
+				if ui.Button(c, "字体:"+fontName(a.font)).Key("font").FontSize(13).Padding(4, 9).Clicked() {
 					a.changeStyle(a.scale, a.theme, nextFont(a.font), a.leading, a.vertical)
 				}
-				if ui.Button(c, "行距:"+leadingName(a.leading)).Key("leading").Clicked() {
+				if ui.Button(c, "行距:"+leadingName(a.leading)).Key("leading").FontSize(13).Padding(4, 9).Clicked() {
 					a.changeStyle(a.scale, a.theme, a.font, nextLeading(a.leading), a.vertical)
 				}
-				if ui.Button(c, "排向:"+vertName(a.vertical)).Key("vertical").Clicked() {
+				if ui.Button(c, "排向:"+vertName(a.vertical)).Key("vertical").FontSize(13).Padding(4, 9).Clicked() {
 					a.changeStyle(a.scale, a.theme, a.font, a.leading, !a.vertical)
 				}
 			}
-			ui.Text(c, a.status).TextColor(c.Theme().TextMuted)
+			ui.Spacer(c)
+			if a.status != "" {
+				ui.Text(c, a.status).FontSize(12).TextColor(t.TextMuted).SingleLine()
+			}
 		})
 	})
 }

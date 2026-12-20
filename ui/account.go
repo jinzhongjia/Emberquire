@@ -18,109 +18,138 @@ import (
 // accountView renders the sync account screen: server address, email login
 // via one-time code, session status and a manual sync trigger.
 func (a *App) accountView(c *ui.Context) {
-	ui.Column(c).Fill().Gap(16).Padding(32).Children(func() {
-		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "返回书架").Key("back-shelf").Disabled(a.busy).Clicked() {
-				a.screen = "shelf"
-			}
-			ui.Text(c, "同步账号").FontSize(24).Bold()
-		})
-		ui.Text(c, "本地优先：所有数据先落本机，同步在后台进行。").TextColor(c.Theme().TextMuted)
-
-		if a.account != "" {
-			ui.Text(c, "已登录："+a.account).FontSize(18)
-		}
-		ui.TextInput(c, &a.syncServer).Placeholder("https://sync.example.com/v1").Label("服务器")
-		ui.TextInput(c, &a.syncEmail).Placeholder("you@example.com").Label("邮箱")
-		if a.codeSent {
-			ui.TextInput(c, &a.syncCode).Placeholder("6 位验证码").Label("验证码")
-		}
-		ui.Row(c).Gap(12).Children(func() {
-			if a.account == "" {
-				if ui.Button(c, "发送验证码").Key("send-code").Disabled(a.busy || strings.TrimSpace(a.syncEmail) == "").Clicked() {
-					a.sendCode()
+	t := c.Theme()
+	card := func(build func()) {
+		ui.Column(c).Gap(12).Padding(18).Background(t.Surface).Border(1, t.Border).Radius(14).Children(build)
+	}
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).Gap(16).Padding(28).Children(func() {
+			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+				if ui.Button(c, "返回书架").Key("back-shelf").Disabled(a.busy).Clicked() {
+					a.screen = "shelf"
 				}
-				if a.codeSent && ui.PrimaryButton(c, "登录").Key("login").Disabled(a.busy || len(strings.TrimSpace(a.syncCode)) != 6).Clicked() {
-					a.verifyCode()
-				}
-			} else {
-				if ui.PrimaryButton(c, "立即同步").Key("sync-now").Disabled(a.busy).Clicked() {
-					a.syncNow()
-				}
-				if ui.Button(c, "退出登录").Key("logout").Disabled(a.busy).Clicked() {
-					a.logout()
-				}
-			}
-			if a.e2eeChecked && a.syncKey == nil {
-				label := "启用端到端加密"
-				if a.e2eeEnabled {
-					label = "解锁端到端加密"
-				}
-				ui.TextInput(c, &a.passphrase).Placeholder("加密口令").Label("口令")
-				if ui.Button(c, label).Key("e2ee").Disabled(a.busy || a.passphrase == "").Clicked() {
-					a.e2ee()
-				}
-			}
-			if a.syncKey != nil {
-				ui.Text(c, "端到端加密已启用（书籍文件不加密）").TextColor(c.Theme().Accent)
-			}
-		})
-		if a.account != "" {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "登录设备").Bold()
-				if ui.Button(c, "刷新设备列表").Key("devices-refresh").Disabled(a.busy).Clicked() {
-					a.loadDevices()
-				}
-				uploadLabel := "上传书籍文件：开"
-				if !a.uploadBooks {
-					uploadLabel = "上传书籍文件：关"
-				}
-				if ui.Button(c, uploadLabel).Key("toggle-upload-books").Disabled(a.busy).Clicked() {
-					a.toggleBookUpload()
+				ui.Column(c).Gap(1).Children(func() {
+					ui.Text(c, "同步账号").FontSize(24).Bold()
+					ui.Text(c, "本地优先：所有数据先落本机，同步在后台进行。").FontSize(13).TextColor(t.TextMuted)
+				})
+				ui.Spacer(c)
+				if a.account != "" {
+					ui.Badge(c, "已登录").Background(t.Accent).TextColor(t.AccentText)
 				}
 			})
-			ui.Text(c, "关闭上传后仅同步元数据、进度和笔记，不传输本地书籍文件。").TextColor(c.Theme().TextMuted)
-			if len(a.devices) == 0 {
-				ui.Text(c, "还没有加载设备列表，可点击“刷新设备列表”。").TextColor(c.Theme().TextMuted)
-			}
-			for _, device := range a.devices {
-				d := device
-				label := d.Name + " · " + d.Platform
-				if d.LastSeenAt > 0 {
-					label += " · 最近活跃 " + time.UnixMilli(d.LastSeenAt).Local().Format("2006-01-02 15:04")
+
+			card(func() {
+				ui.Text(c, "账号与同步").FontSize(16).Bold()
+				if a.account != "" {
+					ui.Text(c, "已登录："+a.account).FontSize(15)
 				}
-				if d.Current {
-					label += "（当前设备）"
-				}
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, label)
-					if !d.Current && ui.Button(c, "吊销").Key("revoke-"+d.ID).Disabled(a.busy).Clicked() {
-						a.revokeDevice(d.ID)
+				ui.Row(c).Gap(12).AlignItems(ui.End).Wrap().Children(func() {
+					ui.TextInput(c, &a.syncServer).Placeholder("https://sync.example.com/v1").Label("服务器").Width(340)
+					ui.TextInput(c, &a.syncEmail).Placeholder("you@example.com").Label("邮箱").Width(280)
+					if a.codeSent {
+						ui.TextInput(c, &a.syncCode).Placeholder("6 位验证码").Label("验证码").Width(150)
 					}
 				})
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+					if a.account == "" {
+						if ui.Button(c, "发送验证码").Key("send-code").Disabled(a.busy || strings.TrimSpace(a.syncEmail) == "").Clicked() {
+							a.sendCode()
+						}
+						if a.codeSent && ui.PrimaryButton(c, "登录").Key("login").Disabled(a.busy || len(strings.TrimSpace(a.syncCode)) != 6).Clicked() {
+							a.verifyCode()
+						}
+					} else {
+						if ui.PrimaryButton(c, "立即同步").Key("sync-now").Disabled(a.busy).Clicked() {
+							a.syncNow()
+						}
+						if ui.Button(c, "退出登录").Key("logout").Disabled(a.busy).Clicked() {
+							a.logout()
+						}
+					}
+					if a.e2eeChecked && a.syncKey == nil {
+						ui.TextInput(c, &a.passphrase).Placeholder("加密口令").Label("口令").Width(220)
+						label := "启用端到端加密"
+						if a.e2eeEnabled {
+							label = "解锁端到端加密"
+						}
+						if ui.Button(c, label).Key("e2ee").Disabled(a.busy || a.passphrase == "").Clicked() {
+							a.e2ee()
+						}
+					}
+					if a.syncKey != nil {
+						ui.Badge(c, "端到端加密已启用").Background(t.Success).TextColor(t.Background)
+						ui.Text(c, "书籍文件不加密").FontSize(12).TextColor(t.TextMuted)
+					}
+				})
+				if a.account != "" && a.e2eeChecked && a.syncKey == nil {
+					ui.Text(c, "首次启用端到端加密会清空服务端旧明文日志并用本机当前数据重建加密快照；启用前请先在所有设备完成同步。").FontSize(12).TextColor(t.TextMuted)
+				}
+				if a.account != "" {
+					ui.Divider(c)
+					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+						ui.Text(c, "设备与文件").FontSize(14).Bold()
+						ui.Spacer(c)
+						if ui.Button(c, "刷新设备列表").Key("devices-refresh").Disabled(a.busy).FontSize(13).Clicked() {
+							a.loadDevices()
+						}
+						uploadLabel := "上传书籍文件：开"
+						if !a.uploadBooks {
+							uploadLabel = "上传书籍文件：关"
+						}
+						if ui.Button(c, uploadLabel).Key("toggle-upload-books").Disabled(a.busy).FontSize(13).Clicked() {
+							a.toggleBookUpload()
+						}
+					})
+					if !a.uploadBooks {
+						ui.Text(c, "关闭上传后仅同步元数据、进度和笔记，不传输本地书籍文件。").FontSize(12).TextColor(t.TextMuted)
+					}
+					if len(a.devices) == 0 {
+						ui.Text(c, "还没有加载设备列表，可点击“刷新设备列表”。").FontSize(13).TextColor(t.TextMuted)
+					}
+					for _, device := range a.devices {
+						d := device
+						label := d.Name + " · " + d.Platform
+						if d.LastSeenAt > 0 {
+							label += " · 最近活跃 " + time.UnixMilli(d.LastSeenAt).Local().Format("2006-01-02 15:04")
+						}
+						if d.Current {
+							label += "（当前设备）"
+						}
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(6, 10).Background(t.SurfaceHover).Radius(8).Children(func() {
+							ui.Text(c, label).FontSize(13).Grow(1).SingleLine()
+							if !d.Current && ui.Button(c, "吊销").Key("revoke-"+d.ID).Disabled(a.busy).FontSize(12).Padding(3, 8).TextColor(t.Danger).Clicked() {
+								a.revokeDevice(d.ID)
+							}
+						})
+					}
+				}
+			})
+
+			card(func() {
+				ui.Text(c, "AI 阅读助手（可选，密钥只保存在本机，不参与同步）").FontSize(16).Bold()
+				ui.Row(c).Gap(12).AlignItems(ui.End).Wrap().Children(func() {
+					ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label("接口地址").Width(320)
+					ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label("对话模型").Width(200)
+					ui.TextInput(c, &a.aiSummary).Placeholder("留空使用对话模型").Label("摘要模型").Width(200)
+				})
+				ui.Row(c).Gap(12).AlignItems(ui.End).Wrap().Children(func() {
+					ui.TextInput(c, &a.aiEmbed).Placeholder("text-embedding-3-small（留空仅用当前节）").Label("向量模型").Width(320)
+					ui.TextInput(c, &a.aiKey).Placeholder("sk-…").Label("API 密钥").Width(280)
+					if ui.PrimaryButton(c, "保存 AI 配置").Key("ai-save").Disabled(a.busy).Clicked() {
+						a.saveAIConfig()
+					}
+				})
+			})
+
+			if a.lastSync != "" {
+				ui.Text(c, "上次同步 "+a.lastSync).FontSize(13).TextColor(t.TextMuted)
 			}
-		}
-		if a.account != "" && a.e2eeChecked && a.syncKey == nil {
-			ui.Text(c, "首次启用端到端加密会清空服务端旧明文日志并用本机当前数据重建加密快照；启用前请先在所有设备完成同步。").TextColor(c.Theme().TextMuted)
-		}
-		ui.Text(c, "AI 阅读助手（可选，密钥只保存在本机，不参与同步）").Bold()
-		ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label("接口地址")
-		ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label("对话模型")
-		ui.TextInput(c, &a.aiSummary).Placeholder("留空使用对话模型").Label("摘要模型")
-		ui.TextInput(c, &a.aiEmbed).Placeholder("text-embedding-3-small（留空仅用当前节）").Label("向量模型")
-		ui.TextInput(c, &a.aiKey).Placeholder("sk-…").Label("API 密钥")
-		if ui.Button(c, "保存 AI 配置").Key("ai-save").Disabled(a.busy).Clicked() {
-			a.saveAIConfig()
-		}
-		if a.lastSync != "" {
-			ui.Text(c, "上次同步 "+a.lastSync).TextColor(c.Theme().TextMuted)
-		}
-		if a.status != "" {
-			ui.Text(c, a.status)
-		}
+			if a.status != "" {
+				ui.Text(c, a.status).FontSize(13).TextColor(t.Accent)
+			}
+		})
 	})
 }
-
 func (a *App) accountClient() *esync.Client {
 	base := strings.TrimSpace(strings.TrimSuffix(a.syncServer, "/"))
 	return &esync.Client{BaseURL: base, Token: a.accessToken, RefreshToken: a.refreshToken, OnTokens: a.persistTokens}
