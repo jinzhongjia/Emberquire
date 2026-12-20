@@ -173,6 +173,19 @@ func (a *App) readerView(c *ui.Context) {
 								name = "AI"
 							}
 							ui.Text(c, name+"："+msg.Content)
+							if msg.Role == "assistant" && len(msg.Citations) > 0 {
+								for i, cite := range msg.Citations {
+									label := cite.Title
+									if label == "" {
+										label = "节选 " + cite.ChunkID
+									}
+									if ui.Button(c, "引用："+label).Key(fmt.Sprintf("cite-%s-%d", msg.ID, i)).Disabled(a.busy).Clicked() {
+										if index, convErr := strconv.Atoi(cite.ChunkID); convErr == nil {
+											a.moveReader(index)
+										}
+									}
+								}
+							}
 						}
 						if a.aiLive != "" {
 							ui.Text(c, "AI："+a.aiLive).TextColor(c.Theme().Accent)
@@ -543,7 +556,7 @@ func (a *App) askAI() {
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		contextText := a.retrieveContext(session.Book.ID, chunkID, question, cfg)
+		contextText, citations := a.retrieveContext(session.Book.ID, chunkID, question, cfg)
 		var err error
 		convID := a.convID
 		if convID == "" {
@@ -592,7 +605,7 @@ func (a *App) askAI() {
 			})
 		}
 		if err == nil {
-			_, err = a.storage.AddMessage(a.ctx, core.Message{ConversationID: convID, Role: "assistant", Content: answer})
+			_, err = a.storage.AddMessage(a.ctx, core.Message{ConversationID: convID, Role: "assistant", Content: answer, Citations: citations})
 		}
 		if err == nil {
 			a.kickSync()
@@ -621,17 +634,25 @@ func (a *App) askAI() {
 	}()
 }
 
-// retrieveContext picks the book context for an AI question: with an
-// embedding model it indexes every section once, then returns the
-// top-4 sections similar to the question; otherwise the current section.
-func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) string {
+// retrieveContext picks the book context for an AI question and the
+// sections it came from: with an embedding model it indexes every section
+// once, then returns the top-4 sections similar to the question; otherwise
+// the current section.
+func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) (string, []core.Citation) {
+	paths, _ := a.storage.SectionPaths(a.ctx, bookID)
 	current, _ := a.storage.SectionText(a.ctx, bookID, chunkID)
+	currentCitation := func() []core.Citation {
+		if strings.TrimSpace(current) == "" {
+			return nil
+		}
+		return []core.Citation{{ChunkID: chunkID, Title: strings.TrimSpace(paths[chunkID])}}
+	}
 	if cfg.EmbedModel == "" {
-		return current
+		return current, currentCitation()
 	}
 	vectors, err := a.storage.EmbeddingsFor(a.ctx, bookID, cfg.EmbedModel)
 	if err != nil {
-		return current
+		return current, currentCitation()
 	}
 	chunks, _ := a.storage.ChunkIDs(a.ctx, bookID)
 	var missing []string
@@ -661,7 +682,7 @@ func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) s
 			}
 			vecs, verr := cfg.Embed(a.ctx, texts)
 			if verr != nil {
-				return current
+				return current, currentCitation()
 			}
 			j := 0
 			for _, id := range batch {
@@ -679,20 +700,27 @@ func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) s
 	}
 	qvec, err := cfg.Embed(a.ctx, []string{question})
 	if err != nil || len(qvec) == 0 {
-		return current
+		return current, currentCitation()
 	}
 	var b strings.Builder
+	var citations []core.Citation
 	for _, id := range ai.TopK(qvec[0], vectors, 4) {
 		text, terr := a.storage.SectionText(a.ctx, bookID, id)
 		if terr != nil || text == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "—— 节选 %s ——\n%s\n\n", id, text)
+		title := strings.TrimSpace(paths[id])
+		label := fmt.Sprintf("节选 %d", len(citations)+1)
+		if title != "" {
+			label += " · " + title
+		}
+		fmt.Fprintf(&b, "—— %s ——\n%s\n\n", label, text)
+		citations = append(citations, core.Citation{ChunkID: id, Title: title})
 	}
 	if b.Len() == 0 {
-		return current
+		return current, currentCitation()
 	}
-	return b.String()
+	return b.String(), citations
 }
 
 func (a *App) addNote() {

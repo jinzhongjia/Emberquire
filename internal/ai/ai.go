@@ -137,7 +137,7 @@ func (c Config) chat(ctx context.Context, contextText string, history []Turn, on
 		return "", fmt.Errorf("空会话")
 	}
 	messages := []map[string]string{
-		{"role": "system", "content": "你是阅读助手 Emberquire AI。用中文简洁回答，引用用户提供的书籍内容作答。"},
+		{"role": "system", "content": "你是阅读助手 Emberquire AI。用中文简洁回答，引用用户提供的书籍内容作答；若上下文带节选编号，请用 [1] 这样的标记注明出处。"},
 	}
 	if contextText != "" {
 		if len(contextText) > 12000 {

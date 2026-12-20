@@ -68,7 +68,11 @@ func (s *Store) AddMessage(ctx context.Context, msg core.Message) (core.Message,
 	if err != nil {
 		return msg, err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO messages (id, conversation_id, role, content, hlc, created_at) VALUES (?, ?, ?, ?, ?, ?)", msg.ID, msg.ConversationID, msg.Role, msg.Content, hlc, msg.CreatedAt.UnixMilli()); err != nil {
+	citations, err := encodeCitations(msg.Citations)
+	if err != nil {
+		return msg, err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO messages (id, conversation_id, role, content, citations, hlc, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", msg.ID, msg.ConversationID, msg.Role, msg.Content, citations, hlc, msg.CreatedAt.UnixMilli()); err != nil {
 		return msg, err
 	}
 	if err := markEntity(ctx, tx, "message", msg.ID, hlc); err != nil {
@@ -81,7 +85,7 @@ func (s *Store) AddMessage(ctx context.Context, msg core.Message) (core.Message,
 }
 
 func (s *Store) Messages(ctx context.Context, conversationID string) ([]core.Message, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, conversation_id, role, content, created_at FROM messages WHERE conversation_id = ? AND deleted = 0 ORDER BY created_at, id", conversationID)
+	rows, err := s.db.QueryContext(ctx, "SELECT id, conversation_id, role, content, citations, created_at FROM messages WHERE conversation_id = ? AND deleted = 0 ORDER BY created_at, id", conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -89,14 +93,29 @@ func (s *Store) Messages(ctx context.Context, conversationID string) ([]core.Mes
 	msgs := []core.Message{}
 	for rows.Next() {
 		var msg core.Message
+		var raw string
 		var created int64
-		if err := rows.Scan(&msg.ID, &msg.ConversationID, &msg.Role, &msg.Content, &created); err != nil {
+		if err := rows.Scan(&msg.ID, &msg.ConversationID, &msg.Role, &msg.Content, &raw, &created); err != nil {
 			return nil, err
+		}
+		if err := json.Unmarshal([]byte(raw), &msg.Citations); err != nil {
+			msg.Citations = nil
 		}
 		msg.CreatedAt = time.UnixMilli(created).UTC()
 		msgs = append(msgs, msg)
 	}
 	return msgs, rows.Err()
+}
+
+func encodeCitations(citations []core.Citation) (string, error) {
+	if len(citations) == 0 {
+		return "[]", nil
+	}
+	data, err := json.Marshal(citations)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
 
 // EnsureConversation returns the first conversation for a book, creating
@@ -168,10 +187,14 @@ func applyMessage(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
 	if role != "user" && role != "assistant" && role != "system" {
 		role = "assistant"
 	}
-	_, err := tx.ExecContext(ctx,
-		`INSERT INTO messages (id, conversation_id, role, content, hlc, created_at) VALUES (?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(id) DO UPDATE SET role = excluded.role, content = excluded.content, hlc = excluded.hlc, deleted = 0`,
-		msg.ID, msg.ConversationID, role, msg.Content, op.HLC, created)
+	citations, err := encodeCitations(msg.Citations)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO messages (id, conversation_id, role, content, citations, hlc, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET role = excluded.role, content = excluded.content, citations = excluded.citations, hlc = excluded.hlc, deleted = 0`,
+		msg.ID, msg.ConversationID, role, msg.Content, citations, op.HLC, created)
 	return err
 }
 

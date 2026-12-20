@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"math"
 	"path/filepath"
@@ -297,12 +298,38 @@ func TestConversations(t *testing.T) {
 	if _, err := s.AddMessage(ctx, core.Message{ConversationID: conv.ID, Role: "user", Content: "好"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddMessage(ctx, core.Message{ConversationID: conv.ID, Role: "assistant", Content: "答"}); err != nil {
+	if _, err := s.AddMessage(ctx, core.Message{ConversationID: conv.ID, Role: "assistant", Content: "答", Citations: []core.Citation{{ChunkID: "2", Title: "第二章"}}}); err != nil {
 		t.Fatal(err)
 	}
 	msgs, _ := s.Messages(ctx, conv.ID)
 	if len(msgs) != 2 || msgs[0].Role != "user" || msgs[1].Content != "答" {
 		t.Fatalf("messages: %+v", msgs)
+	}
+	if len(msgs[1].Citations) != 1 || msgs[1].Citations[0].ChunkID != "2" || msgs[1].Citations[0].Title != "第二章" {
+		t.Fatalf("citations: %+v", msgs[1].Citations)
+	}
+}
+
+func TestApplyMessageCitations(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	payload, _ := json.Marshal(core.Message{
+		ID: "m1", ConversationID: "c1", Role: "assistant", Content: "答",
+		Citations: []core.Citation{{ChunkID: "4", Title: "第四节"}},
+	})
+	if err := s.ApplyRemote(ctx, []RemoteOp{{
+		Seq: 1, OpID: "op-1", DeviceID: "dev-1", Entity: "message", EntityID: "m1",
+		HLC: "0000000000000001-00000000@0123456789ABCDEFGHJKMNPQRS", Kind: "upsert", Payload: payload,
+	}}, 1); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := s.Messages(ctx, "c1")
+	if err != nil || len(msgs) != 1 || len(msgs[0].Citations) != 1 || msgs[0].Citations[0].ChunkID != "4" {
+		t.Fatalf("remote citations: %+v, %v", msgs, err)
 	}
 }
 

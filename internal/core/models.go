@@ -79,13 +79,21 @@ type Conversation struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// Citation links an assistant answer to the sections used as RAG
+// context. ChunkID is the navigation index of the cited section.
+type Citation struct {
+	ChunkID string `json:"chunkId"`
+	Title   string `json:"title,omitempty"`
+}
+
 // Message is one turn in a conversation.
 type Message struct {
-	ID             string    `json:"id"`
-	ConversationID string    `json:"conversationId"`
-	Role           string    `json:"role"`
-	Content        string    `json:"content"`
-	CreatedAt      time.Time `json:"createdAt"`
+	ID             string     `json:"id"`
+	ConversationID string     `json:"conversationId"`
+	Role           string     `json:"role"`
+	Content        string     `json:"content"`
+	Citations      []Citation `json:"citations,omitempty"`
+	CreatedAt      time.Time  `json:"createdAt"`
 }
 
 type Locator struct {
