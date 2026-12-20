@@ -1,7 +1,7 @@
 # Emberquire 项目约定
 
 ## 范围与架构
-- 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、全文搜索（CJK 子串）、EPUB/TXT/MOBI(AZW3) 目录与章节阅读、PDF 逐页阅读、进度恢复、书签和书架删除；同步引擎（push/pull/HLC 合并/可选 XChaCha20-Poly1305 密封）已实现并在 `internal/sync` 单测里做双设备收敛验证，但尚未接 UI 与账号登录界面。尚未达到完整 M0 验收，AI 未实现。
+- 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、全文搜索（CJK 子串）、书内搜索、EPUB/TXT/MOBI(AZW3) 目录与章节阅读、PDF 逐页阅读、进度恢复与书架进度/在读过滤、书签、彩色笔记（节级锚定，划词受制于无 IPC 边界未做）、书架分组（shelves）、笔记/书签 Markdown 导出、删除书籍、云同步（push/pull/HLC LWW 合并/双设备收敛测试）与可选端到端加密（口令→Argon2id→包裹 master key，存于 `/account/key`，口令不落盘需每次解锁）。AI 阅读助手为单轮问答（`internal/ai` OpenAI 兼容接口，配置存本机 `ai.*` 设置且不参与同步），尚非完整 RAG/会话实体。
 - EPUB 当前采用 Go 解析与安全 HTML WebView 降级路线，未接入 foliate-js；PDF 采用 PDFium WASM 位图路线，未接入 PDF.js。TXT 按 `第N章/Chapter N` 类标题分节，无标题则为单节"正文"；TXT 只恢复节索引。MOBI/AZW3 按 `<mbp:pagebreak>` 分节、取首个 h1-h3 为节名，仅支持 PalmDOC 无压缩/LZ77 文本记录（HUFF/CDIC 与 DRM 直接拒绝）；图片经 `mobi-image:` 占位符在渲染期改写为会话 URL。EPUB 只恢复章节，PDF 只恢复页码，不声称支持 CFI 或页内位置。
 - `internal/render.Session` 管理文件、格式解析器、位置和只读资源服务；原生 UI 驱动导航。
 - Go 模块名为 `emberquire`；桌面入口为 `cmd/reader`。
