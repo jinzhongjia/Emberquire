@@ -44,6 +44,8 @@ type Session struct {
 	pdf     *pdf.Document
 	cbz     *cbz.Document
 	cbr     *cbr.Document
+	cbrMu   sync.Mutex
+	pager   *cbr.Pager
 	text    *text.Document
 	storage *store.Store
 	closed  bool
@@ -101,6 +103,7 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		}
 	case "cbr":
 		session.cbr, err = cbr.Open(file, info.Size())
+		session.pager = session.cbr.NewPager(file)
 		if err == nil {
 			session.Count = session.cbr.Pages()
 		}
@@ -426,7 +429,9 @@ func (s *Session) serveCBZ(w http.ResponseWriter, r *http.Request, name string) 
 	var data []byte
 	var media string
 	if s.cbr != nil {
-		data, media, err = s.cbr.Page(s.file, index)
+		s.cbrMu.Lock()
+		data, media, err = s.pager.Page(index)
+		s.cbrMu.Unlock()
 	} else {
 		data, media, err = s.cbz.Page(index)
 	}
