@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
-import { authRoutes, keyRoutes, requireAuth } from "./auth";
+import { authRoutes, deviceRoutes, keyRoutes, requireAuth } from "./auth";
 import { syncRoutes } from "./sync";
 import { bookRoutes } from "./books";
 import { runDailyCleanup } from "./cleanup";
@@ -40,6 +40,7 @@ authed.use("*", requireAuth);
 authed.route("/sync", syncRoutes);
 authed.route("/books", bookRoutes);
 authed.route("/account", keyRoutes);
+authed.route("/devices", deviceRoutes);
 app.route("/v1", authed);
 
 app.get("/healthz", (c) => c.json({ ok: true, service: "emberquire-sync" }));

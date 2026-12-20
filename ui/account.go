@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
+	"time"
 
 	esync "emberquire/internal/sync"
 	"github.com/egoist/mygo/ui"
@@ -62,6 +64,41 @@ func (a *App) accountView(c *ui.Context) {
 				ui.Text(c, "端到端加密已启用").TextColor(c.Theme().Accent)
 			}
 		})
+		if a.account != "" {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "登录设备").Bold()
+				if ui.Button(c, "刷新设备列表").Key("devices-refresh").Disabled(a.busy).Clicked() {
+					a.loadDevices()
+				}
+				uploadLabel := "上传书籍文件：开"
+				if !a.uploadBooks {
+					uploadLabel = "上传书籍文件：关"
+				}
+				if ui.Button(c, uploadLabel).Key("toggle-upload-books").Disabled(a.busy).Clicked() {
+					a.toggleBookUpload()
+				}
+			})
+			ui.Text(c, "关闭上传后仅同步元数据、进度和笔记，不传输本地书籍文件。").TextColor(c.Theme().TextMuted)
+			if len(a.devices) == 0 {
+				ui.Text(c, "还没有加载设备列表，可点击“刷新设备列表”。").TextColor(c.Theme().TextMuted)
+			}
+			for _, device := range a.devices {
+				d := device
+				label := d.Name + " · " + d.Platform
+				if d.LastSeenAt > 0 {
+					label += " · 最近活跃 " + time.UnixMilli(d.LastSeenAt).Local().Format("2006-01-02 15:04")
+				}
+				if d.Current {
+					label += "（当前设备）"
+				}
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, label)
+					if !d.Current && ui.Button(c, "吊销").Key("revoke-"+d.ID).Disabled(a.busy).Clicked() {
+						a.revokeDevice(d.ID)
+					}
+				})
+			}
+		}
 		ui.Text(c, "AI 阅读助手（可选，密钥只保存在本机，不参与同步）").Bold()
 		ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label("接口地址")
 		ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label("模型")
@@ -81,7 +118,7 @@ func (a *App) accountView(c *ui.Context) {
 
 func (a *App) accountClient() *esync.Client {
 	base := strings.TrimSpace(strings.TrimSuffix(a.syncServer, "/"))
-	return &esync.Client{BaseURL: base, Token: a.accessToken}
+	return &esync.Client{BaseURL: base, Token: a.accessToken, RefreshToken: a.refreshToken, OnTokens: a.persistTokens}
 }
 
 func (a *App) sendCode() {
@@ -143,6 +180,7 @@ func (a *App) verifyCode() {
 				a.accessToken, a.refreshToken = resp.AccessToken, resp.RefreshToken
 				a.codeSent, a.syncCode = false, ""
 				a.client = nil
+				a.devices = nil
 				a.checkE2EE()
 				a.startSync()
 				a.status = "已登录，同步已在后台启动。"
@@ -224,6 +262,9 @@ func (a *App) syncNow() {
 
 // uploadPendingBooks pushes local book files the server does not have yet.
 func (a *App) uploadPendingBooks() error {
+	if !a.uploadBooks {
+		return nil
+	}
 	client := a.syncClient()
 	if client == nil {
 		return nil
@@ -246,6 +287,10 @@ func (a *App) uploadPendingBooks() error {
 		err = client.UploadBook(a.ctx, book.Hash, book.Format, book.Size, file)
 		file.Close()
 		if err != nil {
+			var httpErr *esync.HTTPError
+			if errors.As(err, &httpErr) && httpErr.Status == 413 && strings.Contains(httpErr.Body, "quota_exceeded") {
+				return fmt.Errorf("%s：云端空间配额已满，可关闭“上传书籍文件”仅同步笔记与进度", book.Title)
+			}
 			return fmt.Errorf("%s: %w", book.Title, err)
 		}
 		a.markBookUploaded(book.Hash)
@@ -305,8 +350,97 @@ func (a *App) logout() {
 		a.window.Update(func() {
 			a.busy = false
 			a.account, a.accessToken, a.refreshToken, a.lastSync = "", "", "", ""
+			a.devices = nil
 			a.syncKey, a.e2eeChecked, a.e2eeEnabled, a.passphrase = nil, false, false, ""
 			a.status = "已退出登录。"
+		})
+	}()
+}
+
+// loadDevices refreshes the signed-in account's active device list.
+func (a *App) loadDevices() {
+	if a.account == "" || a.busy {
+		return
+	}
+	client := a.syncClient()
+	if client == nil {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		devices, err := client.Devices(a.ctx)
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "读取设备列表失败：" + err.Error()
+				return
+			}
+			a.devices = devices
+		})
+	}()
+}
+
+// revokeDevice signs out another device on the server.
+func (a *App) revokeDevice(id string) {
+	if a.account == "" || a.busy {
+		return
+	}
+	client := a.syncClient()
+	if client == nil {
+		return
+	}
+	a.busy, a.status = true, "正在吊销设备…"
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := client.RevokeDevice(a.ctx, id)
+		var devices []esync.Device
+		if err == nil {
+			devices, _ = client.Devices(a.ctx)
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "吊销失败：" + err.Error()
+				return
+			}
+			if devices != nil {
+				a.devices = devices
+			}
+			a.status = "已吊销该设备的登录会话。"
+		})
+	}()
+}
+
+// toggleBookUpload flips the local preference for uploading book files.
+func (a *App) toggleBookUpload() {
+	if a.busy {
+		return
+	}
+	next := !a.uploadBooks
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		value := "1"
+		if !next {
+			value = "0"
+		}
+		err := a.storage.SetSetting(a.ctx, "sync.upload_books", value)
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "保存上传设置失败：" + err.Error()
+				return
+			}
+			a.uploadBooks = next
+			if next {
+				a.status = "已开启书籍文件上传。"
+			} else {
+				a.status = "已关闭书籍文件上传，仅同步元数据、进度与笔记。"
+			}
 		})
 	}()
 }
@@ -443,6 +577,10 @@ func (a *App) loadSyncState() {
 	a.account, _ = a.storage.Setting(a.ctx, "sync.account")
 	a.accessToken, _ = a.storage.Setting(a.ctx, "sync.access_token")
 	a.refreshToken, _ = a.storage.Setting(a.ctx, "sync.refresh_token")
+	a.uploadBooks = true
+	if v, err := a.storage.Setting(a.ctx, "sync.upload_books"); err == nil && v == "0" {
+		a.uploadBooks = false
+	}
 	a.setLastSync()
 	a.aiBase, _ = a.storage.Setting(a.ctx, "ai.base_url")
 	a.aiModel, _ = a.storage.Setting(a.ctx, "ai.model")

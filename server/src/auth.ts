@@ -206,6 +206,59 @@ export const requireAuth = createMiddleware<{ Bindings: Env; Variables: Vars }>(
 
 // The client uploads wrapped_key material once E2EE is enabled; the server
 // only stores opaque bytes and never sees the passphrase.
+export const deviceRoutes = new Hono<{ Bindings: Env; Variables: Vars }>();
+
+interface DeviceRow {
+  id: string;
+  name: string;
+  platform: string;
+  last_seen_at: number;
+  revoked: number;
+}
+
+// GET /devices returns active devices for the signed-in user, marking the
+// device that owns the current access token.
+deviceRoutes.get("/", async (c) => {
+  const user = c.get("user");
+  const { results } = await c.env.DB
+    .prepare(
+      "SELECT id, name, platform, last_seen_at, revoked FROM devices WHERE user_id = ? AND revoked = 0 ORDER BY last_seen_at DESC, id",
+    )
+    .bind(user.id)
+    .all<DeviceRow>();
+  return c.json({
+    devices: results.map((row) => ({
+      id: row.id,
+      name: row.name,
+      platform: row.platform,
+      last_seen_at: row.last_seen_at,
+      current: row.id === user.deviceId,
+    })),
+  });
+});
+
+// POST /devices/:id/revoke signs out another device and invalidates its
+// sessions immediately. Revoking the current device is refused; use logout.
+deviceRoutes.post("/:id/revoke", async (c) => {
+  const user = c.get("user");
+  const id = c.req.param("id");
+  if (id === user.deviceId) return c.json({ error: "cannot_revoke_current" }, 400);
+  const device = await c.env.DB
+    .prepare("SELECT id FROM devices WHERE id = ? AND user_id = ? AND revoked = 0")
+    .bind(id, user.id)
+    .first<{ id: string }>();
+  if (!device) return c.json({ error: "device_not_found" }, 404);
+  await c.env.DB
+    .prepare("UPDATE devices SET revoked = 1 WHERE id = ? AND user_id = ?")
+    .bind(id, user.id)
+    .run();
+  await c.env.DB
+    .prepare("UPDATE sessions SET revoked = 1 WHERE device_id = ? AND user_id = ?")
+    .bind(id, user.id)
+    .run();
+  return c.json({ ok: true });
+});
+
 export const keyRoutes = new Hono<{ Bindings: Env; Variables: Vars }>();
 keyRoutes.put("/key", zValidator("json", KeyBody), async (c) => {
   const user = c.get("user");

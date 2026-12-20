@@ -92,6 +92,8 @@ type App struct {
 	syncCancel   context.CancelFunc
 	screen       string
 	account      string
+	devices      []esync.Device
+	uploadBooks  bool
 	accessToken  string
 	refreshToken string
 	syncServer   string
@@ -313,8 +315,9 @@ func (a *App) view(c *ui.Context) {
 					a.openBook(last)
 				}
 			}
-			if ui.Button(c, "账号").Key("account").Clicked() {
+			if ui.Button(c, "账号").Key("account").Disabled(a.busy).Clicked() {
 				a.screen = "account"
+				a.loadDevices()
 			}
 			if a.engine.Load() != nil && ui.Button(c, "同步").Key("sync").Disabled(a.busy).Clicked() {
 				a.syncNow()
@@ -669,14 +672,21 @@ func (a *App) syncClient() *esync.Client {
 		BaseURL:      strings.TrimSuffix(base, "/"),
 		Token:        token,
 		RefreshToken: a.refreshToken,
-		OnTokens: func(access, refresh string) {
-			a.accessToken, a.refreshToken = access, refresh
-			_ = a.storage.SetSetting(context.Background(), "sync.access_token", access)
-			_ = a.storage.SetSetting(context.Background(), "sync.refresh_token", refresh)
-		},
+		OnTokens:     a.persistTokens,
 	}
 	a.client = client
 	return client
+}
+
+// persistTokens stores a rotated access/refresh token pair and keeps any
+// cached client in sync.
+func (a *App) persistTokens(access, refresh string) {
+	a.accessToken, a.refreshToken = access, refresh
+	if a.client != nil {
+		a.client.Token, a.client.RefreshToken = access, refresh
+	}
+	_ = a.storage.SetSetting(context.Background(), "sync.access_token", access)
+	_ = a.storage.SetSetting(context.Background(), "sync.refresh_token", refresh)
 }
 
 func (a *App) searchAll() {

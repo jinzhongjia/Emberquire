@@ -124,3 +124,31 @@ describe("sync", () => {
     expect([401, 403]).toContain(pull.status);
   });
 });
+
+describe("devices", () => {
+  it("lists devices and revokes another device", async () => {
+    const env = createEnv();
+    const deviceB = "01SECONDDEVICE000000000000";
+    const tokenA = await login(env, "a@t.dev", DEVICE);
+    const tokenB = await login(env, "a@t.dev", deviceB);
+
+    const list = await call(env, "/v1/devices", bearer(tokenA));
+    expect(list.status).toBe(200);
+    const data = (await list.json()) as { devices: { id: string; current: boolean }[] };
+    expect(data.devices).toHaveLength(2);
+    expect(data.devices.find((d) => d.id === DEVICE)?.current).toBe(true);
+    expect(data.devices.find((d) => d.id === deviceB)?.current).toBe(false);
+
+    const self = await call(env, `/v1/devices/${DEVICE}/revoke`, { method: "POST", headers: bearer(tokenA).headers });
+    expect(self.status).toBe(400);
+    const revoke = await call(env, `/v1/devices/${deviceB}/revoke`, { method: "POST", headers: bearer(tokenA).headers });
+    expect(revoke.status).toBe(200);
+
+    const denied = await call(env, "/v1/sync/pull?since=0", bearer(tokenB));
+    expect([401, 403]).toContain(denied.status);
+    const after = (await (await call(env, "/v1/devices", bearer(tokenA))).json()) as { devices: { id: string }[] };
+    expect(after.devices.map((d) => d.id)).toEqual([DEVICE]);
+    const missing = await call(env, "/v1/devices/01MISSING0000000000000000/revoke", { method: "POST", headers: bearer(tokenA).headers });
+    expect(missing.status).toBe(404);
+  });
+});

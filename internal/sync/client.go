@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -43,15 +44,24 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	if err == nil || !errors.As(err, &herr) || herr.Status != http.StatusUnauthorized || c.RefreshToken == "" {
 		return err
 	}
-	resp, rerr := c.Refresh(ctx, c.RefreshToken)
-	if rerr != nil {
+	if rerr := c.renew(ctx); rerr != nil {
+		return err
+	}
+	return c.doOnce(ctx, method, path, body, out)
+}
+
+// renew exchanges the refresh token for a fresh access token and persists
+// the rotated pair through OnTokens.
+func (c *Client) renew(ctx context.Context) error {
+	resp, err := c.Refresh(ctx, c.RefreshToken)
+	if err != nil {
 		return err
 	}
 	c.Token, c.RefreshToken = resp.AccessToken, resp.RefreshToken
 	if c.OnTokens != nil {
 		c.OnTokens(resp.AccessToken, resp.RefreshToken)
 	}
-	return c.doOnce(ctx, method, path, body, out)
+	return nil
 }
 
 func (c *Client) doOnce(ctx context.Context, method, path string, body any, out any) error {
@@ -165,8 +175,36 @@ func (c *Client) Logout(ctx context.Context) error {
 
 func (c *Client) Refresh(ctx context.Context, refreshToken string) (VerifyResponse, error) {
 	var out VerifyResponse
-	err := c.do(ctx, http.MethodPost, "/auth/refresh", map[string]string{"refresh_token": refreshToken}, &out)
+	err := c.doOnce(ctx, http.MethodPost, "/auth/refresh", map[string]string{"refresh_token": refreshToken}, &out)
 	return out, err
+}
+
+// Device is one active client device signed in to the account.
+type Device struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Platform   string `json:"platform"`
+	LastSeenAt int64  `json:"last_seen_at"`
+	Current    bool   `json:"current"`
+}
+
+// Devices lists active devices for the signed-in account.
+func (c *Client) Devices(ctx context.Context) ([]Device, error) {
+	var out struct {
+		Devices []Device `json:"devices"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/devices", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Devices == nil {
+		out.Devices = []Device{}
+	}
+	return out.Devices, nil
+}
+
+// RevokeDevice signs out another device and invalidates its sessions.
+func (c *Client) RevokeDevice(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodPost, "/devices/"+url.PathEscape(id)+"/revoke", nil, nil)
 }
 
 // KeyInfo is the opaque wrapped-master-key record stored server-side.
@@ -189,41 +227,62 @@ func (c *Client) PutKey(ctx context.Context, info KeyInfo) error {
 	}, nil)
 }
 
-// UploadBook stores the raw book file in R2 under its content hash.
-func (c *Client) UploadBook(ctx context.Context, hash, format string, size int64, body io.Reader) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, fmt.Sprintf("%s/books/%s?format=%s", c.BaseURL, hash, format), body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.ContentLength = size
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &HTTPError{Status: resp.StatusCode, Body: string(data)}
-	}
-	return nil
-}
-
-// DownloadBook fetches the stored bytes for a content hash.
-func (c *Client) DownloadBook(ctx context.Context, hash string) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/books/"+hash, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != 200 {
+// UploadBook stores the raw book file in R2 under its content hash. The
+// body must be seekable so a 401 can refresh the token and retry once.
+func (c *Client) UploadBook(ctx context.Context, hash, format string, size int64, body io.ReadSeeker) error {
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			if _, err := body.Seek(0, io.SeekStart); err != nil {
+				return err
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPut, fmt.Sprintf("%s/books/%s?format=%s", c.BaseURL, hash, format), body)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+		req.ContentLength = size
+		resp, err := c.httpClient().Do(req)
+		if err != nil {
+			return err
+		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
-		return nil, &HTTPError{Status: resp.StatusCode, Body: string(data)}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return nil
+		}
+		httpErr := &HTTPError{Status: resp.StatusCode, Body: string(data)}
+		if resp.StatusCode == http.StatusUnauthorized && attempt == 0 && c.RefreshToken != "" && c.renew(ctx) == nil {
+			continue
+		}
+		return httpErr
 	}
-	return resp.Body, nil
+	return errors.New("book upload failed")
+}
+
+// DownloadBook fetches the stored bytes for a content hash, refreshing the
+// access token once on a 401.
+func (c *Client) DownloadBook(ctx context.Context, hash string) (io.ReadCloser, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/books/"+hash, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+		resp, err := c.httpClient().Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode == http.StatusOK {
+			return resp.Body, nil
+		}
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		httpErr := &HTTPError{Status: resp.StatusCode, Body: string(data)}
+		if resp.StatusCode == http.StatusUnauthorized && attempt == 0 && c.RefreshToken != "" && c.renew(ctx) == nil {
+			continue
+		}
+		return nil, httpErr
+	}
+	return nil, errors.New("book download failed")
 }
