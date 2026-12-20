@@ -44,6 +44,7 @@ type App struct {
 	shelfFilter  string            // ""=all, "-"=unshelved, "reading"=在读, else shelfID
 	progressBy   map[string]float64
 	progressAt   map[string]int64
+	markCounts   map[string][2]int
 	sortBy       string // ""=added, "recent"=last read, "title"
 	formatFilter string // ""=all, else e.g. "epub"
 	statsOpen    bool
@@ -156,6 +157,7 @@ func (a *App) refreshShelfData() {
 	}
 	a.progressBy, _ = a.storage.ProgressByBook(a.ctx)
 	a.progressAt, _ = a.storage.ProgressTimes(a.ctx)
+	a.markCounts, _ = a.storage.MarkCounts(a.ctx)
 	if when, err := a.storage.Setting(a.ctx, "last_sync_at"); err == nil {
 		if t, err := time.Parse(time.RFC3339, when); err == nil {
 			a.lastSync = t.Local().Format("01-02 15:04")
