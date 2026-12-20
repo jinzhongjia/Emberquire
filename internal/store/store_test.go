@@ -456,3 +456,46 @@ func TestReorderShelf(t *testing.T) {
 		t.Fatal(err) // already first: no-op, not an error
 	}
 }
+
+func TestDeleteConversationCascades(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.AddBook(ctx, core.Book{ID: "b1", Hash: "hc1", Format: "txt", Path: "x", Size: 1, Title: "T", AddedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	conv, err := s.CreateConversation(ctx, "b1", "问答")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddMessage(ctx, core.Message{ConversationID: conv.ID, Role: "user", Content: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteConversation(ctx, conv.ID); err != nil {
+		t.Fatal(err)
+	}
+	convs, _ := s.Conversations(ctx, "b1")
+	if len(convs) != 0 {
+		t.Fatalf("convs: %+v", convs)
+	}
+	msgs, _ := s.Messages(ctx, conv.ID)
+	if len(msgs) != 0 {
+		t.Fatalf("msgs: %+v", msgs)
+	}
+	ops, _ := s.Outbox(ctx, 50)
+	var convDel, msgDel bool
+	for _, op := range ops {
+		if op.Entity == "conversation" && op.Kind == "delete" {
+			convDel = true
+		}
+		if op.Entity == "message" && op.Kind == "delete" {
+			msgDel = true
+		}
+	}
+	if !convDel || !msgDel {
+		t.Fatalf("ops missing deletes")
+	}
+}

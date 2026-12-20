@@ -174,3 +174,63 @@ func applyMessage(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
 		msg.ID, msg.ConversationID, role, msg.Content, op.HLC, created)
 	return err
 }
+
+// DeleteConversation tombstones a conversation and every live message in
+// it so the removal propagates to other devices.
+func (s *Store) DeleteConversation(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE conversations SET deleted = 1, hlc = ? WHERE id = ? AND deleted = 0", hlc, id)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		if err == nil {
+			err = sql.ErrNoRows
+		}
+		return err
+	}
+	msgRows, err := tx.QueryContext(ctx, "SELECT id FROM messages WHERE conversation_id = ? AND deleted = 0", id)
+	if err != nil {
+		return err
+	}
+	var msgIDs []string
+	for msgRows.Next() {
+		var mid string
+		if err := msgRows.Scan(&mid); err != nil {
+			msgRows.Close()
+			return err
+		}
+		msgIDs = append(msgIDs, mid)
+	}
+	msgRows.Close()
+	for _, mid := range msgIDs {
+		if _, err := tx.ExecContext(ctx, "UPDATE messages SET deleted = 1, hlc = ? WHERE id = ?", hlc, mid); err != nil {
+			return err
+		}
+		if err := markEntity(ctx, tx, "message", mid, hlc); err != nil {
+			return err
+		}
+		if err := enqueue(ctx, tx, "message", mid, hlc, "delete", struct {
+			ID string `json:"id"`
+		}{mid}); err != nil {
+			return err
+		}
+	}
+	if err := markEntity(ctx, tx, "conversation", id, hlc); err != nil {
+		return err
+	}
+	if err := enqueue(ctx, tx, "conversation", id, hlc, "delete", struct {
+		ID string `json:"id"`
+	}{id}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
