@@ -458,3 +458,21 @@ func (s *Store) Progress(ctx context.Context, bookID string) (core.Locator, erro
 	err = json.Unmarshal([]byte(data), &loc)
 	return loc, err
 }
+
+// SectionPaths returns chunk_id → title_path for a book's FTS chunks.
+func (s *Store) SectionPaths(ctx context.Context, bookID string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT chunk_id, title_path FROM book_fts WHERE book_id = ?", bookID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	paths := map[string]string{}
+	for rows.Next() {
+		var id, path string
+		if err := rows.Scan(&id, &path); err != nil {
+			return nil, err
+		}
+		paths[id] = path
+	}
+	return paths, rows.Err()
+}
