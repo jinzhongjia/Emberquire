@@ -175,8 +175,9 @@ export class EpubBook {
     }
   }
 
-  // chapter returns sanitized standalone HTML for spine[index].
-  chapter(index: number): string {
+  // chapter returns sanitized standalone HTML for spine[index]; scale
+  // adjusts the injected base font size.
+  chapter(index: number, scale = 1): string {
     if (index < 0 || index >= this.spine.length) return "";
     const href = this.spine[index];
     const raw = this.files.get(href);
@@ -219,7 +220,7 @@ export class EpubBook {
     }
     const style = doc.createElement("style");
     style.textContent =
-      "body{max-width:46rem;margin:0 auto;padding:2rem;font:19px/1.9 Georgia,serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}";
+      `body{max-width:46rem;margin:0 auto;padding:2rem;font:${Math.round(19 * scale)}px/1.9 Georgia,serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}`;
     doc.documentElement.querySelector("head")?.appendChild(style) ??
       doc.documentElement.insertBefore(style, doc.documentElement.firstChild);
     return "<!doctype html>" + doc.documentElement.outerHTML;

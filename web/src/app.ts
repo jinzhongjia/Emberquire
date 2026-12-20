@@ -322,12 +322,14 @@ function decodeText(bytes: ArrayBuffer): string {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
+let fontScale = Number(localStorage.getItem("eq.font") ?? "1") || 1;
+
 function showPage() {
   if (!reader) return;
   const frame = $("reader-page") as HTMLIFrameElement;
   const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
   if (reader.kind === "epub") {
-    frame.srcdoc = reader.book.chapter(reader.index);
+    frame.srcdoc = reader.book.chapter(reader.index, fontScale);
   } else if (reader.kind === "comic") {
     if (comicBlob) URL.revokeObjectURL(comicBlob);
     const name = reader.pages[reader.index];
@@ -335,7 +337,7 @@ function showPage() {
     comicBlob = data ? URL.createObjectURL(new Blob([data as BlobPart])) : "";
     frame.srcdoc = `<!doctype html><html><body style="margin:0;background:#111;text-align:center"><img src="${comicBlob}" style="max-width:100%;height:auto"></body></html>`;
   } else {
-    frame.srcdoc = `<!doctype html><html><body style="max-width:46rem;margin:0 auto;padding:2rem;font:19px/1.9 Georgia,serif"><p>${esc(reader.pages[reader.index] ?? "").replace(/\n/g, "<br>")}</p></body></html>`;
+    frame.srcdoc = `<!doctype html><html><body style="max-width:46rem;margin:0 auto;padding:2rem;font:${Math.round(19 * fontScale)}px/1.9 Georgia,serif"><p>${esc(reader.pages[reader.index] ?? "").replace(/\n/g, "<br>")}</p></body></html>`;
   }
   $("reader-pos").textContent = `${reader.index + 1} / ${total}`;
   if (reader.kind === "epub" && reader.book.toc.length > 0) {
@@ -563,3 +565,12 @@ if (saved) {
 }
 $("reader-mark").onclick = () => void pushBookmark();
 $("reader-note").onclick = () => void pushNote();
+
+$("font-down").onclick = () => changeFont(-0.1);
+$("font-up").onclick = () => changeFont(0.1);
+
+function changeFont(delta: number) {
+  fontScale = Math.min(2, Math.max(0.6, Math.round((fontScale + delta) * 10) / 10));
+  localStorage.setItem("eq.font", String(fontScale));
+  showPage();
+}
