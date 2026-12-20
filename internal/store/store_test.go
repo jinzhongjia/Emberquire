@@ -409,3 +409,29 @@ func TestRenameBookmark(t *testing.T) {
 		t.Fatal("renamed missing bookmark")
 	}
 }
+
+func TestRenameShelf(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	shelf, err := s.CreateShelf(ctx, "旧名")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameShelf(ctx, shelf.ID, "新名"); err != nil {
+		t.Fatal(err)
+	}
+	shelves, _ := s.Shelves(ctx)
+	if shelves[0].Name != "新名" {
+		t.Fatalf("shelf: %+v", shelves[0])
+	}
+	if err := s.RenameShelf(ctx, shelf.ID, "  "); err == nil {
+		t.Fatal("accepted empty name")
+	}
+	if err := s.RenameShelf(ctx, "missing", "x"); err == nil {
+		t.Fatal("renamed missing shelf")
+	}
+}

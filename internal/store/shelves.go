@@ -274,3 +274,43 @@ func applyShelfItem(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
 		shelfID, bookID, op.HLC, time.Now().UnixMilli())
 	return err
 }
+
+// RenameShelf updates a shelf's name and replicates the change.
+func (s *Store) RenameShelf(ctx context.Context, id, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("分组名不能为空")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE shelves SET name = ?, hlc = ? WHERE id = ? AND deleted = 0", name, hlc, id)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		if err == nil {
+			err = sql.ErrNoRows
+		}
+		return err
+	}
+	var shelf core.Shelf
+	var created int64
+	if err := tx.QueryRowContext(ctx, "SELECT id, name, position, created_at FROM shelves WHERE id = ?", id).Scan(&shelf.ID, &shelf.Name, &shelf.Position, &created); err != nil {
+		return err
+	}
+	shelf.CreatedAt = time.UnixMilli(created).UTC()
+	if err := markEntity(ctx, tx, "shelf", id, hlc); err != nil {
+		return err
+	}
+	if err := enqueue(ctx, tx, "shelf", id, hlc, "upsert", shelf); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
