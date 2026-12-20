@@ -30,3 +30,23 @@ func TestAsk(t *testing.T) {
 		t.Fatal("empty config accepted")
 	}
 }
+
+func TestEmbedAndTopK(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/embeddings") {
+			w.WriteHeader(404)
+			return
+		}
+		w.Write([]byte(`{"data":[{"index":0,"embedding":[1,0]},{"index":1,"embedding":[0,1]}]}`))
+	}))
+	defer server.Close()
+	cfg := Config{BaseURL: server.URL, APIKey: "k", EmbedModel: "e"}
+	vecs, err := cfg.Embed(context.Background(), []string{"a", "b"})
+	if err != nil || len(vecs) != 2 || vecs[0][0] != 1 {
+		t.Fatalf("embed: %v %v", vecs, err)
+	}
+	ids := TopK(vecs[0], map[string][]float32{"x": vecs[0], "y": vecs[1]}, 1)
+	if len(ids) != 1 || ids[0] != "x" {
+		t.Fatalf("topk: %v", ids)
+	}
+}

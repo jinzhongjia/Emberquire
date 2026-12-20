@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"sort"
 	"time"
 )
 
@@ -17,6 +19,90 @@ type Config struct {
 	BaseURL string // e.g. https://api.openai.com/v1
 	APIKey  string
 	Model   string
+	// EmbedModel enables RAG retrieval; empty means "current section only".
+	EmbedModel string
+}
+
+// Embed embeds texts with the configured embedding model.
+func (c Config) Embed(ctx context.Context, inputs []string) ([][]float32, error) {
+	if c.BaseURL == "" || c.APIKey == "" || c.EmbedModel == "" {
+		return nil, fmt.Errorf("未配置 embedding 模型")
+	}
+	body, err := json.Marshal(map[string]any{"model": c.EmbedModel, "input": inputs})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/embeddings", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 120 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("embedding 接口 %d: %.200s", resp.StatusCode, data)
+	}
+	var out struct {
+		Data []struct {
+			Index     int       `json:"index"`
+			Embedding []float32 `json:"embedding"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, err
+	}
+	vecs := make([][]float32, len(inputs))
+	for _, item := range out.Data {
+		if item.Index < len(vecs) {
+			vecs[item.Index] = item.Embedding
+		}
+	}
+	return vecs, nil
+}
+
+// TopK returns the chunk IDs most similar to the query vector, cosine
+// order, best first.
+func TopK(query []float32, vectors map[string][]float32, k int) []string {
+	type scored struct {
+		id    string
+		score float64
+	}
+	var qn float64
+	for _, v := range query {
+		qn += float64(v) * float64(v)
+	}
+	if qn == 0 {
+		return nil
+	}
+	qn = math.Sqrt(qn)
+	scoredList := make([]scored, 0, len(vectors))
+	for id, vec := range vectors {
+		var dot, vn float64
+		for i := 0; i < len(vec) && i < len(query); i++ {
+			dot += float64(vec[i]) * float64(query[i])
+			vn += float64(vec[i]) * float64(vec[i])
+		}
+		if vn > 0 {
+			scoredList = append(scoredList, scored{id, dot / (qn * math.Sqrt(vn))})
+		}
+	}
+	sort.Slice(scoredList, func(i, j int) bool { return scoredList[i].score > scoredList[j].score })
+	if k > len(scoredList) {
+		k = len(scoredList)
+	}
+	ids := make([]string, k)
+	for i := range ids {
+		ids[i] = scoredList[i].id
+	}
+	return ids
 }
 
 type Turn struct {
