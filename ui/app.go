@@ -3,10 +3,14 @@ package ui
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"emberquire/internal/core"
 	"emberquire/internal/library"
+	"emberquire/internal/render"
 	"emberquire/internal/store"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -21,14 +25,41 @@ type App struct {
 	busy    bool
 	window  *mygo.Window
 	grid    ui.GridState
+	reader  *render.Session
+	webview *mygo.WebView
+	active  atomic.Pointer[render.Session]
+	ctx     context.Context
+	cancel  context.CancelFunc
+	jobs    sync.WaitGroup
 }
 
 func New(storage *store.Store, lib *library.Library) (*App, error) {
 	books, err := storage.Books(context.Background())
-	return &App{storage: storage, library: lib, books: books}, err
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel}, nil
 }
 
 func (a *App) Run() error {
+	defer func() {
+		a.cancel()
+		a.jobs.Wait()
+		if session := a.active.Swap(nil); session != nil {
+			session.Close()
+		}
+	}()
+	if err := mygo.Protocol.HandleFunc("book", func(w http.ResponseWriter, r *http.Request) {
+		if session := a.active.Load(); session != nil {
+			session.ServeHTTP(w, r)
+		} else {
+			http.NotFound(w, r)
+		}
+	}); err != nil {
+		return err
+	}
+	defer mygo.Protocol.Unhandle("book")
 	mygo.App.WhenReady(func() {
 		a.window = mygo.NewWindow(mygo.WindowOptions{
 			Title: "Emberquire", Width: 1080, Height: 720, MinWidth: 640, MinHeight: 480,
@@ -39,19 +70,23 @@ func (a *App) Run() error {
 }
 
 func (a *App) view(c *ui.Context) {
+	if a.reader != nil {
+		a.readerView(c)
+		return
+	}
 	ui.Column(c).Fill().Gap(20).Padding(32).Children(func() {
 		ui.Text(c, "Emberquire").FontSize(30).Bold()
 		ui.Text(c, "本地优先 · 你的阅读书库").TextColor(c.Theme().TextMuted)
 		ui.Row(c).Gap(16).Children(func() {
 			ui.TextInput(c, &a.query).Placeholder("搜索书名").Label("搜索").Width(360)
-			if ui.PrimaryButton(c, "导入书籍").Clicked() && !a.busy {
+			if ui.PrimaryButton(c, "导入书籍").Disabled(a.busy).Clicked() {
 				a.importBooks()
 			}
 		})
 		ui.Textf(c, "%d 本书 · EPUB / PDF", len(a.books))
 		if len(a.books) == 0 {
 			ui.Text(c, "书架还是空的，导入第一本书开始。 ").FontSize(20)
-			ui.Text(c, "当前为初始化版本：支持导入与本地存储，阅读渲染将在下一步接入。").TextColor(c.Theme().TextMuted)
+			ui.Text(c, "支持 EPUB 章节阅读与 PDF 逐页阅读，进度保存在本机。").TextColor(c.Theme().TextMuted)
 		}
 		filtered := make([]core.Book, 0, len(a.books))
 		for _, book := range a.books {
@@ -59,12 +94,16 @@ func (a *App) view(c *ui.Context) {
 				filtered = append(filtered, book)
 			}
 		}
-		ui.GridView(c, &a.grid, len(filtered), 220, 160, func(i int) {
+		ui.GridView(c, &a.grid, len(filtered), 220, 200, func(i int) {
 			book := filtered[i]
 			ui.Column(c).Gap(12).Padding(16).Children(func() {
 				ui.Text(c, strings.ToUpper(book.Format)).Bold()
 				ui.Text(c, book.Title).FontSize(18)
+				ui.Text(c, book.Author).TextColor(c.Theme().TextMuted)
 				ui.Text(c, fmt.Sprintf("%.1f MB", float64(book.Size)/(1024*1024))).TextColor(c.Theme().TextMuted)
+				if ui.Button(c, "阅读 "+book.Title).Key(book.ID).Disabled(a.busy).Clicked() {
+					a.openBook(book.ID)
+				}
 			})
 		}).Grow(1).Gap(16)
 		if a.status != "" {
@@ -75,7 +114,9 @@ func (a *App) view(c *ui.Context) {
 
 func (a *App) importBooks() {
 	a.busy, a.status = true, "正在导入…"
+	a.jobs.Add(1)
 	go func() {
+		defer a.jobs.Done()
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent: a.window, Title: "导入电子书", Multiple: true,
 			Filters: []mygo.FileFilter{{Name: "电子书", Extensions: []string{"epub", "pdf"}}},
@@ -84,7 +125,7 @@ func (a *App) importBooks() {
 		if err == nil {
 			for _, path := range paths {
 				var created bool
-				created, err = a.library.Import(context.Background(), path)
+				created, err = a.library.Import(a.ctx, path)
 				if err != nil {
 					break
 				}
@@ -93,7 +134,7 @@ func (a *App) importBooks() {
 				}
 			}
 		}
-		books, loadErr := a.storage.Books(context.Background())
+		books, loadErr := a.storage.Books(a.ctx)
 		if err == nil {
 			err = loadErr
 		}
