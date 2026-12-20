@@ -63,7 +63,7 @@ function decodePayload(env: { n?: string; c?: string }): unknown {
   }
 }
 
-type Mark = { label: string };
+type Mark = { label: string; index?: number };
 const marks = new Map<string, Mark[]>();
 
 async function pullAll(): Promise<Map<string, Book>> {
@@ -94,9 +94,11 @@ async function pullAll(): Promise<Map<string, Book>> {
         const p = decodePayload(op.payload) as any;
         const bookId = p?.bookId ?? p?.book_id;
         const label = p?.label ?? p?.note ?? p?.text ?? "";
+        const loc = p?.locator;
+        const index = loc ? Number(loc.spineIndex ?? loc.page ?? 0) : undefined;
         if (bookId && label) {
           const list = marks.get(bookId) ?? [];
-          list.push({ label });
+          list.push({ label, index });
           marks.set(bookId, list);
         }
       } else if (op.entity === "progress" && op.kind !== "delete") {
@@ -159,7 +161,15 @@ async function refresh() {
         const ul = document.createElement("ul");
         for (const mark of bookMarks) {
           const item = document.createElement("li");
-          item.textContent = mark.label;
+          if (mark.index != null && ["epub", "txt", "cbz"].includes(book.format) && !book.encrypted) {
+            const jump = document.createElement("button");
+            jump.textContent = mark.label;
+            const idx = mark.index;
+            jump.onclick = () => void openAt(book, idx);
+            item.append(jump);
+          } else {
+            item.textContent = mark.label;
+          }
           ul.append(item);
         }
         details.append(ul);
@@ -285,6 +295,16 @@ async function openReader(book: Book) {
   $("shelf").hidden = true;
   $("reader").hidden = false;
   showPage();
+}
+
+// openAt opens a book straight at a synced bookmark location.
+async function openAt(book: Book, index: number) {
+  await openReader(book);
+  if (reader) {
+    const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
+    reader.index = Math.max(0, Math.min(total - 1, index));
+    showPage();
+  }
 }
 
 function decodeText(bytes: ArrayBuffer): string {
