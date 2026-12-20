@@ -45,7 +45,7 @@ type App struct {
 	progressBy   map[string]float64
 	progressAt   map[string]int64
 	markCounts   map[string][2]int
-	sortBy       string // ""=added, "recent"=last read, "title"
+	sortBy       string // ""=added, "recent"=last read, "title", "author", "progress"
 	formatFilter string // ""=all, else e.g. "epub"
 	statsOpen    bool
 	statsLoading bool
@@ -451,6 +451,25 @@ func (a *App) view(c *ui.Context) {
 			sort.SliceStable(filtered, func(i, j int) bool {
 				return strings.ToLower(filtered[i].Title) < strings.ToLower(filtered[j].Title)
 			})
+		case "author":
+			sort.SliceStable(filtered, func(i, j int) bool {
+				ai, aj := strings.ToLower(strings.TrimSpace(filtered[i].Author)), strings.ToLower(strings.TrimSpace(filtered[j].Author))
+				if ai == aj {
+					return strings.ToLower(filtered[i].Title) < strings.ToLower(filtered[j].Title)
+				}
+				if ai == "" || aj == "" {
+					return aj == ""
+				}
+				return ai < aj
+			})
+		case "progress":
+			sort.SliceStable(filtered, func(i, j int) bool {
+				pi, pj := a.progressBy[filtered[i].ID], a.progressBy[filtered[j].ID]
+				if pi == pj {
+					return strings.ToLower(filtered[i].Title) < strings.ToLower(filtered[j].Title)
+				}
+				return pi > pj
+			})
 		}
 		ui.GridView(c, &a.grid, len(filtered), 220, 290, func(i int) {
 			book := filtered[i]
@@ -849,6 +868,10 @@ func (a *App) sortLabel() string {
 		return "最近阅读"
 	case "title":
 		return "标题"
+	case "author":
+		return "作者"
+	case "progress":
+		return "进度"
 	}
 	return "导入时间"
 }
@@ -860,11 +883,32 @@ func (a *App) cycleSort() {
 		a.sortBy = "recent"
 	case "recent":
 		a.sortBy = "title"
+	case "title":
+		a.sortBy = "author"
+	case "author":
+		a.sortBy = "progress"
 	default:
 		a.sortBy = ""
 	}
+	if a.storage == nil {
+		return
+	}
 	if err := a.storage.SetSyncedSetting(a.ctx, "shelf.sort", a.sortBy); err == nil {
 		a.kickSync()
+	}
+}
+
+// applySyncedShelfPrefs reloads synced shelf sort and format filters when
+// another device changed them.
+func (a *App) applySyncedShelfPrefs() {
+	if a.storage == nil {
+		return
+	}
+	if sort, err := a.storage.Setting(a.ctx, "shelf.sort"); err == nil {
+		a.sortBy = sort
+	}
+	if format, err := a.storage.Setting(a.ctx, "shelf.format"); err == nil {
+		a.formatFilter = format
 	}
 }
 
@@ -1021,7 +1065,7 @@ func (a *App) saveBookMeta() {
 	}()
 }
 
-var formatOrder = []string{"epub", "pdf", "txt", "mobi", "cbz", "cbr"}
+var formatOrder = []string{"epub", "pdf", "txt", "md", "html", "mobi", "cbz", "cbr", "fb2"}
 
 func (a *App) formatLabel() string {
 	if a.formatFilter == "" {

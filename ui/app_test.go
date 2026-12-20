@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"emberquire/internal/core"
@@ -66,5 +67,43 @@ func TestFormatFilter(t *testing.T) {
 	a.cycleFormat()
 	if a.formatFilter != "" {
 		t.Fatalf("format: %q", a.formatFilter)
+	}
+}
+
+func TestShelfSortModes(t *testing.T) {
+	books := []core.Book{
+		{ID: "a", Title: "Zeta", Author: "Bob", Format: "epub"},
+		{ID: "b", Title: "Alpha", Author: "Amy", Format: "epub"},
+		{ID: "c", Title: "NoAuthor", Author: "", Format: "epub"},
+	}
+	a := &App{books: books, progressBy: map[string]float64{"a": 0.2, "b": 0.9, "c": 0.5}}
+	a.sortBy = "author"
+	text := strings.Join(ui.NewTester(a.view, 1080, 720).Texts(), "|")
+	if !(strings.Index(text, "Alpha") < strings.Index(text, "Zeta") && strings.Index(text, "Zeta") < strings.Index(text, "NoAuthor")) {
+		t.Fatalf("author order: %s", text)
+	}
+	a.sortBy = "progress"
+	text = strings.Join(ui.NewTester(a.view, 1080, 720).Texts(), "|")
+	if !(strings.Index(text, "Alpha") < strings.Index(text, "NoAuthor") && strings.Index(text, "NoAuthor") < strings.Index(text, "Zeta")) {
+		t.Fatalf("progress order: %s", text)
+	}
+	a.storage = nil
+	a.sortBy = ""
+	a.cycleSort()
+	if a.sortBy != "recent" || a.sortLabel() != "最近阅读" {
+		t.Fatalf("cycle 1: %q", a.sortBy)
+	}
+	a.cycleSort()
+	a.cycleSort()
+	if a.sortBy != "author" {
+		t.Fatalf("cycle author: %q", a.sortBy)
+	}
+	a.cycleSort()
+	if a.sortBy != "progress" || a.sortLabel() != "进度" {
+		t.Fatalf("cycle progress: %q", a.sortBy)
+	}
+	a.cycleSort()
+	if a.sortBy != "" || a.sortLabel() != "导入时间" {
+		t.Fatalf("cycle reset: %q", a.sortBy)
 	}
 }

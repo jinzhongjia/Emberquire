@@ -174,6 +174,7 @@ func (a *App) startSync() {
 			if err == nil {
 				a.books = books
 			}
+			a.applySyncedShelfPrefs()
 			a.refreshShelfData()
 			a.applySyncedStyle()
 		})
@@ -206,6 +207,7 @@ func (a *App) syncNow() {
 			if books != nil {
 				a.books = books
 			}
+			a.applySyncedShelfPrefs()
 			a.refreshShelfData()
 			a.setLastSync()
 			switch {
