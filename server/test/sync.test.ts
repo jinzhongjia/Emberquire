@@ -42,6 +42,17 @@ describe("sync", () => {
     expect(out.next_seq).toBe(2);
   });
 
+  it("accepts bookmark and shelf membership ops", async () => {
+    const env = createEnv();
+    const token = await login(env, "a@t.dev", DEVICE);
+    const { status, body } = await push(env, token, [
+      op(1, { entity: "bookmark", entity_id: "01BOOKMARK0000000000000000" }),
+      op(2, { entity: "shelf_item", entity_id: "01SHELF000000000000000000:01BOOKMARK0000000000000000" }),
+    ]);
+    expect(status).toBe(200);
+    expect(body.accepted).toBe(2);
+  });
+
   it("deduplicates by op_id", async () => {
     const env = createEnv();
     const token = await login(env, "a@t.dev", DEVICE);

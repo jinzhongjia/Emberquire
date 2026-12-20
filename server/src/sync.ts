@@ -13,10 +13,10 @@ const WireOp = z.object({
   op_id: z.string().min(10).max(40),
   device_id: z.string().min(10).max(40),
   entity: z.enum([
-    "book", "progress", "annotation", "note",
-    "conversation", "message", "shelf", "tag", "setting",
+    "book", "progress", "annotation", "note", "bookmark",
+    "conversation", "message", "shelf", "shelf_item", "tag", "setting",
   ]),
-  entity_id: z.string().min(1).max(64),
+  entity_id: z.string().min(1).max(128),
   hlc: z.string().regex(/^[0-9a-f]{16}-[0-9a-f]{8}@[0-9A-Z]{26}$/),
   kind: z.enum(["upsert", "delete"]),
   payload: Envelope,
