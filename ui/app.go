@@ -551,7 +551,7 @@ func (a *App) importBooks() {
 		defer a.jobs.Done()
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent: a.window, Title: "导入电子书", Multiple: true,
-			Filters: []mygo.FileFilter{{Name: "电子书", Extensions: []string{"epub", "pdf", "txt", "mobi", "azw3", "cbz"}}},
+			Filters: []mygo.FileFilter{{Name: "电子书", Extensions: []string{"epub", "pdf", "txt", "mobi", "azw3", "cbz", "cbr"}}},
 		})
 		added := 0
 		if err == nil {

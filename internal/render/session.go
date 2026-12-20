@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"emberquire/internal/core"
+	"emberquire/internal/formats/cbr"
 	"emberquire/internal/formats/cbz"
 	"emberquire/internal/formats/epub"
 	"emberquire/internal/formats/mobi"
@@ -41,6 +42,7 @@ type Session struct {
 	mobi    *mobi.Document
 	pdf     *pdf.Document
 	cbz     *cbz.Document
+	cbr     *cbr.Document
 	text    *text.Document
 	storage *store.Store
 	closed  bool
@@ -84,6 +86,11 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		if err == nil {
 			session.Count = session.cbz.Pages()
 		}
+	case "cbr":
+		session.cbr, err = cbr.Open(file, info.Size())
+		if err == nil {
+			session.Count = session.cbr.Pages()
+		}
 	case "txt":
 		session.text, err = text.Open(file, info.Size())
 		if err == nil {
@@ -105,7 +112,7 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		return nil, err
 	}
 	if loc.Kind == book.Format {
-		if book.Format == "pdf" || book.Format == "cbz" {
+		if book.Format == "pdf" || book.Format == "cbz" || book.Format == "cbr" {
 			session.index = loc.Page
 		} else {
 			session.index = loc.SpineIndex
@@ -226,7 +233,7 @@ func (s *Session) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if s.cbz != nil {
+	if s.cbz != nil || s.cbr != nil {
 		s.serveCBZ(w, r, name)
 		return
 	}
@@ -375,7 +382,13 @@ func (s *Session) serveCBZ(w http.ResponseWriter, r *http.Request, name string) 
 		}
 		return
 	}
-	data, media, err := s.cbz.Page(index)
+	var data []byte
+	var media string
+	if s.cbr != nil {
+		data, media, err = s.cbr.Page(s.file, index)
+	} else {
+		data, media, err = s.cbz.Page(index)
+	}
 	if err != nil || !strings.HasPrefix(media, "image/") {
 		http.NotFound(w, r)
 		return

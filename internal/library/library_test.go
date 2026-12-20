@@ -262,3 +262,25 @@ func TestImportCBZ(t *testing.T) {
 	}
 	file.Close()
 }
+
+func TestImportCBR(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	s, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	lib := New(root, s)
+	path := filepath.Join(t.TempDir(), "漫画.cbr")
+	if err := os.WriteFile(path, testutil.CBR(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := lib.Import(ctx, path); err != nil || !added {
+		t.Fatalf("import: %v, %v", added, err)
+	}
+	books, _ := s.Books(ctx)
+	if len(books) != 1 || books[0].Format != "cbr" || books[0].Cover == "" {
+		t.Fatalf("book: %+v", books)
+	}
+}

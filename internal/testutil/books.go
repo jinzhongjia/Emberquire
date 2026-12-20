@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
 	"io"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -94,6 +96,63 @@ func MOBI() []byte {
 		offset += len(rec)
 	}
 	return out
+}
+
+// rar5Store builds a minimal RAR5 archive with stored (uncompressed)
+// file entries — enough for parsers and tests.
+func rar5Store(files map[string][]byte) []byte {
+	varint := func(v uint64) []byte {
+		var b [10]byte
+		n := 0
+		for v >= 0x80 {
+			b[n] = byte(v) | 0x80
+			v >>= 7
+			n++
+		}
+		b[n] = byte(v)
+		return b[:n+1]
+	}
+	block := func(typ, flags uint64, data []byte) []byte {
+		payload := append(append(varint(typ), varint(flags)...), data...)
+		head := append(varint(uint64(len(payload))), payload...)
+		crc := crc32.ChecksumIEEE(head)
+		return append([]byte{byte(crc), byte(crc >> 8), byte(crc >> 16), byte(crc >> 24)}, head...)
+	}
+	var out bytes.Buffer
+	out.Write([]byte{0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00})
+	out.Write(block(1, 0, varint(0))) // MAIN
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		data := files[name]
+		crc := crc32.ChecksumIEEE(data)
+		var f bytes.Buffer
+		f.Write(varint(uint64(len(data)))) // data (packed) size
+		f.Write(varint(0x0004))            // file flags: has CRC32
+		f.Write(varint(uint64(len(data)))) // unpacked size
+		f.Write(varint(0))                 // attrs
+		f.Write([]byte{byte(crc), byte(crc >> 8), byte(crc >> 16), byte(crc >> 24)})
+		f.Write(varint(0)) // comp info: method store
+		f.Write(varint(1)) // host os: unix
+		f.Write(varint(uint64(len(name))))
+		f.WriteString(name)
+		out.Write(block(2, 0x0002, f.Bytes())) // FILE with data
+		out.Write(data)
+	}
+	out.Write(block(5, 0, varint(0))) // END
+	return out.Bytes()
+}
+
+// CBR builds a two-page CBR comic archive with PNG page images.
+func CBR() []byte {
+	return rar5Store(map[string][]byte{
+		"02.png":   append(bytes.Clone(CoverPNG), 2),
+		"01.png":   append(bytes.Clone(CoverPNG), 1),
+		"info.txt": []byte("credits"),
+	})
 }
 
 func TXT() []byte {

@@ -1,6 +1,7 @@
 package render
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -199,6 +200,35 @@ func TestPDFSession(t *testing.T) {
 		t.Fatalf("PDF image: %d %s", response.Code, response.Header())
 	}
 	if _, err := io.Copy(io.Discard, response.Result().Body); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCBRSession(t *testing.T) {
+	ctx := context.Background()
+	lib, storage, id := imported(t, "cbr", testutil.CBR())
+	session, err := Open(ctx, lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if session.Count != 2 || session.Position() != 0 {
+		t.Fatalf("session: %+v", session)
+	}
+	response := httptest.NewRecorder()
+	session.ServeHTTP(response, httptest.NewRequest("GET", session.URL(0), nil))
+	if response.Code != 200 || !strings.Contains(response.Body.String(), "第 1 页") {
+		t.Fatalf("wrapper: %d %s", response.Code, response.Body.String())
+	}
+	image := httptest.NewRecorder()
+	session.ServeHTTP(image, httptest.NewRequest("GET", session.URL(0)+"/img", nil))
+	if image.Code != 200 || image.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("image: %d %s", image.Code, image.Header())
+	}
+	if !bytes.HasPrefix(image.Body.Bytes(), []byte("\x89PNG")) {
+		t.Fatal("image bytes not png")
+	}
+	if err := session.Move(ctx, 1); err != nil {
 		t.Fatal(err)
 	}
 }

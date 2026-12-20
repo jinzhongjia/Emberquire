@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"emberquire/internal/core"
+	"emberquire/internal/formats/cbr"
 	"emberquire/internal/formats/cbz"
 	"emberquire/internal/formats/epub"
 	"emberquire/internal/formats/mobi"
@@ -43,8 +44,8 @@ func New(root string, storage *store.Store) *Library { return &Library{root: roo
 
 func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	ext := strings.ToLower(filepath.Ext(path))
-	if ext != ".epub" && ext != ".pdf" && ext != ".txt" && ext != ".mobi" && ext != ".azw3" && ext != ".cbz" {
-		return false, errors.New("import supports EPUB, PDF, TXT, MOBI, AZW3 and CBZ only")
+	if ext != ".epub" && ext != ".pdf" && ext != ".txt" && ext != ".mobi" && ext != ".azw3" && ext != ".cbz" && ext != ".cbr" {
+		return false, errors.New("import supports EPUB, PDF, TXT, MOBI, AZW3, CBZ and CBR only")
 	}
 	source, err := os.Open(path)
 	if err != nil {
@@ -152,6 +153,15 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		}
 		title = doc.Title(title)
 		if data, media, e := doc.Cover(); e == nil {
+			cover, coverExt = data, coverExtensions[media]
+		}
+	case ".cbr":
+		doc, err := cbr.Open(temp, size)
+		if err != nil {
+			return false, err
+		}
+		title = doc.Title(title)
+		if data, media, e := doc.Cover(temp); e == nil {
 			cover, coverExt = data, coverExtensions[media]
 		}
 	case ".mobi", ".azw3":
