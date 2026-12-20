@@ -465,6 +465,9 @@ func (a *App) view(c *ui.Context) {
 				if len(a.tagsBy[book.ID]) > 0 {
 					ui.Text(c, "#"+strings.Join(a.tagsBy[book.ID], " #")).TextColor(c.Theme().Accent)
 				}
+				if shelfID := a.shelfByBook[book.ID]; shelfID != "" {
+					ui.Text(c, "分组："+a.shelfName(shelfID)).TextColor(c.Theme().TextMuted)
+				}
 				if book.Path == "" {
 					ui.Text(c, "云端 · 首次打开时下载").TextColor(c.Theme().Accent)
 				}
