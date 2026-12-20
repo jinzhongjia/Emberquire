@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"emberquire/internal/core"
 	"emberquire/internal/render"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -26,20 +27,45 @@ func (a *App) readerView(c *ui.Context) {
 			}
 			if len(session.TOC) > 0 {
 				if ui.Button(c, "目录").Key("toc").Clicked() {
-					a.toc = !a.toc
+					a.togglePanel("toc")
 				}
+			}
+			if ui.Button(c, "书签").Key("marks").Clicked() {
+				a.togglePanel("marks")
+			}
+			if ui.Button(c, "收藏本"+unit).Key("bookmark").Disabled(a.busy).Clicked() {
+				a.addBookmark()
 			}
 			ui.Text(c, session.Book.Title).FontSize(20).Bold()
 			ui.Text(c, fmt.Sprintf("%d / %d %s", position+1, session.Count, unit)).TextColor(c.Theme().TextMuted)
 		})
 		ui.Row(c).Grow(1).Gap(12).Children(func() {
-			if a.toc && len(session.TOC) > 0 {
+			switch a.panel {
+			case "toc":
+				if len(session.TOC) > 0 {
+					ui.Scroll(c).Width(240).Children(func() {
+						ui.Column(c).Gap(4).Children(func() {
+							for i, entry := range session.TOC {
+								label := strings.Repeat("　", entry.Depth) + entry.Label
+								if ui.Button(c, label).Key(fmt.Sprintf("toc-%d", i)).Disabled(a.busy).Clicked() {
+									a.moveReader(entry.Index)
+								}
+							}
+						})
+					})
+				}
+			case "marks":
 				ui.Scroll(c).Width(240).Children(func() {
 					ui.Column(c).Gap(4).Children(func() {
-						for i, entry := range session.TOC {
-							label := strings.Repeat("　", entry.Depth) + entry.Label
-							if ui.Button(c, label).Key(fmt.Sprintf("toc-%d", i)).Disabled(a.busy).Clicked() {
-								a.moveReader(entry.Index)
+						if len(a.marks) == 0 {
+							ui.Text(c, "还没有书签").TextColor(c.Theme().TextMuted)
+						}
+						for _, mark := range a.marks {
+							if ui.Button(c, mark.Label).Key("mark-" + mark.ID).Disabled(a.busy).Clicked() {
+								a.moveReader(markIndex(mark.Locator))
+							}
+							if ui.Button(c, "删除 "+mark.Label).Key("unmark-" + mark.ID).Disabled(a.busy).Clicked() {
+								a.deleteBookmark(mark.ID)
 							}
 						}
 					})
@@ -70,8 +96,12 @@ func (a *App) openBook(id string) {
 	go func() {
 		defer a.jobs.Done()
 		session, err := render.Open(a.ctx, a.library, a.storage, id)
+		var marks []core.Bookmark
 		if err == nil {
 			a.active.Store(session)
+			if list, markErr := a.storage.Bookmarks(a.ctx, id); markErr == nil {
+				marks = list
+			}
 		}
 		a.window.Update(func() {
 			if a.ctx.Err() != nil {
@@ -118,6 +148,7 @@ func (a *App) openBook(id string) {
 				})
 			})
 			a.reader, a.webview = session, webview
+			a.marks = marks
 			a.busy, a.status = true, "正在载入阅读视图…"
 		})
 	}()
@@ -151,10 +182,89 @@ func (a *App) moveReader(index int) {
 	}()
 }
 
+func (a *App) togglePanel(name string) {
+	if a.panel == name {
+		a.panel = ""
+	} else {
+		a.panel = name
+	}
+}
+
+func markIndex(loc core.Locator) int {
+	if loc.Kind == "epub" {
+		return loc.SpineIndex
+	}
+	return loc.Page
+}
+
+func (a *App) addBookmark() {
+	session := a.reader
+	if a.busy || session == nil {
+		return
+	}
+	position := session.Position()
+	unit := "页"
+	if session.Book.Format == "epub" {
+		unit = "章"
+	}
+	label := fmt.Sprintf("第 %d %s", position+1, unit)
+	loc := session.Locator()
+	a.busy, a.status = true, "正在保存书签…"
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		_, err := a.storage.AddBookmark(a.ctx, session.Book.ID, loc, label)
+		marks, loadErr := a.storage.Bookmarks(a.ctx, session.Book.ID)
+		a.window.Update(func() {
+			if a.ctx.Err() != nil || a.reader != session {
+				return
+			}
+			a.busy = false
+			if err != nil {
+				a.status = "书签保存失败：" + err.Error()
+				return
+			}
+			if loadErr == nil {
+				a.marks = marks
+			}
+			a.panel = "marks"
+			a.status = "已收藏" + label
+		})
+	}()
+}
+
+func (a *App) deleteBookmark(id string) {
+	session := a.reader
+	if a.busy || session == nil {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.DeleteBookmark(a.ctx, id)
+		marks, loadErr := a.storage.Bookmarks(a.ctx, session.Book.ID)
+		a.window.Update(func() {
+			if a.ctx.Err() != nil || a.reader != session {
+				return
+			}
+			a.busy = false
+			if err != nil {
+				a.status = "书签删除失败：" + err.Error()
+				return
+			}
+			if loadErr == nil {
+				a.marks = marks
+			}
+		})
+	}()
+}
+
 func (a *App) closeBook() {
 	session := a.active.Swap(nil)
 	a.reader = nil
-	a.toc = false
+	a.panel = ""
+	a.marks = nil
 	if a.webview != nil {
 		a.webview.Destroy()
 		a.webview = nil

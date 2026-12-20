@@ -15,12 +15,30 @@ func TestReaderTOC(t *testing.T) {
 		Count: 2,
 		TOC:   []epub.TOCEntry{{Label: "第一章", Index: 0}, {Label: "第二节", Index: 1, Depth: 1}},
 	}
-	a := &App{reader: session, toc: true}
+	a := &App{reader: session, panel: "toc"}
 	tt := ui.NewTester(a.view, 1080, 720)
 	for _, want := range []string{"目录", "第一章", "　第二节", "1 / 2 章", "目录书"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %v", want, tt.Texts())
 		}
+	}
+}
+
+func TestReaderBookmarks(t *testing.T) {
+	session := &render.Session{Book: core.Book{Title: "书签书", Format: "pdf"}, Count: 5}
+	a := &App{reader: session, panel: "marks", marks: []core.Bookmark{
+		{ID: "m1", BookID: "b", Label: "第 2 页", Locator: core.Locator{Kind: "pdf", Page: 1}},
+	}}
+	tt := ui.NewTester(a.view, 1080, 720)
+	for _, want := range []string{"书签", "收藏本页", "第 2 页", "删除 第 2 页"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q in %v", want, tt.Texts())
+		}
+	}
+	a.marks = nil
+	tt = ui.NewTester(a.view, 1080, 720)
+	if !tt.HasText("还没有书签") {
+		t.Fatalf("unexpected view: %v", tt.Texts())
 	}
 }
 

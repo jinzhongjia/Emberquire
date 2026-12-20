@@ -28,7 +28,8 @@ type App struct {
 	grid    ui.GridState
 	reader  *render.Session
 	webview *mygo.WebView
-	toc     bool
+	panel   string
+	marks   []core.Bookmark
 	active  atomic.Pointer[render.Session]
 	ctx     context.Context
 	cancel  context.CancelFunc
