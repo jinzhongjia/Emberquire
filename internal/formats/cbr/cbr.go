@@ -112,3 +112,59 @@ func (d *Document) Title(fallback string) string {
 	}
 	return fallback
 }
+
+// Pager caches a running decompress stream so sequential page reads
+// (the common case while reading) don't rescan the archive from the
+// start. Pages are addressed by sorted index; when a requested page was
+// already streamed past, the pager rewinds once and continues.
+type Pager struct {
+	d      *Document
+	r      io.ReaderAt
+	rr     *rardecode.Reader
+	passed map[string]bool
+}
+
+// NewPager opens a paged reader over the same archive Document.
+func (d *Document) NewPager(r io.ReaderAt) *Pager {
+	return &Pager{d: d, r: r}
+}
+
+// Page returns the image at sorted index, reusing the stream when the
+// page still lies ahead in archive order.
+func (p *Pager) Page(index int) ([]byte, string, error) {
+	if index < 0 || index >= len(p.d.pages) {
+		return nil, "", errors.New("page outside archive")
+	}
+	target := p.d.pages[index]
+	if p.rr == nil || p.passed[target] {
+		rr, err := rardecode.NewReader(io.NewSectionReader(p.r, 0, p.d.size))
+		if err != nil {
+			return nil, "", err
+		}
+		p.rr, p.passed = rr, map[string]bool{}
+	}
+	for {
+		header, err := p.rr.Next()
+		if errors.Is(err, io.EOF) {
+			p.rr = nil
+			return nil, "", errors.New("page missing from archive")
+		}
+		if err != nil {
+			p.rr = nil
+			return nil, "", err
+		}
+		name := strings.ReplaceAll(header.Name, "\\", "/")
+		if !header.IsDir && name == target {
+			data, err := io.ReadAll(io.LimitReader(p.rr, maxPage))
+			p.passed[name] = true
+			return data, imageExt[strings.ToLower(path.Ext(name))], err
+		}
+		if !header.IsDir {
+			p.passed[name] = true
+		}
+		if _, err := io.Copy(io.Discard, io.LimitReader(p.rr, maxPage)); err != nil {
+			p.rr = nil
+			return nil, "", err
+		}
+	}
+}
