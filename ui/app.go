@@ -314,6 +314,12 @@ func (a *App) view(c *ui.Context) {
 		if a.tagBook != "" {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "给《"+a.bookTitle(a.tagBook)+"》加标签：").TextColor(c.Theme().TextMuted)
+				for _, name := range a.tagsBy[a.tagBook] {
+					n := name
+					if ui.Button(c, "#"+n+" ×").Key("untag-" + n).Disabled(a.busy).Clicked() {
+						a.removeTag(n)
+					}
+				}
 				ui.TextInput(c, &a.tagDraft).Placeholder("标签名").Width(160)
 				if ui.PrimaryButton(c, "添加").Key("tag-add").Disabled(a.busy || strings.TrimSpace(a.tagDraft) == "").Clicked() {
 					a.addTag()
@@ -825,6 +831,38 @@ func (a *App) deleteShelf(id string) {
 				}
 			}
 			a.status = "已删除分组。"
+		})
+	}()
+}
+
+// removeTag untags the book currently in tag-editing mode.
+func (a *App) removeTag(name string) {
+	bookID := a.tagBook
+	if bookID == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.UntagBook(a.ctx, bookID, name)
+		if err == nil {
+			a.kickSync()
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "删标签失败：" + err.Error()
+				return
+			}
+			tags := a.tagsBy[bookID][:0]
+			for _, t := range a.tagsBy[bookID] {
+				if t != name {
+					tags = append(tags, t)
+				}
+			}
+			a.tagsBy[bookID] = tags
+			a.tagNames, _ = a.storage.TagNames(a.ctx)
 		})
 	}()
 }
