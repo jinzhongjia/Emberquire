@@ -6,12 +6,14 @@ import (
 	"image"
 	"image/draw"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/responses"
 	"github.com/klippa-app/go-pdfium/webassembly"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -80,6 +82,41 @@ func Open(ctx context.Context, reader io.ReadSeeker, size int64) (*Document, err
 		}
 	}
 	return doc, nil
+}
+
+// Outline is a PDF bookmark resolved to a zero-based page index.
+type Outline struct {
+	Title string
+	Page  int
+	Depth int
+}
+
+// Outlines returns the document's bookmark tree flattened in order.
+// Bookmarks without a resolvable page destination are skipped.
+func (d *Document) Outlines() ([]Outline, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return nil, errors.New("PDF is closed")
+	}
+	timer := time.AfterFunc(30*time.Second, d.cancel)
+	defer timer.Stop()
+	result, err := d.instance.GetBookmarks(&requests.GetBookmarks{Document: d.ref})
+	if err != nil {
+		return nil, err
+	}
+	var outline []Outline
+	var walk func(items []responses.GetBookmarksBookmark, depth int)
+	walk = func(items []responses.GetBookmarksBookmark, depth int) {
+		for _, item := range items {
+			if item.DestInfo != nil && item.DestInfo.PageIndex >= 0 && item.DestInfo.PageIndex < d.Pages {
+				outline = append(outline, Outline{Title: strings.TrimSpace(item.Title), Page: item.DestInfo.PageIndex, Depth: depth})
+			}
+			walk(item.Children, depth+1)
+		}
+	}
+	walk(result.Bookmarks, 0)
+	return outline, nil
 }
 
 func (d *Document) Text(index int) (string, error) {

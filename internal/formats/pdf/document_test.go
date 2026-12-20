@@ -47,3 +47,19 @@ func TestOpenCancelled(t *testing.T) {
 		t.Fatal("opened cancelled document")
 	}
 }
+
+func TestOutlines(t *testing.T) {
+	data := testutil.PDFOutline()
+	doc, err := Open(context.Background(), bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer doc.Close()
+	outline, err := doc.Outlines()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(outline) != 1 || outline[0].Title != "Chapter Two" || outline[0].Page != 1 {
+		t.Fatalf("outline: %+v", outline)
+	}
+}

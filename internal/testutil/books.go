@@ -187,3 +187,37 @@ func PDF() []byte {
 	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R /Info 8 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets), xref)
 	return []byte(out.String())
 }
+
+// PDFOutline builds a two-page PDF with one outline bookmark targeting
+// the second page.
+func PDFOutline() []byte {
+	objects := []string{
+		`<< /Type /Catalog /Pages 2 0 R /Outlines 8 0 R >>`,
+		`<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>`,
+		`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>`,
+		`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>`,
+		`<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`,
+	}
+	for _, text := range []string{"First page", "Second page"} {
+		stream := fmt.Sprintf("BT /F1 18 Tf 40 320 Td (%s) Tj ET", text)
+		objects = append(objects, fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(stream), stream))
+	}
+	objects = append(objects,
+		`<< /Type /Outlines /First 9 0 R /Last 9 0 R /Count 1 >>`,
+		`<< /Title (Chapter Two) /Parent 8 0 R /Dest [4 0 R /Fit] >>`,
+		`<< /Title (Outlined) /Author (Test) >>`)
+	var out strings.Builder
+	out.WriteString("%PDF-1.7\n")
+	offsets := []int{0}
+	for i, object := range objects {
+		offsets = append(offsets, out.Len())
+		fmt.Fprintf(&out, "%d 0 obj\n%s\nendobj\n", i+1, object)
+	}
+	xref := out.Len()
+	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(offsets))
+	for _, offset := range offsets[1:] {
+		fmt.Fprintf(&out, "%010d 00000 n \n", offset)
+	}
+	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R /Info 10 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets), xref)
+	return []byte(out.String())
+}

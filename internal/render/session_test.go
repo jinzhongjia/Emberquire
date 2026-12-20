@@ -259,3 +259,16 @@ func TestSessionBanksReadingTime(t *testing.T) {
 		t.Fatalf("stats: %+v %v", stats, err)
 	}
 }
+
+func TestPDFSessionOutlines(t *testing.T) {
+	ctx := context.Background()
+	lib, storage, id := imported(t, "pdf", testutil.PDFOutline())
+	session, err := Open(ctx, lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if len(session.TOC) != 1 || session.TOC[0].Label != "Chapter Two" || session.TOC[0].Index != 1 {
+		t.Fatalf("toc: %+v", session.TOC)
+	}
+}

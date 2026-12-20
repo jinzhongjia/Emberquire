@@ -74,6 +74,11 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		session.pdf, err = pdf.Open(ctx, file, info.Size())
 		if err == nil {
 			session.Count = session.pdf.Pages
+			if outlines, e := session.pdf.Outlines(); e == nil {
+				for _, outline := range outlines {
+					session.TOC = append(session.TOC, epub.TOCEntry{Label: strings.Repeat("　", outline.Depth) + outline.Title, Index: outline.Page})
+				}
+			}
 		}
 	case "mobi":
 		session.mobi, err = mobi.Open(file, info.Size())
