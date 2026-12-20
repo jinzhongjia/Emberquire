@@ -52,6 +52,7 @@ type App struct {
 	tagDraft     string
 	draftNote    string
 	noteColor    string
+	editNoteID   string
 	bookQuery    string
 	bookHits     []core.SearchHit
 	bookSearch   bool

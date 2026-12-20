@@ -130,8 +130,15 @@ func (a *App) readerView(c *ui.Context) {
 							if ui.Button(c, "颜色:"+noteColorName(a.noteColor)).Key("note-color").Clicked() {
 								a.noteColor = nextNoteColor(a.noteColor)
 							}
-							if ui.PrimaryButton(c, "保存到本"+unit).Key("save-note").Disabled(a.busy).Clicked() {
+							saveLabel := "保存到本" + unit
+							if a.editNoteID != "" {
+								saveLabel = "更新笔记"
+							}
+							if ui.PrimaryButton(c, saveLabel).Key("save-note").Disabled(a.busy).Clicked() {
 								a.addNote()
+							}
+							if a.editNoteID != "" && ui.Button(c, "取消").Key("note-cancel").Clicked() {
+								a.editNoteID, a.draftNote, a.noteColor = "", "", ""
 							}
 						})
 						if len(a.notes) == 0 {
@@ -149,6 +156,9 @@ func (a *App) readerView(c *ui.Context) {
 								ui.Text(c, "●").TextColor(noteUIColor(note.Color)).Width(16)
 								if ui.Button(c, title).Key("note-" + note.ID).Disabled(a.busy).Clicked() {
 									a.moveReader(markIndex(note.Locator))
+								}
+								if ui.Button(c, "改").Key("ednote-" + note.ID).Disabled(a.busy).Clicked() {
+									a.editNoteID, a.draftNote, a.noteColor = note.ID, note.Note, note.Color
 								}
 								if ui.Button(c, "删").Key("unnote-" + note.ID).Disabled(a.busy).Clicked() {
 									a.deleteNote(note.ID)
@@ -598,6 +608,15 @@ func (a *App) addNote() {
 		Color:   a.noteColor,
 		Note:    strings.TrimSpace(a.draftNote),
 	}
+	if a.editNoteID != "" {
+		for _, existing := range a.notes {
+			if existing.ID == a.editNoteID {
+				ann = existing
+				ann.Color, ann.Note = a.noteColor, strings.TrimSpace(a.draftNote)
+				break
+			}
+		}
+	}
 	a.busy, a.status = true, "正在保存笔记…"
 	a.jobs.Add(1)
 	go func() {
@@ -619,7 +638,7 @@ func (a *App) addNote() {
 			if loadErr == nil {
 				a.notes = notes
 			}
-			a.draftNote = ""
+			a.draftNote, a.editNoteID = "", ""
 			a.status = "笔记已保存"
 		})
 	}()
@@ -820,7 +839,7 @@ func (a *App) closeBook() {
 	a.sliderFor, a.sliderPos = -1, 0
 	a.marks = nil
 	a.notes = nil
-	a.draftNote, a.noteColor = "", ""
+	a.draftNote, a.noteColor, a.editNoteID = "", "", ""
 	a.bookQuery, a.bookHits, a.bookSearch = "", nil, false
 	a.convID, a.chat, a.aiQuestion, a.aiBusy = "", nil, "", false
 	if a.webview != nil {
