@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { authRoutes, keyRoutes, requireAuth } from "./auth";
 import { syncRoutes } from "./sync";
@@ -11,6 +12,7 @@ export type Env = {
   RATE?: RateLimit;
   RESEND_API_KEY?: string;
   LIVE?: DurableObjectNamespace;
+  WEB_ORIGIN?: string; // e.g. https://reader.emberquire.app; "*" allows any origin
 };
 
 export interface Vars {
@@ -20,6 +22,16 @@ export interface Vars {
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 app.use("*", secureHeaders());
+// The standalone web app calls the API cross-origin; restrict via WEB_ORIGIN.
+app.use("/v1/*", async (c, next) => {
+  const origin = c.env.WEB_ORIGIN ?? "*";
+  return cors({
+    origin,
+    allowHeaders: ["Authorization", "Content-Type"],
+    allowMethods: ["GET", "POST", "PUT", "OPTIONS"],
+    maxAge: 86400,
+  })(c, next);
+});
 
 app.route("/v1/auth", authRoutes);
 
