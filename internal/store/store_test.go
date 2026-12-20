@@ -236,3 +236,42 @@ func TestAnnotations(t *testing.T) {
 		t.Fatalf("outbox: %d upserts, %d deletes", upserts, deletes)
 	}
 }
+
+func TestShelves(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := core.Book{ID: "book-s", Hash: "hash-s", Format: "epub", Path: "books/s.epub", Title: "S", AddedAt: time.Now()}
+	if _, err := s.AddBook(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	shelf, err := s.CreateShelf(ctx, "科幻")
+	if err != nil || shelf.ID == "" {
+		t.Fatal(err)
+	}
+	if err := s.AddToShelf(ctx, shelf.ID, book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := s.ShelfOf(ctx, book.ID); id != shelf.ID {
+		t.Fatalf("ShelfOf: %q", id)
+	}
+	ids, _ := s.BooksInShelf(ctx, shelf.ID)
+	if !ids[book.ID] {
+		t.Fatal("BooksInShelf missing book")
+	}
+	if err := s.RemoveFromShelf(ctx, shelf.ID, book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := s.ShelfOf(ctx, book.ID); id != "" {
+		t.Fatalf("after remove: %q", id)
+	}
+	if err := s.DeleteShelf(ctx, shelf.ID); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := s.Shelves(ctx)
+	if len(list) != 0 {
+		t.Fatalf("after delete: %d shelves", len(list))
+	}
+}

@@ -190,6 +190,14 @@ func applyOp(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
 		if err := applyBookmark(ctx, tx, op); err != nil {
 			return err
 		}
+	case "shelf":
+		if err := applyShelf(ctx, tx, op); err != nil {
+			return err
+		}
+	case "shelf_item":
+		if err := applyShelfItem(ctx, tx, op); err != nil {
+			return err
+		}
 	case "setting":
 		if err := applySetting(ctx, tx, op); err != nil {
 			return err

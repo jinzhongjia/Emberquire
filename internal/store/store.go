@@ -31,7 +31,10 @@ var migration0003 string
 //go:embed migrations/0004_annotations.sql
 var migration0004 string
 
-var migrations = []string{migration0001, migration0002, migration0003, migration0004}
+//go:embed migrations/0005_shelves.sql
+var migration0005 string
+
+var migrations = []string{migration0001, migration0002, migration0003, migration0004, migration0005}
 
 type Store struct{ db *sql.DB }
 

@@ -1,0 +1,242 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"emberquire/internal/core"
+	"github.com/oklog/ulid/v2"
+)
+
+// shelfItemID is the stable entity ID for a shelf membership.
+func shelfItemID(shelfID, bookID string) string { return shelfID + ":" + bookID }
+
+func (s *Store) CreateShelf(ctx context.Context, name string) (core.Shelf, error) {
+	shelf := core.Shelf{ID: ulid.Make().String(), Name: name, CreatedAt: time.Now().UTC()}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return shelf, err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return shelf, err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO shelves (id, name, hlc, created_at) VALUES (?, ?, ?, ?)", shelf.ID, name, hlc, shelf.CreatedAt.UnixMilli()); err != nil {
+		return shelf, err
+	}
+	if err := markEntity(ctx, tx, "shelf", shelf.ID, hlc); err != nil {
+		return shelf, err
+	}
+	if err := enqueue(ctx, tx, "shelf", shelf.ID, hlc, "upsert", shelf); err != nil {
+		return shelf, err
+	}
+	return shelf, tx.Commit()
+}
+
+func (s *Store) Shelves(ctx context.Context) ([]core.Shelf, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id, name, position, created_at FROM shelves WHERE deleted = 0 ORDER BY position, created_at, id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	shelves := []core.Shelf{}
+	for rows.Next() {
+		var shelf core.Shelf
+		var created int64
+		if err := rows.Scan(&shelf.ID, &shelf.Name, &shelf.Position, &created); err != nil {
+			return nil, err
+		}
+		shelf.CreatedAt = time.UnixMilli(created).UTC()
+		shelves = append(shelves, shelf)
+	}
+	return shelves, rows.Err()
+}
+
+func (s *Store) DeleteShelf(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE shelves SET deleted = 1, hlc = ? WHERE id = ? AND deleted = 0", hlc, id)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		if err == nil {
+			err = sql.ErrNoRows
+		}
+		return err
+	}
+	if err := markEntity(ctx, tx, "shelf", id, hlc); err != nil {
+		return err
+	}
+	if err := enqueue(ctx, tx, "shelf", id, hlc, "delete", struct {
+		ID string `json:"id"`
+	}{id}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// AddToShelf marks a book as a member of a shelf (idempotent).
+func (s *Store) AddToShelf(ctx context.Context, shelfID, bookID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UnixMilli()
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO shelf_items (shelf_id, book_id, hlc, added_at) VALUES (?, ?, ?, ?)
+		 ON CONFLICT(shelf_id, book_id) DO UPDATE SET deleted = 0, hlc = excluded.hlc`,
+		shelfID, bookID, hlc, now)
+	if err != nil {
+		return err
+	}
+	entityID := shelfItemID(shelfID, bookID)
+	if err := markEntity(ctx, tx, "shelf_item", entityID, hlc); err != nil {
+		return err
+	}
+	if err := enqueue(ctx, tx, "shelf_item", entityID, hlc, "upsert", struct {
+		ShelfID string `json:"shelfId"`
+		BookID  string `json:"bookId"`
+	}{shelfID, bookID}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) RemoveFromShelf(ctx context.Context, shelfID, bookID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE shelf_items SET deleted = 1, hlc = ? WHERE shelf_id = ? AND book_id = ?", hlc, shelfID, bookID)
+	if err != nil {
+		return err
+	}
+	entityID := shelfItemID(shelfID, bookID)
+	if err := markEntity(ctx, tx, "shelf_item", entityID, hlc); err != nil {
+		return err
+	}
+	if err := enqueue(ctx, tx, "shelf_item", entityID, hlc, "delete", struct {
+		ShelfID string `json:"shelfId"`
+		BookID  string `json:"bookId"`
+	}{shelfID, bookID}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ShelfOf returns the first shelf a book belongs to, for the simple
+// one-group-per-book UI. Returns "" when the book is unshelved.
+func (s *Store) ShelfOf(ctx context.Context, bookID string) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx,
+		"SELECT shelf_id FROM shelf_items WHERE book_id = ? AND deleted = 0 ORDER BY added_at LIMIT 1", bookID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// BooksInShelf returns book IDs currently in a shelf.
+func (s *Store) BooksInShelf(ctx context.Context, shelfID string) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT book_id FROM shelf_items WHERE shelf_id = ? AND deleted = 0", shelfID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}
+
+func applyShelf(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
+	if op.Kind == "delete" {
+		_, err := tx.ExecContext(ctx, "UPDATE shelves SET deleted = 1, hlc = ? WHERE id = ?", op.HLC, op.EntityID)
+		return err
+	}
+	var shelf core.Shelf
+	if err := json.Unmarshal(op.Payload, &shelf); err != nil {
+		return err
+	}
+	if shelf.ID == "" {
+		shelf.ID = op.EntityID
+	}
+	created := shelf.CreatedAt.UnixMilli()
+	if created == 0 {
+		created = time.Now().UnixMilli()
+	}
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO shelves (id, name, position, hlc, created_at) VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET name = excluded.name, position = excluded.position, hlc = excluded.hlc, deleted = 0`,
+		shelf.ID, shelf.Name, shelf.Position, op.HLC, created)
+	return err
+}
+
+func applyShelfItem(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
+	var item struct {
+		ShelfID string `json:"shelfId"`
+		BookID  string `json:"bookId"`
+	}
+	shelfID, bookID, _ := strings.Cut(op.EntityID, ":")
+	if op.Kind != "delete" {
+		if err := json.Unmarshal(op.Payload, &item); err != nil {
+			return err
+		}
+		if item.ShelfID != "" {
+			shelfID = item.ShelfID
+		}
+		if item.BookID != "" {
+			bookID = item.BookID
+		}
+	}
+	if shelfID == "" || bookID == "" {
+		return nil
+	}
+	if op.Kind == "delete" {
+		_, err := tx.ExecContext(ctx, "UPDATE shelf_items SET deleted = 1, hlc = ? WHERE shelf_id = ? AND book_id = ?", op.HLC, shelfID, bookID)
+		return err
+	}
+	if err := stubBook(ctx, tx, bookID, op.HLC); err != nil {
+		return err
+	}
+	// Stub the shelf itself so an item landing before its shelf still
+	// resolves to a nameable row later.
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO shelves (id, name, hlc, created_at) SELECT ?, '', ?, ? WHERE NOT EXISTS (SELECT 1 FROM shelves WHERE id = ?)",
+		shelfID, op.HLC, time.Now().UnixMilli(), shelfID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO shelf_items (shelf_id, book_id, hlc, added_at) VALUES (?, ?, ?, ?)
+		 ON CONFLICT(shelf_id, book_id) DO UPDATE SET deleted = 0, hlc = excluded.hlc`,
+		shelfID, bookID, op.HLC, time.Now().UnixMilli())
+	return err
+}

@@ -61,6 +61,16 @@ type Annotation struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// Shelf is a named grouping of books on the bookshelf. A book may sit
+// in several shelves; shelf_items rows carry their own entity ID for
+// sync (shelfID + ":" + bookID).
+type Shelf struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Position  int       `json:"position,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 type Locator struct {
 	Kind       string  `json:"kind"`
 	CFI        string  `json:"cfi,omitempty"`
