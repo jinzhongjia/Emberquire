@@ -194,6 +194,9 @@ func (a *App) moveReader(index int) {
 	go func() {
 		defer a.jobs.Done()
 		err := session.Move(a.ctx, index)
+		if err == nil {
+			a.kickSync()
+		}
 		a.window.Update(func() {
 			if a.ctx.Err() != nil || a.reader != session {
 				return
@@ -251,6 +254,9 @@ func (a *App) addBookmark() {
 	go func() {
 		defer a.jobs.Done()
 		_, err := a.storage.AddBookmark(a.ctx, session.Book.ID, loc, label)
+		if err == nil {
+			a.kickSync()
+		}
 		marks, loadErr := a.storage.Bookmarks(a.ctx, session.Book.ID)
 		a.window.Update(func() {
 			if a.ctx.Err() != nil || a.reader != session {
@@ -280,6 +286,9 @@ func (a *App) deleteBookmark(id string) {
 	go func() {
 		defer a.jobs.Done()
 		err := a.storage.DeleteBookmark(a.ctx, id)
+		if err == nil {
+			a.kickSync()
+		}
 		marks, loadErr := a.storage.Bookmarks(a.ctx, session.Book.ID)
 		a.window.Update(func() {
 			if a.ctx.Err() != nil || a.reader != session {
@@ -338,6 +347,7 @@ func (a *App) changeStyle(scale float64, theme string) {
 		defer a.jobs.Done()
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font_scale", strconv.FormatFloat(scale, 'g', -1, 64))
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.theme", theme)
+		a.kickSync()
 	}()
 }
 

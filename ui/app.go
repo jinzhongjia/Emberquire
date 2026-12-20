@@ -19,29 +19,40 @@ import (
 )
 
 type App struct {
-	storage *store.Store
-	library *library.Library
-	books   []core.Book
-	covers  map[string]ui.ImageSource
-	query   string
-	status  string
-	busy    bool
-	window  *mygo.Window
-	grid    ui.GridState
-	reader  *render.Session
-	webview *mygo.WebView
-	panel   string
-	marks   []core.Bookmark
-	hits    []core.SearchHit
-	search  bool
-	client  *esync.Client
-	scale   float64
-	theme   string
-	styleN  int
-	active  atomic.Pointer[render.Session]
-	ctx     context.Context
-	cancel  context.CancelFunc
-	jobs    sync.WaitGroup
+	storage      *store.Store
+	library      *library.Library
+	books        []core.Book
+	covers       map[string]ui.ImageSource
+	query        string
+	status       string
+	busy         bool
+	window       *mygo.Window
+	grid         ui.GridState
+	reader       *render.Session
+	webview      *mygo.WebView
+	panel        string
+	marks        []core.Bookmark
+	hits         []core.SearchHit
+	search       bool
+	client       *esync.Client
+	engine       atomic.Pointer[esync.Engine]
+	syncCancel   context.CancelFunc
+	screen       string
+	account      string
+	accessToken  string
+	refreshToken string
+	syncServer   string
+	syncEmail    string
+	syncCode     string
+	codeSent     bool
+	lastSyncAt   string
+	scale        float64
+	theme        string
+	styleN       int
+	active       atomic.Pointer[render.Session]
+	ctx          context.Context
+	cancel       context.CancelFunc
+	jobs         sync.WaitGroup
 }
 
 func New(storage *store.Store, lib *library.Library) (*App, error) {
@@ -59,6 +70,7 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 	if theme, err := storage.Setting(ctx, "reader.theme"); err == nil {
 		a.theme = theme
 	}
+	a.loadSyncState()
 	return a, nil
 }
 
@@ -95,6 +107,10 @@ func (a *App) view(c *ui.Context) {
 		a.readerView(c)
 		return
 	}
+	if a.screen == "account" {
+		a.accountView(c)
+		return
+	}
 	ui.Column(c).Fill().Gap(20).Padding(32).Children(func() {
 		ui.Text(c, "Emberquire").FontSize(30).Bold()
 		ui.Text(c, "本地优先 · 你的阅读书库").TextColor(c.Theme().TextMuted)
@@ -105,6 +121,12 @@ func (a *App) view(c *ui.Context) {
 			}
 			if ui.PrimaryButton(c, "导入书籍").Disabled(a.busy).Clicked() {
 				a.importBooks()
+			}
+			if ui.Button(c, "账号").Key("account").Clicked() {
+				a.screen = "account"
+			}
+			if a.engine.Load() != nil && ui.Button(c, "同步").Key("sync").Disabled(a.busy).Clicked() {
+				a.syncNow()
 			}
 		})
 		ui.Textf(c, "%d 本书 · EPUB / PDF / TXT / MOBI", len(a.books))
@@ -170,8 +192,18 @@ func (a *App) syncClient() *esync.Client {
 	if base == "" || token == "" {
 		return nil
 	}
-	a.client = &esync.Client{BaseURL: strings.TrimSuffix(base, "/"), Token: token}
-	return a.client
+	client := &esync.Client{
+		BaseURL:      strings.TrimSuffix(base, "/"),
+		Token:        token,
+		RefreshToken: a.refreshToken,
+		OnTokens: func(access, refresh string) {
+			a.accessToken, a.refreshToken = access, refresh
+			_ = a.storage.SetSetting(context.Background(), "sync.access_token", access)
+			_ = a.storage.SetSetting(context.Background(), "sync.refresh_token", refresh)
+		},
+	}
+	a.client = client
+	return client
 }
 
 func (a *App) searchAll() {
@@ -239,6 +271,9 @@ func (a *App) deleteBook(book core.Book) {
 		var loadErr error
 		if confirmed {
 			delErr = a.storage.DeleteBook(a.ctx, book.ID)
+			if delErr == nil {
+				a.kickSync()
+			}
 		}
 		books, loadErr = a.storage.Books(a.ctx)
 		a.window.Update(func() {
@@ -284,6 +319,9 @@ func (a *App) importBooks() {
 		books, loadErr := a.storage.Books(a.ctx)
 		if err == nil {
 			err = loadErr
+		}
+		if added > 0 {
+			a.kickSync()
 		}
 		a.window.Update(func() {
 			a.busy = false
