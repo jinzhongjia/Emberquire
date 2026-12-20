@@ -208,20 +208,23 @@ func (a *App) readerView(c *ui.Context) {
 				a.moveReader(position + 1)
 			}
 			if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).Clicked() {
-				a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading)
+				a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading, a.vertical)
 			}
 			if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).Clicked() {
-				a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading)
+				a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading, a.vertical)
 			}
 			if session.Book.Format != "pdf" && session.Book.Format != "cbz" && session.Book.Format != "cbr" {
 				if ui.Button(c, "主题:"+themeName(a.theme)).Key("theme").Clicked() {
-					a.changeStyle(a.scale, nextTheme(a.theme), a.font, a.leading)
+					a.changeStyle(a.scale, nextTheme(a.theme), a.font, a.leading, a.vertical)
 				}
 				if ui.Button(c, "字体:"+fontName(a.font)).Key("font").Clicked() {
-					a.changeStyle(a.scale, a.theme, nextFont(a.font), a.leading)
+					a.changeStyle(a.scale, a.theme, nextFont(a.font), a.leading, a.vertical)
 				}
 				if ui.Button(c, "行距:"+leadingName(a.leading)).Key("leading").Clicked() {
-					a.changeStyle(a.scale, a.theme, a.font, nextLeading(a.leading))
+					a.changeStyle(a.scale, a.theme, a.font, nextLeading(a.leading), a.vertical)
+				}
+				if ui.Button(c, "排向:"+vertName(a.vertical)).Key("vertical").Clicked() {
+					a.changeStyle(a.scale, a.theme, a.font, a.leading, !a.vertical)
 				}
 			}
 			ui.Text(c, a.status).TextColor(c.Theme().TextMuted)
@@ -850,13 +853,14 @@ func nextLeading(leading float64) float64 {
 	return 0
 }
 
-func (a *App) changeStyle(scale float64, theme, font string, leading float64) {
+func (a *App) changeStyle(scale float64, theme, font string, leading float64, vertical bool) {
 	a.scale = max(0.6, min(scale, 2))
 	a.theme = theme
 	a.font = font
 	a.leading = leading
+	a.vertical = vertical
 	a.styleN++
-	css := render.ReaderCSS(a.scale, a.theme, a.font, a.leading)
+	css := render.ReaderCSS(a.scale, a.theme, a.font, a.leading, a.vertical)
 	if a.reader != nil {
 		a.reader.SetCSS(css)
 		a.reader.SetZoom(a.scale)
@@ -873,6 +877,11 @@ func (a *App) changeStyle(scale float64, theme, font string, leading float64) {
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.theme", theme)
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font", font)
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.line_height", strconv.FormatFloat(leading, 'g', -1, 64))
+		v := "0"
+		if a.vertical {
+			v = "1"
+		}
+		_ = a.storage.SetSyncedSetting(a.ctx, "reader.vertical", v)
 		a.kickSync()
 	}()
 }
@@ -970,4 +979,11 @@ func (a *App) newChat() {
 			a.status = "已开始新会话。"
 		})
 	}()
+}
+
+func vertName(v bool) string {
+	if v {
+		return "竖排"
+	}
+	return "横排"
 }

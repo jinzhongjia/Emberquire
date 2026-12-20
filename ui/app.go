@@ -101,6 +101,7 @@ type App struct {
 	scale        float64
 	font         string
 	leading      float64
+	vertical     bool
 	sliderFor    int
 	sliderPos    float64
 	theme        string
@@ -133,6 +134,9 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 		if value, perr := strconv.ParseFloat(leading, 64); perr == nil {
 			a.leading = value
 		}
+	}
+	if v, err := storage.Setting(ctx, "reader.vertical"); err == nil {
+		a.vertical = v == "1"
 	}
 	if sort, err := storage.Setting(ctx, "shelf.sort"); err == nil {
 		a.sortBy = sort
