@@ -34,6 +34,11 @@ func (a *App) readerView(c *ui.Context) {
 			}
 		})
 	}
+	c.OnShortcut(0, ui.KeyEscape, func() {
+		if !a.busy {
+			a.closeBook()
+		}
+	})
 	ui.Column(c).Fill().Gap(12).Padding(16).Children(func() {
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "返回书架").Key("back").Disabled(a.busy).Clicked() {
