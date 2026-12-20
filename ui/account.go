@@ -70,8 +70,8 @@ func (a *App) accountView(c *ui.Context) {
 		if ui.Button(c, "保存 AI 配置").Key("ai-save").Disabled(a.busy).Clicked() {
 			a.saveAIConfig()
 		}
-		if a.lastSyncAt != "" {
-			ui.Text(c, "上次同步："+a.lastSyncAt).TextColor(c.Theme().TextMuted)
+		if a.lastSync != "" {
+			ui.Text(c, "上次同步 "+a.lastSync).TextColor(c.Theme().TextMuted)
 		}
 		if a.status != "" {
 			ui.Text(c, a.status)
@@ -190,14 +190,13 @@ func (a *App) syncNow() {
 		err := engine.Sync(a.ctx)
 		uploadErr := a.uploadPendingBooks()
 		books, _ := a.storage.Books(a.ctx)
-		lastSync, _ := a.storage.Setting(a.ctx, "last_sync_at")
 		a.window.Update(func() {
 			a.busy = false
 			if books != nil {
 				a.books = books
 			}
 			a.refreshShelfData()
-			a.lastSyncAt = lastSync
+			a.setLastSync()
 			switch {
 			case err != nil:
 				a.status = "同步失败：" + err.Error()
@@ -260,7 +259,7 @@ func (a *App) logout() {
 		}
 		a.window.Update(func() {
 			a.busy = false
-			a.account, a.accessToken, a.refreshToken, a.lastSyncAt = "", "", "", ""
+			a.account, a.accessToken, a.refreshToken, a.lastSync = "", "", "", ""
 			a.syncKey, a.e2eeChecked, a.e2eeEnabled, a.passphrase = nil, false, false, ""
 			a.status = "已退出登录。"
 		})
@@ -399,7 +398,7 @@ func (a *App) loadSyncState() {
 	a.account, _ = a.storage.Setting(a.ctx, "sync.account")
 	a.accessToken, _ = a.storage.Setting(a.ctx, "sync.access_token")
 	a.refreshToken, _ = a.storage.Setting(a.ctx, "sync.refresh_token")
-	a.lastSyncAt, _ = a.storage.Setting(a.ctx, "last_sync_at")
+	a.setLastSync()
 	a.aiBase, _ = a.storage.Setting(a.ctx, "ai.base_url")
 	a.aiModel, _ = a.storage.Setting(a.ctx, "ai.model")
 	a.aiEmbed, _ = a.storage.Setting(a.ctx, "ai.embed_model")

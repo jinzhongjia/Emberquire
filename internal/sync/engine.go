@@ -17,6 +17,9 @@ type Engine struct {
 	key    *Key // nil = plaintext payloads (still wrapped in an Envelope shape)
 	device string
 	kick   chan struct{}
+	// OnSync, when set, runs on the caller's goroutine after every
+	// successful push+pull round so the UI can re-read merged state.
+	OnSync func()
 }
 
 func NewEngine(s *store.Store, api *Client, key *Key, device string) *Engine {
@@ -103,7 +106,13 @@ func (e *Engine) Sync(ctx context.Context) error {
 			break
 		}
 	}
-	return e.store.SetSetting(ctx, "last_sync_at", time.Now().UTC().Format(time.RFC3339))
+	if err := e.store.SetSetting(ctx, "last_sync_at", time.Now().UTC().Format(time.RFC3339)); err != nil {
+		return err
+	}
+	if e.OnSync != nil {
+		e.OnSync()
+	}
+	return nil
 }
 
 func (e *Engine) sealPayload(opID string, plain []byte) (Envelope, error) {

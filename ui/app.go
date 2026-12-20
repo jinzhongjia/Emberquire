@@ -97,7 +97,6 @@ type App struct {
 	syncEmail    string
 	syncCode     string
 	codeSent     bool
-	lastSyncAt   string
 	syncKey      *esync.Key
 	e2eeChecked  bool
 	e2eeEnabled  bool
@@ -166,11 +165,7 @@ func (a *App) refreshShelfData() {
 	a.progressBy, _ = a.storage.ProgressByBook(a.ctx)
 	a.progressAt, _ = a.storage.ProgressTimes(a.ctx)
 	a.markCounts, _ = a.storage.MarkCounts(a.ctx)
-	if when, err := a.storage.Setting(a.ctx, "last_sync_at"); err == nil {
-		if t, err := time.Parse(time.RFC3339, when); err == nil {
-			a.lastSync = t.Local().Format("01-02 15:04")
-		}
-	}
+	a.setLastSync()
 	ids := make([]string, len(a.books))
 	for i, book := range a.books {
 		ids[i] = book.ID
@@ -1116,4 +1111,17 @@ func (a *App) saveShelfName() {
 			a.status = "已重命名为 " + name
 		})
 	}()
+}
+
+// setLastSync reloads the persisted last-sync timestamp into a display form.
+func (a *App) setLastSync() {
+	when, err := a.storage.Setting(a.ctx, "last_sync_at")
+	if err != nil {
+		return
+	}
+	if t, err := time.Parse(time.RFC3339, when); err == nil {
+		a.lastSync = t.Local().Format("01-02 15:04")
+	} else {
+		a.lastSync = when
+	}
 }
