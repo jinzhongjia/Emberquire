@@ -520,7 +520,11 @@ func (a *App) askAI() {
 		convID := a.convID
 		if convID == "" {
 			var conv core.Conversation
-			if conv, err = a.storage.EnsureConversation(a.ctx, session.Book.ID, "本书问答"); err == nil {
+			title := question
+			if len([]rune(title)) > 24 {
+				title = string([]rune(title)[:24]) + "…"
+			}
+			if conv, err = a.storage.CreateConversation(a.ctx, session.Book.ID, title); err == nil {
 				convID = conv.ID
 			}
 		}
@@ -983,7 +987,8 @@ func (a *App) newChat() {
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		conv, err := a.storage.CreateConversation(a.ctx, session.Book.ID, "本书问答")
+		title := "新会话 " + time.Now().Format("15:04")
+		conv, err := a.storage.CreateConversation(a.ctx, session.Book.ID, title)
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
