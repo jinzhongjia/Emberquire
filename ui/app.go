@@ -28,6 +28,7 @@ type App struct {
 	grid    ui.GridState
 	reader  *render.Session
 	webview *mygo.WebView
+	toc     bool
 	active  atomic.Pointer[render.Session]
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -108,7 +109,7 @@ func (a *App) view(c *ui.Context) {
 				ui.Text(c, book.Author).TextColor(c.Theme().TextMuted)
 				ui.Text(c, fmt.Sprintf("%.1f MB", float64(book.Size)/(1024*1024))).TextColor(c.Theme().TextMuted)
 				ui.Row(c).Gap(8).Children(func() {
-					if ui.Button(c, "阅读 "+book.Title).Key("read-" + book.ID).Disabled(a.busy).Clicked() {
+					if ui.Button(c, "阅读 "+book.Title).Key(book.ID).Disabled(a.busy).Clicked() {
 						a.openBook(book.ID)
 					}
 					if ui.Button(c, "删除 "+book.Title).Key("delete-" + book.ID).Disabled(a.busy).Clicked() {

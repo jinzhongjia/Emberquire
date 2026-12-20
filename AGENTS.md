@@ -1,7 +1,7 @@
 # Emberquire 项目约定
 
 ## 范围与架构
-- 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、EPUB 章节阅读、PDF 逐页阅读与进度恢复；尚未达到完整 M0 验收，AI 与同步未实现。
+- 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、EPUB 目录与章节阅读、PDF 逐页阅读、进度恢复和书架删除；尚未达到完整 M0 验收，AI 与同步未实现。
 - EPUB 当前采用 Go 解析与安全 HTML WebView 降级路线，未接入 foliate-js；PDF 采用 PDFium WASM 位图路线，未接入 PDF.js。EPUB 只恢复章节，PDF 只恢复页码，不声称支持 CFI 或页内位置。
 - `internal/render.Session` 管理文件、格式解析器、位置和只读资源服务；原生 UI 驱动导航。
 - Go 模块名为 `emberquire`；桌面入口为 `cmd/reader`。

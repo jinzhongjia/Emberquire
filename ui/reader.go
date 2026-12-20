@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"emberquire/internal/render"
 	"github.com/egoist/mygo"
@@ -23,12 +24,31 @@ func (a *App) readerView(c *ui.Context) {
 			if ui.Button(c, "返回书架").Key("back").Disabled(a.busy).Clicked() {
 				a.closeBook()
 			}
+			if len(session.TOC) > 0 {
+				if ui.Button(c, "目录").Key("toc").Clicked() {
+					a.toc = !a.toc
+				}
+			}
 			ui.Text(c, session.Book.Title).FontSize(20).Bold()
 			ui.Text(c, fmt.Sprintf("%d / %d %s", position+1, session.Count, unit)).TextColor(c.Theme().TextMuted)
 		})
-		if a.webview != nil {
-			ui.WebView(c, a.webview).Grow(1)
-		}
+		ui.Row(c).Grow(1).Gap(12).Children(func() {
+			if a.toc && len(session.TOC) > 0 {
+				ui.Scroll(c).Width(240).Children(func() {
+					ui.Column(c).Gap(4).Children(func() {
+						for i, entry := range session.TOC {
+							label := strings.Repeat("　", entry.Depth) + entry.Label
+							if ui.Button(c, label).Key(fmt.Sprintf("toc-%d", i)).Disabled(a.busy).Clicked() {
+								a.moveReader(entry.Index)
+							}
+						}
+					})
+				})
+			}
+			if a.webview != nil {
+				ui.WebView(c, a.webview).Grow(1)
+			}
+		})
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "上一"+unit).Key("previous").Disabled(a.busy || position == 0).Clicked() {
 				a.moveReader(position - 1)
@@ -134,6 +154,7 @@ func (a *App) moveReader(index int) {
 func (a *App) closeBook() {
 	session := a.active.Swap(nil)
 	a.reader = nil
+	a.toc = false
 	if a.webview != nil {
 		a.webview.Destroy()
 		a.webview = nil
