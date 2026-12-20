@@ -275,3 +275,33 @@ func TestShelves(t *testing.T) {
 		t.Fatalf("after delete: %d shelves", len(list))
 	}
 }
+
+func TestConversations(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := core.Book{ID: "book-c", Hash: "hash-c", Format: "epub", Path: "books/c.epub", Title: "C", AddedAt: time.Now()}
+	if _, err := s.AddBook(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	conv, err := s.EnsureConversation(ctx, book.ID, "问答")
+	if err != nil || conv.ID == "" {
+		t.Fatal(err)
+	}
+	again, _ := s.EnsureConversation(ctx, book.ID, "问答")
+	if again.ID != conv.ID {
+		t.Fatal("EnsureConversation created duplicate")
+	}
+	if _, err := s.AddMessage(ctx, core.Message{ConversationID: conv.ID, Role: "user", Content: "好"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddMessage(ctx, core.Message{ConversationID: conv.ID, Role: "assistant", Content: "答"}); err != nil {
+		t.Fatal(err)
+	}
+	msgs, _ := s.Messages(ctx, conv.ID)
+	if len(msgs) != 2 || msgs[0].Role != "user" || msgs[1].Content != "答" {
+		t.Fatalf("messages: %+v", msgs)
+	}
+}

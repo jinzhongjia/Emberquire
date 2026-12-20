@@ -71,6 +71,23 @@ type Shelf struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// Conversation is a synced AI chat session, optionally tied to a book.
+type Conversation struct {
+	ID        string    `json:"id"`
+	BookID    string    `json:"bookId,omitempty"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Message is one turn in a conversation.
+type Message struct {
+	ID             string    `json:"id"`
+	ConversationID string    `json:"conversationId"`
+	Role           string    `json:"role"`
+	Content        string    `json:"content"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
 type Locator struct {
 	Kind       string  `json:"kind"`
 	CFI        string  `json:"cfi,omitempty"`
