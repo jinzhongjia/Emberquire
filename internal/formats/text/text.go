@@ -1,18 +1,65 @@
 package text
 
 import (
+	"bytes"
 	"errors"
 	"html"
 	"io"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
+	xunicode "golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 )
 
 const MaxTextBytes = 64 << 20
 const maxSections = 20000
 
 var heading = regexp.MustCompile(`^(第[一二三四五六七八九十百千零〇0-9]+[章节卷部回篇]|Chapter\s+\w+|CHAPTER\s+\w+|卷\s*[0-9一二三四五六七八九十]+)`)
+
+// decode returns the text as UTF-8. Accepts UTF-8 (with optional BOM),
+// UTF-16 with BOM, and falls back to GB18030 for legacy Chinese files.
+func decode(data []byte) (string, error) {
+	if len(data) >= 3 && bytes.Equal(data[:3], []byte{0xEF, 0xBB, 0xBF}) {
+		data = data[3:]
+	}
+	if utf8.Valid(data) {
+		if !printable(string(data)) {
+			return "", errors.New("text must be UTF-8, UTF-16 or GB18030")
+		}
+		return string(data), nil
+	}
+	if len(data) >= 2 && (bytes.Equal(data[:2], []byte{0xFF, 0xFE}) || bytes.Equal(data[:2], []byte{0xFE, 0xFF})) {
+		decoded, err := io.ReadAll(transform.NewReader(bytes.NewReader(data), xunicode.BOMOverride(xunicode.UTF8.NewDecoder())))
+		if err == nil && utf8.Valid(decoded) && printable(string(decoded)) {
+			return string(decoded), nil
+		}
+	}
+	decoded, err := io.ReadAll(transform.NewReader(bytes.NewReader(data), simplifiedchinese.GB18030.NewDecoder()))
+	if err != nil || !utf8.Valid(decoded) || !printable(string(decoded)) {
+		return "", errors.New("text must be UTF-8, UTF-16 or GB18030")
+	}
+	return string(decoded), nil
+}
+
+// printable rejects decoded content with too many control characters,
+// which indicates a binary file rather than a legacy-encoded text.
+func printable(s string) bool {
+	runes := []rune(s)
+	if len(runes) == 0 {
+		return false
+	}
+	bad := 0
+	for _, r := range runes {
+		if unicode.Is(unicode.Cc, r) && r != '\n' && r != '\t' && r != '\r' || unicode.Is(unicode.Cs, r) || r == utf8.RuneError {
+			bad++
+		}
+	}
+	return bad*50 <= len(runes)
+}
 
 type Section struct {
 	Title string
@@ -34,11 +81,11 @@ func Open(reader io.Reader, size int64) (*Document, error) {
 	if int64(len(data)) > MaxTextBytes {
 		return nil, errors.New("text exceeds size limit")
 	}
-	data = []byte(strings.TrimPrefix(string(data), "\ufeff"))
-	if !utf8.Valid(data) {
-		return nil, errors.New("text must be UTF-8")
+	text, err := decode(data)
+	if err != nil {
+		return nil, err
 	}
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	var sections []Section
 	var title strings.Builder
 	var body strings.Builder

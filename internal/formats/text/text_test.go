@@ -2,8 +2,13 @@ package text
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
+	xunicode "golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 )
 
 func TestOpenSplitsChapters(t *testing.T) {
@@ -46,10 +51,36 @@ func TestOpenEscapesMarkup(t *testing.T) {
 }
 
 func TestOpenRejectsInvalidText(t *testing.T) {
-	if _, err := Open(bytes.NewReader([]byte{0xff, 0xfe, 0x00, 0x01}), 4); err == nil {
-		t.Fatal("accepted non UTF-8 text")
+	if _, err := Open(bytes.NewReader(bytes.Repeat([]byte{0x00}, 64)), 64); err == nil {
+		t.Fatal("accepted binary text")
 	}
 	if _, err := Open(bytes.NewReader(nil), 0); err == nil {
 		t.Fatal("accepted empty text")
+	}
+}
+
+func TestOpenDecodesLegacyEncodings(t *testing.T) {
+	gbk, err := io.ReadAll(transform.NewReader(strings.NewReader("第一章 开始\n正文内容。"), simplifiedchinese.GB18030.NewEncoder()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Open(bytes.NewReader(gbk), int64(len(gbk)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Sections[0].Title != "第一章 开始" || !strings.Contains(doc.Sections[0].Text, "正文内容") {
+		t.Fatalf("gb18030: %+v", doc.Sections)
+	}
+	var utf16 bytes.Buffer
+	if _, err := transform.NewWriter(&utf16, xunicode.UTF16(xunicode.LittleEndian, xunicode.UseBOM).NewEncoder()).Write([]byte("第二段。")); err != nil {
+		t.Fatal(err)
+	}
+	doc, err = Open(bytes.NewReader(utf16.Bytes()), int64(utf16.Len()))
+	if err != nil || !strings.Contains(doc.Sections[0].Text, "第二段") {
+		t.Fatalf("utf16: %+v %v", doc, err)
+	}
+	binary := append([]byte{0x00, 0x01, 0x02, 0x03}, bytes.Repeat([]byte{0x00}, 100)...)
+	if _, err := Open(bytes.NewReader(binary), int64(len(binary))); err == nil {
+		t.Fatal("accepted binary garbage")
 	}
 }
