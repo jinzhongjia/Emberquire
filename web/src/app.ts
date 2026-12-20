@@ -236,6 +236,11 @@ async function openReader(book: Book) {
     note(`无法打开：${err}`);
     return;
   }
+  const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
+  const pct = (book as { percent?: number }).percent;
+  if (pct && pct > 0 && pct < 1) {
+    reader.index = Math.min(total - 1, Math.floor(pct * total));
+  }
   $("shelf").hidden = true;
   $("reader").hidden = false;
   showPage();
