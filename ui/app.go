@@ -185,6 +185,10 @@ func (a *App) shelfFilterMatch(bookID string) bool {
 	case "reading":
 		percent := a.progressBy[bookID]
 		return percent > 0 && percent < 1
+	case "unread":
+		return a.progressBy[bookID] == 0
+	case "done":
+		return a.progressBy[bookID] >= 1
 	}
 	if name, ok := strings.CutPrefix(a.shelfFilter, "@"); ok {
 		for _, tag := range a.tagsBy[bookID] {
@@ -310,6 +314,12 @@ func (a *App) view(c *ui.Context) {
 			}
 			if ui.Button(c, "在读").Key("shelf-reading").Clicked() {
 				a.shelfFilter = "reading"
+			}
+			if ui.Button(c, "未读").Key("shelf-unread").Clicked() {
+				a.shelfFilter = "unread"
+			}
+			if ui.Button(c, "读完").Key("shelf-done").Clicked() {
+				a.shelfFilter = "done"
 			}
 			if ui.Button(c, "统计").Key("stats").Clicked() {
 				a.toggleStats()
