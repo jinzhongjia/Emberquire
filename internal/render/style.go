@@ -43,6 +43,10 @@ func ReaderCSS(scale float64, theme, font string, lineHeight float64, vertical b
 		scheme, bg, fg = "dark", "#16181d", "#d6d8dc"
 	case "sepia":
 		scheme, bg, fg = "light", "#f6f0e4", "#3b3127"
+	case "eink":
+		// High-contrast monochrome for e-ink displays: pure white page,
+		// pure black text, no grayscale decorations.
+		scheme, bg, fg = "light", "#ffffff", "#000000"
 	}
 	if lineHeight < 1.2 || lineHeight > 3 || math.IsNaN(lineHeight) {
 		lineHeight = 1.9
