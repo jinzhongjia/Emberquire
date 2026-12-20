@@ -50,6 +50,9 @@ type App struct {
 	tagsBy       map[string][]string // bookID → tag names
 	tagNames     []string
 	tagBook      string // book currently receiving a tag
+	editBook     string // book whose metadata is being edited
+	editTitle    string
+	editAuthor   string
 	tagDraft     string
 	draftNote    string
 	noteColor    string
@@ -337,6 +340,19 @@ func (a *App) view(c *ui.Context) {
 				}
 			})
 		}
+		if a.editBook != "" {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "编辑《"+a.bookTitle(a.editBook)+"》：").TextColor(c.Theme().TextMuted)
+				ui.TextInput(c, &a.editTitle).Placeholder("书名").Width(200)
+				ui.TextInput(c, &a.editAuthor).Placeholder("作者").Width(160)
+				if ui.PrimaryButton(c, "保存信息").Key("meta-save").Disabled(a.busy || strings.TrimSpace(a.editTitle) == "").Clicked() {
+					a.saveBookMeta()
+				}
+				if ui.Button(c, "取消编辑").Key("meta-cancel").Clicked() {
+					a.editBook = ""
+				}
+			})
+		}
 		if a.statsOpen {
 			a.statsView(c)
 		}
@@ -414,6 +430,9 @@ func (a *App) view(c *ui.Context) {
 					if ui.Button(c, "标签 "+book.Title).Key("tagbtn-" + book.ID).Disabled(a.busy).Clicked() {
 						a.tagBook = book.ID
 						a.tagDraft = ""
+					}
+					if ui.Button(c, "信息 "+book.Title).Key("meta-" + book.ID).Disabled(a.busy).Clicked() {
+						a.editBook, a.editTitle, a.editAuthor = book.ID, book.Title, book.Author
 					}
 				})
 			})
@@ -888,5 +907,36 @@ func (a *App) importFromURL() {
 		if added {
 			a.window.Update(func() { a.urlDraft = "" })
 		}
+	}()
+}
+
+// saveBookMeta persists a renamed title/author and syncs the book entity.
+func (a *App) saveBookMeta() {
+	id, title, author := a.editBook, strings.TrimSpace(a.editTitle), strings.TrimSpace(a.editAuthor)
+	if id == "" || title == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.UpdateBookMeta(a.ctx, id, title, author)
+		if err == nil {
+			a.kickSync()
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "保存信息失败：" + err.Error()
+				return
+			}
+			for i := range a.books {
+				if a.books[i].ID == id {
+					a.books[i].Title, a.books[i].Author = title, author
+				}
+			}
+			a.editBook = ""
+			a.status = "已保存《" + title + "》。"
+		})
 	}()
 }
