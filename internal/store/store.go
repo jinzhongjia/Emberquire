@@ -212,6 +212,49 @@ func (s *Store) SectionText(ctx context.Context, bookID, chunkID string) (string
 	return strings.ReplaceAll(text, "\u200b", ""), nil
 }
 
+// UpdateBookMeta renames a book and enqueues a book upsert in the same
+// transaction so the new title/author replicates to other devices.
+func (s *Store) UpdateBookMeta(ctx context.Context, id, title, author string) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return errors.New("书名不能为空")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE books SET title = ?, author = ?, hlc = ? WHERE id = ? AND deleted = 0", title, author, hlc, id)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		if err == nil {
+			err = sql.ErrNoRows
+		}
+		return err
+	}
+	var book core.Book
+	var added int64
+	var cover string
+	if err := tx.QueryRowContext(ctx, "SELECT id, hash, format, path, size, title, author, COALESCE(cover_path, ''), added_at FROM books WHERE id = ?", id).Scan(&book.ID, &book.Hash, &book.Format, &book.Path, &book.Size, &book.Title, &book.Author, &cover, &added); err != nil {
+		return err
+	}
+	book.Cover = cover
+	book.AddedAt = time.UnixMilli(added).UTC()
+	if err := markEntity(ctx, tx, "book", id, hlc); err != nil {
+		return err
+	}
+	if err := enqueue(ctx, tx, "book", id, hlc, "upsert", book); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // ProgressByBook returns percent read (0–1) per book that has state.
 func (s *Store) ProgressByBook(ctx context.Context) (map[string]float64, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT book_id, percent FROM reading_state")

@@ -337,3 +337,39 @@ func TestTags(t *testing.T) {
 		t.Fatal("tag not removed")
 	}
 }
+
+func TestUpdateBookMetaEnqueuesUpsert(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	book := core.Book{ID: "b1", Hash: "h1", Format: "epub", Path: "x", Size: 3, Title: "Old", Author: "A", AddedAt: time.Now()}
+	if _, err := s.AddBook(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateBookMeta(ctx, "b1", "New", "B"); err != nil {
+		t.Fatal(err)
+	}
+	books, _ := s.Books(ctx)
+	if books[0].Title != "New" || books[0].Author != "B" {
+		t.Fatalf("book: %+v", books[0])
+	}
+	ops, _ := s.Outbox(ctx, 50)
+	var last *OutboxOp
+	for i := range ops {
+		if ops[i].Entity == "book" {
+			last = &ops[i]
+		}
+	}
+	if last == nil || last.Kind != "upsert" {
+		t.Fatalf("ops: %+v", ops)
+	}
+	if err := s.UpdateBookMeta(ctx, "b1", "  ", "B"); err == nil {
+		t.Fatal("accepted empty title")
+	}
+	if err := s.UpdateBookMeta(ctx, "missing", "T", ""); err == nil {
+		t.Fatal("updated missing book")
+	}
+}
