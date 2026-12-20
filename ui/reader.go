@@ -87,7 +87,9 @@ func (a *App) readerView(c *ui.Context) {
 	})
 }
 
-func (a *App) openBook(id string) {
+func (a *App) openBook(id string) { a.openBookAt(id, -1) }
+
+func (a *App) openBookAt(id string, index int) {
 	if a.busy {
 		return
 	}
@@ -96,6 +98,9 @@ func (a *App) openBook(id string) {
 	go func() {
 		defer a.jobs.Done()
 		session, err := render.Open(a.ctx, a.library, a.storage, id)
+		if err == nil && index >= 0 {
+			err = session.Move(a.ctx, min(index, session.Count-1))
+		}
 		var marks []core.Bookmark
 		if err == nil {
 			a.active.Store(session)

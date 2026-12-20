@@ -30,6 +30,8 @@ type App struct {
 	webview *mygo.WebView
 	panel   string
 	marks   []core.Bookmark
+	hits    []core.SearchHit
+	search  bool
 	active  atomic.Pointer[render.Session]
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -83,11 +85,25 @@ func (a *App) view(c *ui.Context) {
 		ui.Text(c, "本地优先 · 你的阅读书库").TextColor(c.Theme().TextMuted)
 		ui.Row(c).Gap(16).Children(func() {
 			ui.TextInput(c, &a.query).Placeholder("搜索书名").Label("搜索").Width(360)
+			if ui.Button(c, "全文搜索").Key("search").Disabled(a.busy || a.search || strings.TrimSpace(a.query) == "").Clicked() {
+				a.searchAll()
+			}
 			if ui.PrimaryButton(c, "导入书籍").Disabled(a.busy).Clicked() {
 				a.importBooks()
 			}
 		})
 		ui.Textf(c, "%d 本书 · EPUB / PDF", len(a.books))
+		if a.search {
+			ui.Text(c, "正在搜索全文…").TextColor(c.Theme().TextMuted)
+		}
+		for i, hit := range a.hits {
+			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, hit.Book.Title+" · "+hit.Snippet)
+				if ui.Button(c, "打开 "+hit.Book.Title).Key(fmt.Sprintf("hit-%d", i)).Disabled(a.busy).Clicked() {
+					a.openBookAt(hit.Book.ID, hit.Index())
+				}
+			})
+		}
 		if len(a.books) == 0 {
 			ui.Text(c, "书架还是空的，导入第一本书开始。 ").FontSize(20)
 			ui.Text(c, "支持 EPUB 章节阅读与 PDF 逐页阅读，进度保存在本机。").TextColor(c.Theme().TextMuted)
@@ -123,6 +139,30 @@ func (a *App) view(c *ui.Context) {
 			ui.Text(c, a.status)
 		}
 	})
+}
+
+func (a *App) searchAll() {
+	query := strings.TrimSpace(a.query)
+	if query == "" || a.search {
+		return
+	}
+	a.search = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		hits, err := a.storage.Search(a.ctx, query)
+		a.window.Update(func() {
+			a.search = false
+			if err != nil {
+				a.status = "搜索失败：" + err.Error()
+				return
+			}
+			a.hits = hits
+			if len(hits) == 0 {
+				a.status = "全文没有找到「" + query + "」"
+			}
+		})
+	}()
 }
 
 func (a *App) coverFor(book core.Book) ui.ImageSource {
