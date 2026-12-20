@@ -85,6 +85,40 @@ func (s *Store) DeleteShelf(ctx context.Context, id string) error {
 	}{id}); err != nil {
 		return err
 	}
+	// Cascade: delete each membership so the removal propagates.
+	rows, err := tx.QueryContext(ctx, "SELECT book_id FROM shelf_items WHERE shelf_id = ? AND deleted = 0", id)
+	if err != nil {
+		return err
+	}
+	var members []string
+	for rows.Next() {
+		var bookID string
+		if err := rows.Scan(&bookID); err != nil {
+			rows.Close()
+			return err
+		}
+		members = append(members, bookID)
+	}
+	rows.Close()
+	for _, bookID := range members {
+		itemHLC, err := revision(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE shelf_items SET deleted = 1, hlc = ? WHERE shelf_id = ? AND book_id = ?", itemHLC, id, bookID); err != nil {
+			return err
+		}
+		entityID := shelfItemID(id, bookID)
+		if err := markEntity(ctx, tx, "shelf_item", entityID, itemHLC); err != nil {
+			return err
+		}
+		if err := enqueue(ctx, tx, "shelf_item", entityID, itemHLC, "delete", struct {
+			ShelfID string `json:"shelfId"`
+			BookID  string `json:"bookId"`
+		}{id, bookID}); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
