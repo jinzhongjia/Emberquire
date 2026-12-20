@@ -1,0 +1,23 @@
+:root {
+  color-scheme: light dark;
+  font-family: Georgia, "Songti SC", serif;
+  line-height: 1.8;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 48rem;
+  margin: 4rem auto;
+  padding: 2rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

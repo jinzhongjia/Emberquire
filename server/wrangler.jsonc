@@ -1,0 +1,7 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "emberquire-sync",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-18",
+  "observability": { "enabled": true }
+}
