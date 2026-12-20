@@ -37,6 +37,46 @@ func (s *Store) AddBookmark(ctx context.Context, bookID string, loc core.Locator
 	return mark, tx.Commit()
 }
 
+// RenameBookmark updates a bookmark label and replicates the change.
+func (s *Store) RenameBookmark(ctx context.Context, id, label string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	hlc, err := revision(ctx, tx)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE bookmarks SET label = ?, hlc = ? WHERE id = ? AND deleted = 0", label, hlc, id)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		if err == nil {
+			err = sql.ErrNoRows
+		}
+		return err
+	}
+	var mark core.Bookmark
+	var data string
+	var created int64
+	if err := tx.QueryRowContext(ctx, "SELECT id, book_id, locator, label, created_at FROM bookmarks WHERE id = ?", id).Scan(&mark.ID, &mark.BookID, &data, &mark.Label, &created); err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(data), &mark.Locator); err != nil {
+		return err
+	}
+	mark.CreatedAt = time.UnixMilli(created).UTC()
+	if err := markEntity(ctx, tx, "bookmark", id, hlc); err != nil {
+		return err
+	}
+	if err := enqueue(ctx, tx, "bookmark", id, hlc, "upsert", mark); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) Bookmarks(ctx context.Context, bookID string) ([]core.Bookmark, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT id, book_id, locator, label, created_at FROM bookmarks WHERE book_id = ? AND deleted = 0 ORDER BY created_at, id", bookID)
 	if err != nil {

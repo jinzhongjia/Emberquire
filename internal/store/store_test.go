@@ -373,3 +373,39 @@ func TestUpdateBookMetaEnqueuesUpsert(t *testing.T) {
 		t.Fatal("updated missing book")
 	}
 }
+
+func TestRenameBookmark(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.AddBook(ctx, core.Book{ID: "b1", Hash: "hb1", Format: "epub", Path: "x", Size: 1, Title: "T", AddedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	mark, err := s.AddBookmark(ctx, "b1", core.Locator{Kind: "epub", SpineIndex: 2}, "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameBookmark(ctx, mark.ID, "new"); err != nil {
+		t.Fatal(err)
+	}
+	marks, _ := s.Bookmarks(ctx, "b1")
+	if marks[0].Label != "new" {
+		t.Fatalf("mark: %+v", marks[0])
+	}
+	ops, _ := s.Outbox(ctx, 50)
+	found := false
+	for _, op := range ops {
+		if op.Entity == "bookmark" && op.Kind == "upsert" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no bookmark upsert op")
+	}
+	if err := s.RenameBookmark(ctx, "missing", "x"); err == nil {
+		t.Fatal("renamed missing bookmark")
+	}
+}
