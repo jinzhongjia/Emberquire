@@ -447,12 +447,13 @@ func (a *App) askAI() {
 	if session == nil || question == "" || a.aiBusy {
 		return
 	}
-	cfg := ai.Config{BaseURL: a.aiBase, Model: a.aiModel, APIKey: a.aiKey}
+	cfg := ai.Config{BaseURL: a.aiBase, Model: a.aiModel, APIKey: a.aiKey, EmbedModel: a.aiEmbed}
 	chunkID := strconv.Itoa(session.Position())
 	a.busy, a.aiBusy = true, true
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
+		contextText := a.retrieveContext(session.Book.ID, chunkID, question, cfg)
 		var err error
 		convID := a.convID
 		if convID == "" {
@@ -471,9 +472,8 @@ func (a *App) askAI() {
 		}
 		var answer string
 		if err == nil {
-			contextText := ""
-			if len(history) == 0 {
-				contextText, _ = a.storage.SectionText(a.ctx, session.Book.ID, chunkID)
+			if len(history) > 0 {
+				contextText = "" // only the first turn carries book context
 			}
 			history = append(history, ai.Turn{Role: "user", Content: question})
 			answer, err = cfg.Chat(a.ctx, contextText, history)
@@ -499,6 +499,80 @@ func (a *App) askAI() {
 			a.status = "AI 已回答"
 		})
 	}()
+}
+
+// retrieveContext picks the book context for an AI question: with an
+// embedding model it indexes every section once, then returns the
+// top-4 sections similar to the question; otherwise the current section.
+func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) string {
+	current, _ := a.storage.SectionText(a.ctx, bookID, chunkID)
+	if cfg.EmbedModel == "" {
+		return current
+	}
+	vectors, err := a.storage.EmbeddingsFor(a.ctx, bookID, cfg.EmbedModel)
+	if err != nil {
+		return current
+	}
+	chunks, _ := a.storage.ChunkIDs(a.ctx, bookID)
+	var missing []string
+	for _, id := range chunks {
+		if _, ok := vectors[id]; !ok {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		a.window.Update(func() {
+			if a.ctx.Err() == nil {
+				a.status = fmt.Sprintf("正在建立向量索引（%d 节）…", len(missing))
+			}
+		})
+		for start := 0; start < len(missing); start += 32 {
+			batch := missing[start:min(start+32, len(missing))]
+			texts := make([]string, 0, len(batch))
+			for _, id := range batch {
+				text, terr := a.storage.SectionText(a.ctx, bookID, id)
+				if terr != nil || text == "" {
+					continue
+				}
+				texts = append(texts, text[:min(len(text), 4000)])
+			}
+			if len(texts) == 0 {
+				break
+			}
+			vecs, verr := cfg.Embed(a.ctx, texts)
+			if verr != nil {
+				return current
+			}
+			j := 0
+			for _, id := range batch {
+				text, terr := a.storage.SectionText(a.ctx, bookID, id)
+				if terr != nil || text == "" {
+					continue
+				}
+				if j < len(vecs) && len(vecs[j]) > 0 {
+					_ = a.storage.SaveEmbedding(a.ctx, bookID, id, cfg.EmbedModel, vecs[j])
+				}
+				j++
+			}
+		}
+		vectors, _ = a.storage.EmbeddingsFor(a.ctx, bookID, cfg.EmbedModel)
+	}
+	qvec, err := cfg.Embed(a.ctx, []string{question})
+	if err != nil || len(qvec) == 0 {
+		return current
+	}
+	var b strings.Builder
+	for _, id := range ai.TopK(qvec[0], vectors, 4) {
+		text, terr := a.storage.SectionText(a.ctx, bookID, id)
+		if terr != nil || text == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "—— 节选 %s ——\n%s\n\n", id, text)
+	}
+	if b.Len() == 0 {
+		return current
+	}
+	return b.String()
 }
 
 func (a *App) addNote() {

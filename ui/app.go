@@ -49,6 +49,7 @@ type App struct {
 	bookSearch   bool
 	aiBase       string
 	aiModel      string
+	aiEmbed      string
 	aiKey        string
 	aiQuestion   string
 	aiBusy       bool
