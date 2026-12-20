@@ -74,6 +74,22 @@ func (s *Store) DeviceID(ctx context.Context) (string, error) {
 	return device, tx.Commit()
 }
 
+// MarkBookLocal records that a previously cloud-only book now has its
+// file on this device. Device-local state only — nothing is enqueued.
+func (s *Store) MarkBookLocal(ctx context.Context, id, path string, size int64) error {
+	result, err := s.db.ExecContext(ctx, "UPDATE books SET path = ?, size = ? WHERE id = ?", path, size, id)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		if err == nil {
+			err = sql.ErrNoRows
+		}
+		return err
+	}
+	return nil
+}
+
 // Cursor returns the highest server seq applied locally.
 func (s *Store) Cursor(ctx context.Context) (int64, error) {
 	var raw string
