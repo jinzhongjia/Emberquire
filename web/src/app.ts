@@ -1,8 +1,13 @@
 // Emberquire web shelf: code-login against the sync worker, then pull the
 // operation log and render book/progress entities. E2EE payloads are
 // shown as "已加密" (decryption is not wired yet).
+import { EpubBook } from "./epub";
+
 type Book = { id: string; title: string; author: string; format: string; hash: string; size: number; encrypted?: boolean };
 type Session = { base: string; access: string; refresh: string; device: string };
+
+type Reader = { kind: "epub"; book: EpubBook; index: number } | { kind: "text"; pages: string[]; index: number };
+let reader: Reader | null = null;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const note = (msg: string) => ($("status").textContent = msg);
@@ -132,6 +137,12 @@ async function refresh() {
         btn.textContent = "下载";
         btn.onclick = () => void downloadBook(book);
         li.append(btn);
+        if (book.format === "epub" || book.format === "txt") {
+          const read = document.createElement("button");
+          read.textContent = "在线阅读";
+          read.onclick = () => void openReader(book);
+          li.append(read);
+        }
       } else {
         li.classList.add("encrypted");
       }
@@ -184,6 +195,87 @@ async function login() {
   saveSession({ base, access: data.access_token, refresh: data.refresh_token, device });
   showShelf();
 }
+
+async function fetchBookBytes(book: Book): Promise<ArrayBuffer | null> {
+  const s = state.session!;
+  const resp = await fetch(`${s.base}/books/${book.hash}`, {
+    headers: { Authorization: `Bearer ${s.access}` },
+  });
+  if (!resp.ok) {
+    note(`下载失败：${resp.status}`);
+    return null;
+  }
+  return resp.arrayBuffer();
+}
+
+async function openReader(book: Book) {
+  note(`正在加载《${book.title}》…`);
+  const bytes = await fetchBookBytes(book);
+  if (!bytes) return;
+  try {
+    if (book.format === "epub") {
+      const epub = await EpubBook.open(bytes);
+      reader = { kind: "epub", book: epub, index: 0 };
+    } else {
+      const text = decodeText(bytes);
+      reader = { kind: "text", pages: text.split(/\n\s*\n/).filter((p) => p.trim()), index: 0 };
+    }
+  } catch (err) {
+    note(`无法打开：${err}`);
+    return;
+  }
+  $("shelf").hidden = true;
+  $("reader").hidden = false;
+  showPage();
+}
+
+function decodeText(bytes: ArrayBuffer): string {
+  const raw = new Uint8Array(bytes);
+  for (const label of ["utf-8", "utf-16", "gb18030"]) {
+    try {
+      const text = new TextDecoder(label as never, { fatal: true }).decode(raw);
+      if (text.trim()) return text;
+    } catch {
+      // try the next encoding
+    }
+  }
+  return new TextDecoder().decode(raw);
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+function showPage() {
+  if (!reader) return;
+  const frame = $("reader-page") as HTMLIFrameElement;
+  const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
+  if (reader.kind === "epub") {
+    frame.srcdoc = reader.book.chapter(reader.index);
+  } else {
+    frame.srcdoc = `<!doctype html><html><body style="max-width:46rem;margin:0 auto;padding:2rem;font:19px/1.9 Georgia,serif"><p>${esc(reader.pages[reader.index] ?? "").replace(/\n/g, "<br>")}</p></body></html>`;
+  }
+  $("reader-pos").textContent = `${reader.index + 1} / ${total}`;
+  ($("reader-prev") as HTMLButtonElement).disabled = reader.index === 0;
+  ($("reader-next") as HTMLButtonElement).disabled = reader.index + 1 >= total;
+}
+
+function moveReader(delta: number) {
+  if (!reader) return;
+  const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
+  reader.index = Math.max(0, Math.min(total - 1, reader.index + delta));
+  showPage();
+}
+
+function closeReader() {
+  if (reader?.kind === "epub") reader.book.close();
+  reader = null;
+  ($("reader-page") as HTMLIFrameElement).srcdoc = "";
+  $("reader").hidden = true;
+  $("shelf").hidden = false;
+}
+
+$("reader-back").onclick = () => closeReader();
+$("reader-prev").onclick = () => moveReader(-1);
+$("reader-next").onclick = () => moveReader(1);
 
 function showShelf() {
   $("login").hidden = true;

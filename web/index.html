@@ -30,6 +30,15 @@
         </div>
         <ul id="books"></ul>
       </section>
+      <section id="reader" hidden>
+        <div class="row">
+          <button id="reader-back">返回书架</button>
+          <button id="reader-prev">上一章</button>
+          <span id="reader-pos"></span>
+          <button id="reader-next">下一章</button>
+        </div>
+        <iframe id="reader-page" sandbox="" referrerpolicy="no-referrer"></iframe>
+      </section>
     </main>
     <script type="module" src="/src/app.ts"></script>
   </body>

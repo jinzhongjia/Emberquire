@@ -16,3 +16,11 @@ button:hover { background: #8881; }
 #books .title { font-weight: 600; }
 #books .sub { font-size: 13px; opacity: 0.65; }
 #books .encrypted { opacity: 0.5; }
+
+#reader-page {
+  width: 100%;
+  height: 70vh;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 8px;
+  background: #fff;
+}
