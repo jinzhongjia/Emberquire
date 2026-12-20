@@ -305,3 +305,35 @@ func TestConversations(t *testing.T) {
 		t.Fatalf("messages: %+v", msgs)
 	}
 }
+
+func TestTags(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := core.Book{ID: "book-t", Hash: "hash-t", Format: "epub", Path: "books/t.epub", Title: "T", AddedAt: time.Now()}
+	if _, err := s.AddBook(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TagBook(ctx, book.ID, "科幻"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.TagBook(ctx, book.ID, "科幻"); err != nil {
+		t.Fatal(err) // idempotent
+	}
+	if err := s.TagBook(ctx, book.ID, "bad:tag"); err == nil {
+		t.Fatal("colon tag accepted")
+	}
+	tags, _ := s.TagsFor(ctx, book.ID)
+	if len(tags[book.ID]) != 1 || tags[book.ID][0] != "科幻" {
+		t.Fatalf("tags: %v", tags)
+	}
+	if err := s.UntagBook(ctx, book.ID, "科幻"); err != nil {
+		t.Fatal(err)
+	}
+	tags, _ = s.TagsFor(ctx, book.ID)
+	if len(tags[book.ID]) != 0 {
+		t.Fatal("tag not removed")
+	}
+}

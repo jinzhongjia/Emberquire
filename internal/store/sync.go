@@ -206,6 +206,10 @@ func applyOp(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
 		if err := applyShelfItem(ctx, tx, op); err != nil {
 			return err
 		}
+	case "tag":
+		if err := applyTag(ctx, tx, op); err != nil {
+			return err
+		}
 	case "setting":
 		if err := applySetting(ctx, tx, op); err != nil {
 			return err
