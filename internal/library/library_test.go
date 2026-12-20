@@ -21,7 +21,7 @@ func TestImportAndDeduplicate(t *testing.T) {
 	defer s.Close()
 	lib := New(root, s)
 	path := filepath.Join(t.TempDir(), "测试.PDF")
-	content := []byte("%PDF-1.7\nimport fixture\n%%EOF\n")
+	content := testutil.PDF()
 	if err := os.WriteFile(path, content, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestImportAndDeduplicate(t *testing.T) {
 		t.Fatalf("books: %v, %v", books, err)
 	}
 	book := books[0]
-	if book.Title != "测试" || book.Format != "pdf" || len(book.Hash) != 64 {
+	if book.Title != "Offline Reading" || book.Author != "Test Author" || book.Format != "pdf" || len(book.Hash) != 64 {
 		t.Fatalf("metadata: %+v", book)
 	}
 	copied, err := os.ReadFile(filepath.Join(root, book.Path))

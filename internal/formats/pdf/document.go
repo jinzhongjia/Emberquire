@@ -1,0 +1,119 @@
+package pdf
+
+import (
+	"context"
+	"errors"
+	"image"
+	"image/draw"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/references"
+	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/webassembly"
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
+)
+
+type Document struct {
+	Pages    int
+	Title    string
+	Author   string
+	mu       sync.Mutex
+	pool     pdfium.Pool
+	instance pdfium.Pdfium
+	ref      references.FPDF_DOCUMENT
+	cancel   context.CancelFunc
+	closed   bool
+}
+
+func Open(ctx context.Context, reader io.ReadSeeker, size int64) (*Document, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(30*time.Second, cancel)
+	defer timer.Stop()
+	config := wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).WithMemoryLimitPages(4096).WithCloseOnContextDone(true)
+	pool, err := webassembly.Init(webassembly.Config{Context: ctx, MaxIdle: 1, MaxTotal: 1, FSConfig: wazero.NewFSConfig(), RuntimeConfig: config})
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	doc := &Document{pool: pool, cancel: cancel}
+	instance, err := pool.GetInstance(30 * time.Second)
+	if err != nil {
+		doc.Close()
+		return nil, err
+	}
+	doc.instance = instance
+	opened, err := instance.OpenDocument(&requests.OpenDocument{FileReader: reader, FileReaderSize: size})
+	if err != nil {
+		doc.Close()
+		return nil, err
+	}
+	doc.ref = opened.Document
+	count, err := instance.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.ref})
+	if err != nil {
+		doc.Close()
+		return nil, err
+	}
+	if count.PageCount < 1 {
+		doc.Close()
+		return nil, errors.New("PDF has no pages")
+	}
+	doc.Pages = count.PageCount
+	meta, err := instance.GetMetaData(&requests.GetMetaData{Document: doc.ref})
+	if err != nil {
+		doc.Close()
+		return nil, err
+	}
+	for _, tag := range meta.Tags {
+		switch tag.Tag {
+		case "Title":
+			doc.Title = tag.Value
+		case "Author":
+			doc.Author = tag.Value
+		}
+	}
+	return doc, nil
+}
+
+func (d *Document) Render(index int) (image.Image, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return nil, errors.New("PDF is closed")
+	}
+	if index < 0 || index >= d.Pages {
+		return nil, errors.New("PDF page outside document")
+	}
+	timer := time.AfterFunc(30*time.Second, d.cancel)
+	defer timer.Stop()
+	result, err := d.instance.RenderPageInPixels(&requests.RenderPageInPixels{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: d.ref, Index: index}}, Width: 1400, Height: 1800})
+	if err != nil {
+		return nil, err
+	}
+	defer result.Cleanup()
+	img := image.NewRGBA(result.Result.Image.Bounds())
+	draw.Draw(img, img.Bounds(), result.Result.Image, result.Result.Image.Bounds().Min, draw.Src)
+	return img, nil
+}
+
+func (d *Document) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return nil
+	}
+	d.closed = true
+	d.cancel()
+	var err error
+	if d.instance != nil {
+		err = d.instance.Close()
+	}
+	if d.pool != nil {
+		err = errors.Join(err, d.pool.Close())
+	}
+	return err
+}

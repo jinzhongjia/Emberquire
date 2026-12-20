@@ -73,8 +73,21 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 			title = publication.Title
 		}
 		author = publication.Author
-	} else if err := pdf.Validate(temp, size); err != nil {
-		return false, err
+	} else {
+		if err := pdf.Validate(temp, size); err != nil {
+			return false, err
+		}
+		doc, err := pdf.Open(ctx, temp, size)
+		if err != nil {
+			return false, err
+		}
+		if strings.TrimSpace(doc.Title) != "" {
+			title = strings.TrimSpace(doc.Title)
+		}
+		author = strings.TrimSpace(doc.Author)
+		if err := doc.Close(); err != nil {
+			return false, err
+		}
 	}
 	if err := temp.Sync(); err != nil {
 		return false, err
