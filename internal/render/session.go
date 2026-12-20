@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"emberquire/internal/core"
 	"emberquire/internal/formats/cbr"
@@ -46,6 +47,7 @@ type Session struct {
 	text    *text.Document
 	storage *store.Store
 	closed  bool
+	timedAt time.Time
 }
 
 func Open(ctx context.Context, lib *library.Library, storage *store.Store, id string) (*Session, error) {
@@ -53,7 +55,7 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 	if err != nil {
 		return nil, err
 	}
-	session := &Session{Book: book, Token: strings.ToLower(ulid.Make().String()), file: file, storage: storage}
+	session := &Session{Book: book, Token: strings.ToLower(ulid.Make().String()), file: file, storage: storage, timedAt: time.Now()}
 	scale, _ := strconv.ParseFloat(setting(ctx, storage, "reader.font_scale"), 64)
 	session.CSS = ReaderCSS(scale, setting(ctx, storage, "reader.theme"))
 	info, err := file.Stat()
@@ -192,7 +194,26 @@ func (s *Session) Move(ctx context.Context, index int) error {
 		return err
 	}
 	s.index = index
+	s.flushReading()
 	return nil
+}
+
+// flushReading banks elapsed reading time into the local stats table.
+// Called under s.mu; a flush every Move keeps loss small on crash.
+func (s *Session) flushReading() {
+	if s.storage == nil || s.timedAt.IsZero() {
+		return
+	}
+	elapsed := time.Since(s.timedAt)
+	const maxSlice = 8 * time.Hour
+	if elapsed < time.Second {
+		return
+	}
+	if elapsed > maxSlice {
+		elapsed = maxSlice
+	}
+	s.timedAt = time.Now()
+	_ = s.storage.RecordReading(context.Background(), s.Book.ID, int64(elapsed/time.Second))
 }
 
 func (s *Session) Close() error {
@@ -202,6 +223,7 @@ func (s *Session) Close() error {
 		return nil
 	}
 	s.closed = true
+	s.flushReading()
 	var err error
 	if s.pdf != nil {
 		err = s.pdf.Close()

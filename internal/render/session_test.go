@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"emberquire/internal/library"
 	"emberquire/internal/store"
@@ -230,5 +231,31 @@ func TestCBRSession(t *testing.T) {
 	}
 	if err := session.Move(ctx, 1); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSessionBanksReadingTime(t *testing.T) {
+	ctx := context.Background()
+	lib, storage, id := imported(t, "txt", testutil.TXT())
+	session, err := Open(ctx, lib, storage, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.timedAt = time.Now().Add(-90 * time.Second)
+	if err := session.Move(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	session.timedAt = time.Now().Add(-30 * time.Second)
+	session.Close()
+	total, err := storage.ReadingTotal(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total < 115 {
+		t.Fatalf("reading time: %d", total)
+	}
+	stats, err := storage.ReadingStats(ctx)
+	if err != nil || len(stats) != 1 || stats[0].BookID != id {
+		t.Fatalf("stats: %+v %v", stats, err)
 	}
 }

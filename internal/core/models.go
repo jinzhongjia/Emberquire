@@ -131,3 +131,10 @@ type QuoteSel struct {
 	Prefix string `json:"prefix"`
 	Suffix string `json:"suffix"`
 }
+
+// ReadingStat is accumulated local-only reading time for a book.
+type ReadingStat struct {
+	BookID  string
+	Seconds int64
+	Days    int
+}
