@@ -189,6 +189,17 @@ func (s *Store) Books(ctx context.Context) ([]core.Book, error) {
 	return books, rows.Err()
 }
 
+// SectionText returns the indexed text of one chunk (chapter/page) with
+// the inserted CJK separators removed.
+func (s *Store) SectionText(ctx context.Context, bookID, chunkID string) (string, error) {
+	var text string
+	err := s.db.QueryRowContext(ctx, "SELECT text FROM book_fts WHERE book_id = ? AND chunk_id = ?", bookID, chunkID).Scan(&text)
+	if err != nil {
+		return "", err
+	}
+	return strings.ReplaceAll(text, "\u200b", ""), nil
+}
+
 // ProgressByBook returns percent read (0–1) per book that has state.
 func (s *Store) ProgressByBook(ctx context.Context) (map[string]float64, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT book_id, percent FROM reading_state")
