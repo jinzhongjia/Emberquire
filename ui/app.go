@@ -2,8 +2,10 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 	"sync/atomic"
 
 	"emberquire/internal/core"
+	"emberquire/internal/export"
 	"emberquire/internal/library"
 	"emberquire/internal/render"
 	"emberquire/internal/store"
@@ -270,6 +273,9 @@ func (a *App) view(c *ui.Context) {
 			}
 			if ui.PrimaryButton(c, "导入书籍").Disabled(a.busy).Clicked() {
 				a.importBooks()
+			}
+			if ui.Button(c, "导出笔记").Key("export-all").Disabled(a.busy).Clicked() {
+				a.exportAllNotes()
 			}
 			if last := a.lastRead(); last != "" {
 				if ui.Button(c, "继续《"+a.bookTitle(last)+"》").Key("continue").Disabled(a.busy).Clicked() {
@@ -997,4 +1003,32 @@ func (a *App) persistFormat() {
 	if err := a.storage.SetSyncedSetting(a.ctx, "shelf.format", a.formatFilter); err == nil {
 		a.kickSync()
 	}
+}
+
+// exportAllNotes writes a Markdown digest of every book's marks.
+func (a *App) exportAllNotes() {
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: "emberquire-notes.md"})
+	if err != nil || path == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		data, err := export.All(a.ctx, a.storage, a.books)
+		if err == nil && data == "" {
+			err = errors.New("还没有任何书签或笔记")
+		}
+		if err == nil {
+			err = os.WriteFile(path, []byte(data), 0o600)
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "导出失败：" + err.Error()
+				return
+			}
+			a.status = "已导出到 " + path
+		})
+	}()
 }
