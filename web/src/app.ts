@@ -63,8 +63,12 @@ function decodePayload(env: { n?: string; c?: string }): unknown {
   }
 }
 
+type Mark = { label: string };
+const marks = new Map<string, Mark[]>();
+
 async function pullAll(): Promise<Map<string, Book>> {
   const books = new Map<string, Book>();
+  marks.clear();
   let cursor = 0;
   for (;;) {
     const resp = await api<{ ops: any[]; next_seq: number; has_more: boolean }>(
@@ -86,6 +90,15 @@ async function pullAll(): Promise<Map<string, Book>> {
           size: p?.size ?? 0,
           encrypted: p === undefined,
         });
+      } else if ((op.entity === "bookmark" || op.entity === "annotation") && op.kind !== "delete") {
+        const p = decodePayload(op.payload) as any;
+        const bookId = p?.bookId ?? p?.book_id;
+        const label = p?.label ?? p?.note ?? p?.text ?? "";
+        if (bookId && label) {
+          const list = marks.get(bookId) ?? [];
+          list.push({ label });
+          marks.set(bookId, list);
+        }
       } else if (op.entity === "progress" && op.kind !== "delete") {
         const p = decodePayload(op.payload) as any;
         const book = books.get(p?.bookId ?? op.entity_id);
@@ -137,6 +150,21 @@ async function refresh() {
       sub.textContent = `${book.author || "—"} · ${book.format || "?"} · ${(book.size / 1048576).toFixed(1)} MB${pct}`;
       meta.append(title, sub);
       li.append(meta);
+      const bookMarks = marks.get(book.id);
+      if (bookMarks && bookMarks.length > 0) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = `${bookMarks.length} 条书签/笔记`;
+        details.append(summary);
+        const ul = document.createElement("ul");
+        for (const mark of bookMarks) {
+          const item = document.createElement("li");
+          item.textContent = mark.label;
+          ul.append(item);
+        }
+        details.append(ul);
+        li.append(details);
+      }
       if (!book.encrypted && book.hash) {
         const btn = document.createElement("button");
         btn.textContent = "下载";
