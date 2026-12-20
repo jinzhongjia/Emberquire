@@ -125,6 +125,48 @@ describe("sync", () => {
   });
 });
 
+describe("e2ee and device isolation", () => {
+  it("requires encrypted envelopes once e2ee is enabled", async () => {
+    const env = createEnv();
+    const token = await login(env, "e@t.dev", DEVICE);
+    const putKey = await call(env, "/v1/account/key", {
+      method: "PUT",
+      headers: { "content-type": "application/json", ...bearer(token).headers },
+      body: JSON.stringify({ kdf_salt: "c2FsdHNhbHRzYWx0", wrapped_key: "d3JhcHBlZC1rZXk=", key_check: "Y2hlY2tzdW0xMjM0" }),
+    });
+    expect(putKey.status).toBe(200);
+
+    const rejected = await push(env, token, [op(1, { payload: { v: 1, n: "", c: "cGxhaW50ZXh0" } })]);
+    expect(rejected.status).toBe(409);
+    expect(rejected.body.error).toBe("e2ee_required");
+    const pull = await call(env, "/v1/sync/pull?since=0", bearer(token));
+    const out = (await pull.json()) as { ops: unknown[] };
+    expect(out.ops).toEqual([]);
+
+    const accepted = await push(env, token, [op(2)]);
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.next_seq).toBe(1);
+  });
+
+  it("keeps device rows and revocations isolated per account", async () => {
+    const env = createEnv();
+    const tokenA = await login(env, "a@t.dev", DEVICE);
+    const tokenB = await login(env, "b@t.dev", DEVICE);
+    expect((await call(env, "/v1/sync/pull", bearer(tokenA))).status).toBe(200);
+    expect((await call(env, "/v1/sync/pull", bearer(tokenB))).status).toBe(200);
+
+    const other = "01OTHERDEVICE000000000000";
+    const tokenB2 = await login(env, "b@t.dev", other);
+    const revoke = await call(env, `/v1/devices/${DEVICE}/revoke`, {
+      method: "POST",
+      headers: bearer(tokenB2).headers,
+    });
+    expect(revoke.status).toBe(200);
+    expect([401, 403]).toContain((await call(env, "/v1/sync/pull", bearer(tokenB))).status);
+    expect((await call(env, "/v1/sync/pull", bearer(tokenA))).status).toBe(200);
+  });
+});
+
 describe("devices", () => {
   it("lists devices and revokes another device", async () => {
     const env = createEnv();

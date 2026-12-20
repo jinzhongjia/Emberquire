@@ -45,6 +45,19 @@ syncRoutes.post("/push", zValidator("json", PushBody), async (c) => {
     .first<{ revoked: number }>();
   if (!dev || dev.revoked) return c.json({ error: "device_revoked" }, 403);
 
+  for (const op of body.ops) {
+    if (op.device_id !== user.deviceId || !op.hlc.endsWith(`@${user.deviceId}`)) {
+      return c.json({ error: "device_mismatch" }, 403);
+    }
+  }
+  const account = await db
+    .prepare("SELECT e2ee FROM users WHERE id = ?")
+    .bind(user.id)
+    .first<{ e2ee: number }>();
+  if ((account?.e2ee ?? 0) !== 0 && body.ops.some((op) => op.payload.n === "")) {
+    return c.json({ error: "e2ee_required" }, 409);
+  }
+
   const row = await db
     .prepare("SELECT seq FROM sync_seqs WHERE user_id = ?")
     .bind(user.id)
@@ -105,8 +118,8 @@ syncRoutes.post("/push", zValidator("json", PushBody), async (c) => {
     .run();
 
   await db
-    .prepare("UPDATE devices SET last_seq = MAX(last_seq, ?), last_seen_at = ? WHERE id = ?")
-    .bind(seq, now, body.device_id)
+    .prepare("UPDATE devices SET last_seq = MAX(last_seq, ?), last_seen_at = ? WHERE id = ? AND user_id = ?")
+    .bind(seq, now, body.device_id, user.id)
     .run();
 
   if (c.env.LIVE) {

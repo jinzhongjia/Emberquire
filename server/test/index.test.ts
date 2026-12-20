@@ -30,6 +30,32 @@ describe("auth", () => {
     expect(body.has_more).toBe(false);
   });
 
+  it("refuses to issue codes without email delivery unless dev mode is explicit", async () => {
+    const env = createEnv({ DEV_CODES: "" });
+    const resp = await call(env, "/v1/auth/code", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "u@t.dev" }),
+    });
+    expect(resp.status).toBe(503);
+    const body = (await resp.json()) as Record<string, unknown>;
+    expect(body.error).toBe("email_not_configured");
+    expect(body.dev_code).toBeUndefined();
+  });
+
+  it("limits login code requests per email even without the RATE binding", async () => {
+    const env = createEnv();
+    const request = (email: string) =>
+      call(env, "/v1/auth/code", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+    for (let i = 0; i < 5; i++) expect((await request("rate@t.dev")).status).toBe(200);
+    expect((await request("rate@t.dev")).status).toBe(429);
+    expect((await request("other@t.dev")).status).toBe(200);
+  });
+
   it("rejects a wrong code", async () => {
     const env = createEnv();
     await call(env, "/v1/auth/code", {

@@ -1,11 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import worker from "../src/index";
 import type { Env } from "../src/index";
 
 const MIGRATIONS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "migrations");
+const MIGRATION_FILES = readdirSync(MIGRATIONS_DIR).filter((name) => name.endsWith(".sql")).sort();
 
 class FakePrepared {
   constructor(private db: DatabaseSync, private query: string, private params: unknown[] = []) {}
@@ -34,7 +35,7 @@ class FakePrepared {
 
 function createD1(): D1Database {
   const db = new DatabaseSync(":memory:");
-  for (const file of ["0001_init.sql"]) {
+  for (const file of MIGRATION_FILES) {
     db.exec(readFileSync(path.join(MIGRATIONS_DIR, file), "utf8"));
   }
   const api = {
@@ -111,9 +112,9 @@ class FakeR2 implements Partial<R2Bucket> {
   }
 }
 
-export function createEnv(): Env & { db: DatabaseSync } {
+export function createEnv(overrides: Partial<Env> = {}): Env & { db: DatabaseSync } {
   const db = new DatabaseSync(":memory:");
-  for (const file of ["0001_init.sql"]) {
+  for (const file of MIGRATION_FILES) {
     db.exec(readFileSync(path.join(MIGRATIONS_DIR, file), "utf8"));
   }
   const d1 = {
@@ -123,7 +124,7 @@ export function createEnv(): Env & { db: DatabaseSync } {
       return { count: 0, duration: 0 };
     },
   } as unknown as D1Database;
-  return { DB: d1, BUCKET: new FakeR2() as R2Bucket, db };
+  return { DB: d1, BUCKET: new FakeR2() as R2Bucket, DEV_CODES: "1", ...overrides, db } as Env & { db: DatabaseSync };
 }
 
 const ctx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;

@@ -107,3 +107,14 @@ func TestShelfSortModes(t *testing.T) {
 		t.Fatalf("cycle reset: %q", a.sortBy)
 	}
 }
+
+func TestE2EELockedAccountDoesNotStartPlaintextSync(t *testing.T) {
+	a := &App{e2eeEnabled: true}
+	a.startSync()
+	if a.engine.Load() != nil || a.syncCancel != nil {
+		t.Fatal("sync engine started without unlocking E2EE")
+	}
+	if !strings.Contains(a.status, "解锁") {
+		t.Fatalf("status: %q", a.status)
+	}
+}

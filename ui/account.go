@@ -182,16 +182,32 @@ func (a *App) verifyCode() {
 				a.codeSent, a.syncCode = false, ""
 				a.client = nil
 				a.devices = nil
-				a.checkE2EE()
-				a.startSync()
-				a.status = "已登录，同步已在后台启动。"
+				a.e2eeChecked, a.e2eeEnabled, a.syncKey = false, false, nil
+				a.prepareSync()
+				a.status = "已登录，正在准备同步…"
 			}
 		})
 	}()
 }
 
-// startSync (re)creates the engine and runs it in the background.
+// stopSync halts the background sync loop and detaches the engine.
+func (a *App) stopSync() {
+	if a.syncCancel != nil {
+		a.syncCancel()
+		a.syncCancel = nil
+	}
+	a.engine.Store(nil)
+}
+
+// startSync (re)creates the engine and runs it in the background. It
+// refuses to run while the account is known to require E2EE but no key
+// has been unlocked, so plaintext ops are never pushed to an E2EE account.
 func (a *App) startSync() {
+	if a.e2eeEnabled && a.syncKey == nil {
+		a.stopSync()
+		a.status = "端到端加密已启用，请先在账号页输入口令解锁。"
+		return
+	}
 	if a.syncCancel != nil {
 		a.syncCancel()
 	}
@@ -231,7 +247,11 @@ func (a *App) kickSync() {
 func (a *App) syncNow() {
 	engine := a.engine.Load()
 	if engine == nil {
-		a.status = "尚未登录同步账号。"
+		if a.e2eeEnabled && a.syncKey == nil {
+			a.status = "端到端加密已启用，请先在账号页输入口令解锁再同步。"
+		} else {
+			a.status = "尚未登录同步账号。"
+		}
 		return
 	}
 	a.busy, a.status = true, "正在同步…"
@@ -474,9 +494,10 @@ func (a *App) saveAIConfig() {
 	}()
 }
 
-// checkE2EE fetches the wrapped-key record to learn whether the account
-// has E2EE enabled. Runs in the background.
-func (a *App) checkE2EE() {
+// prepareSync fetches the wrapped-key record first and only starts the
+// sync engine in plaintext mode when the account is not E2EE-protected.
+// For E2EE accounts the engine stays stopped until the user unlocks a key.
+func (a *App) prepareSync() {
 	client := a.syncClient()
 	if client == nil {
 		return
@@ -491,10 +512,17 @@ func (a *App) checkE2EE() {
 			}
 			a.e2eeChecked = true
 			if err != nil {
-				a.status = "读取加密状态失败：" + err.Error()
+				a.stopSync()
+				a.status = "读取加密状态失败，暂不同步：" + err.Error()
 				return
 			}
 			a.e2eeEnabled = info.E2EE != 0
+			if a.e2eeEnabled && a.syncKey == nil {
+				a.stopSync()
+				a.status = "端到端加密已启用，请在账号页输入口令解锁后同步。"
+				return
+			}
+			a.startSync()
 		})
 	}()
 }
@@ -513,6 +541,7 @@ func (a *App) e2ee() {
 		defer a.jobs.Done()
 		info, err := client.GetKey(a.ctx)
 		var key *esync.Key
+		existingKey := err == nil && info.E2EE != 0
 		if err == nil && info.E2EE != 0 {
 			salt, derr := base64.StdEncoding.DecodeString(info.KDFSalt)
 			if derr != nil {
@@ -566,9 +595,13 @@ func (a *App) e2ee() {
 			}
 			a.syncKey = key
 			a.passphrase = ""
-			a.e2eeEnabled = true
+			a.e2eeChecked, a.e2eeEnabled = true, true
 			a.startSync() // restart the loop with the key
-			a.status = "端到端加密已就绪，后续同步内容对服务器不可读。"
+			if existingKey {
+				a.status = "端到端加密已解锁，同步已恢复（仅元数据与笔记加密，书籍文件不加密）。"
+			} else {
+				a.status = "端到端加密已启用：此后同步的元数据与笔记加密，书籍文件不加密。"
+			}
 		})
 	}()
 }
@@ -590,7 +623,6 @@ func (a *App) loadSyncState() {
 	a.aiEmbed, _ = a.storage.Setting(a.ctx, "ai.embed_model")
 	a.aiKey, _ = a.storage.Setting(a.ctx, "ai.api_key")
 	if a.syncServer != "" && a.accessToken != "" {
-		a.startSync()
-		a.checkE2EE()
+		a.prepareSync()
 	}
 }

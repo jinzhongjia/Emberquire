@@ -20,6 +20,31 @@ function randomToken(bytes = 32): string {
   return [...buf].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const CODE_REQUESTS_PER_HOUR = 5;
+const CODE_WINDOW_MS = 60 * 60 * 1000;
+
+// allowCodeRequest enforces at most 5 login-code requests per email per
+// hour even when the optional Workers rate-limit binding is absent.
+async function allowCodeRequest(db: D1Database, email: string, now: number): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT window_start, count FROM auth_requests WHERE email = ?")
+    .bind(email)
+    .first<{ window_start: number; count: number }>();
+  if (!row || now - row.window_start >= CODE_WINDOW_MS) {
+    await db
+      .prepare(
+        `INSERT INTO auth_requests (email, window_start, count) VALUES (?, ?, 1)
+         ON CONFLICT(email) DO UPDATE SET window_start = excluded.window_start, count = 1`,
+      )
+      .bind(email, now)
+      .run();
+    return true;
+  }
+  if (row.count >= CODE_REQUESTS_PER_HOUR) return false;
+  await db.prepare("UPDATE auth_requests SET count = count + 1 WHERE email = ?").bind(email).run();
+  return true;
+}
+
 const platforms = ["macos", "windows", "linux", "ios", "android", "web", "eink"] as const;
 
 const CodeBody = z.object({ email: z.string().email().max(320) });
@@ -75,18 +100,33 @@ export const authRoutes = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 authRoutes.post("/code", zValidator("json", CodeBody), async (c) => {
   const { email } = c.req.valid("json");
+  const devMode = c.env.DEV_CODES === "1";
+  if (!c.env.RESEND_API_KEY && !devMode) {
+    return c.json({ error: "email_not_configured" }, 503);
+  }
   if (c.env.RATE && (await c.env.RATE.limit({ key: `code:${email}` })).success === false) {
     return c.json({ error: "rate_limited" }, 429);
   }
   const db = c.env.DB;
+  const now = Date.now();
+  if (!(await allowCodeRequest(db, email, now))) {
+    return c.json({ error: "rate_limited" }, 429);
+  }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
   await db
     .prepare("INSERT OR REPLACE INTO auth_codes (email, code_hash, expires_at, attempts) VALUES (?, ?, ?, 0)")
-    .bind(email, await sha256Hex(code + email), Date.now() + CODE_TTL_MS)
+    .bind(email, await sha256Hex(code + email), now + CODE_TTL_MS)
     .run();
   const sent = await sendCode(c.env, email, code);
-  // Without a mail provider the code is returned for local development only.
-  return c.json(sent ? { ok: true } : { ok: true, dev_code: code });
+  if (!sent) {
+    if (!devMode) {
+      await db.prepare("DELETE FROM auth_codes WHERE email = ?").bind(email).run();
+      return c.json({ error: "email_send_failed" }, 502);
+    }
+    // Explicit local dev/test mode only: DEV_CODES=1 without a mail provider.
+    return c.json({ ok: true, dev_code: code });
+  }
+  return c.json({ ok: true });
 });
 
 authRoutes.post("/verify", zValidator("json", VerifyBody), async (c) => {
@@ -131,7 +171,7 @@ authRoutes.post("/verify", zValidator("json", VerifyBody), async (c) => {
   await db
     .prepare(
       `INSERT INTO devices (id, user_id, name, platform, last_seen_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET name = excluded.name, platform = excluded.platform, last_seen_at = excluded.last_seen_at`,
+       ON CONFLICT(user_id, id) DO UPDATE SET name = excluded.name, platform = excluded.platform, last_seen_at = excluded.last_seen_at`,
     )
     .bind(device.id, user.id, device.name, device.platform, now)
     .run();
@@ -162,12 +202,12 @@ authRoutes.post("/refresh", zValidator("json", RefreshBody), async (c) => {
   }
   // Reuse of a rotated refresh token revokes the whole device.
   const stale = await db
-    .prepare("SELECT id, device_id FROM sessions WHERE prev_refresh_hash = ?")
+    .prepare("SELECT id, device_id, user_id FROM sessions WHERE prev_refresh_hash = ?")
     .bind(hash)
-    .first<{ id: string; device_id: string }>();
+    .first<{ id: string; device_id: string; user_id: string }>();
   if (stale) {
-    await db.prepare("UPDATE devices SET revoked = 1 WHERE id = ?").bind(stale.device_id).run();
-    await db.prepare("UPDATE sessions SET revoked = 1 WHERE device_id = ?").bind(stale.device_id).run();
+    await db.prepare("UPDATE devices SET revoked = 1 WHERE id = ? AND user_id = ?").bind(stale.device_id, stale.user_id).run();
+    await db.prepare("UPDATE sessions SET revoked = 1 WHERE device_id = ? AND user_id = ?").bind(stale.device_id, stale.user_id).run();
     return c.json({ error: "token_reuse_detected" }, 403);
   }
   return c.json({ error: "invalid_refresh" }, 401);
@@ -192,7 +232,7 @@ export const requireAuth = createMiddleware<{ Bindings: Env; Variables: Vars }>(
   const session = await c.env.DB
     .prepare(
       `SELECT s.user_id, s.device_id, s.access_expires_at, d.revoked AS device_revoked
-       FROM sessions s JOIN devices d ON d.id = s.device_id
+       FROM sessions s JOIN devices d ON d.id = s.device_id AND d.user_id = s.user_id
        WHERE s.id = ? AND s.revoked = 0`,
     )
     .bind(id)

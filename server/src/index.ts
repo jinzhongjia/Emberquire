@@ -13,6 +13,7 @@ export type Env = {
   RESEND_API_KEY?: string;
   LIVE?: DurableObjectNamespace;
   WEB_ORIGIN?: string; // e.g. https://reader.emberquire.app; "*" allows any origin
+  DEV_CODES?: string; // "1" returns login codes without email delivery; local dev/tests only
 };
 
 export interface Vars {
