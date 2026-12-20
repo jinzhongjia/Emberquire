@@ -33,6 +33,16 @@ func (a *App) readerView(c *ui.Context) {
 				a.moveReader(position + 1)
 			}
 		})
+		c.OnShortcut(0, ui.KeyHome, func() {
+			if !a.busy && position > 0 {
+				a.moveReader(0)
+			}
+		})
+		c.OnShortcut(0, ui.KeyEnd, func() {
+			if !a.busy && position+1 < session.Count {
+				a.moveReader(session.Count - 1)
+			}
+		})
 	}
 	c.OnShortcut(0, ui.KeyEscape, func() {
 		if !a.busy {
