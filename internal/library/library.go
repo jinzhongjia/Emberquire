@@ -23,7 +23,6 @@ import (
 	"emberquire/internal/formats/pdf"
 	"emberquire/internal/formats/text"
 	"emberquire/internal/store"
-	"github.com/oklog/ulid/v2"
 )
 
 const MaxBookBytes = 200 * 1024 * 1024
@@ -209,8 +208,11 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 			return false, err
 		}
 	}
+	// The book ID is its content hash: every device that imports the
+	// same file derives the same entity ID, so synced progress, marks
+	// and memberships converge instead of orphaning under remote IDs.
 	return l.store.AddBook(ctx, core.Book{
-		ID: ulid.Make().String(), Hash: digest, Format: format,
+		ID: digest, Hash: digest, Format: format,
 		Path: filepath.ToSlash(relative), Size: size, Cover: coverPath,
 		Title: title, Author: author, AddedAt: time.Now().UTC(),
 	}, chunks...)
