@@ -320,8 +320,8 @@ func (a *App) changeStyle(scale float64, theme string) {
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		_ = a.storage.SetSetting(a.ctx, "reader.font_scale", strconv.FormatFloat(scale, 'g', -1, 64))
-		_ = a.storage.SetSetting(a.ctx, "reader.theme", theme)
+		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font_scale", strconv.FormatFloat(scale, 'g', -1, 64))
+		_ = a.storage.SetSyncedSetting(a.ctx, "reader.theme", theme)
 	}()
 }
 
