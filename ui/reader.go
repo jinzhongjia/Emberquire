@@ -78,6 +78,19 @@ func (a *App) readerView(c *ui.Context) {
 							if ui.Button(c, mark.Label).Key("mark-" + mark.ID).Disabled(a.busy).Clicked() {
 								a.moveReader(markIndex(mark.Locator))
 							}
+							if a.editMark == mark.ID {
+								ui.TextInput(c, &a.markDraft).Placeholder("书签名称")
+								ui.Row(c).Gap(4).Children(func() {
+									if ui.PrimaryButton(c, "存名").Key("rensave-" + mark.ID).Disabled(a.busy || a.markDraft == "").Clicked() {
+										a.renameBookmark(mark.ID)
+									}
+									if ui.Button(c, "算了").Key("rencancel-" + mark.ID).Clicked() {
+										a.editMark = ""
+									}
+								})
+							} else if ui.Button(c, "改名 "+mark.Label).Key("rename-" + mark.ID).Disabled(a.busy).Clicked() {
+								a.editMark, a.markDraft = mark.ID, mark.Label
+							}
 							if ui.Button(c, "删除 "+mark.Label).Key("unmark-" + mark.ID).Disabled(a.busy).Clicked() {
 								a.deleteBookmark(mark.ID)
 							}
@@ -893,6 +906,37 @@ func (a *App) releaseSession(session *render.Session) {
 			if err != nil {
 				a.status = "关闭阅读视图失败：" + err.Error()
 			}
+		})
+	}()
+}
+
+// renameBookmark persists a custom bookmark label.
+func (a *App) renameBookmark(id string) {
+	label := strings.TrimSpace(a.markDraft)
+	if label == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.RenameBookmark(a.ctx, id, label)
+		if err == nil {
+			a.kickSync()
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "改名失败：" + err.Error()
+				return
+			}
+			for i := range a.marks {
+				if a.marks[i].ID == id {
+					a.marks[i].Label = label
+				}
+			}
+			a.editMark = ""
+			a.status = "书签已改名。"
 		})
 	}()
 }

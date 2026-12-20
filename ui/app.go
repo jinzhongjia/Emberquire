@@ -56,6 +56,8 @@ type App struct {
 	editAuthor   string
 	tagDraft     string
 	draftNote    string
+	editMark     string
+	markDraft    string
 	noteColor    string
 	editNoteID   string
 	bookQuery    string
