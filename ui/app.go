@@ -41,7 +41,16 @@ type App struct {
 	reader       *render.Session
 	page         render.NativePage
 	pageImage    ui.ImageSource
+	spreadPages  []ui.ImageSource
+	spreadStart  int
 	blockImages  map[int]ui.ImageSource
+	columns      int
+	spreadIdx    int
+	spreadTotal  int
+	lastEffCols  int
+	landAtEnd    bool
+	pageGen      int
+	pageCache    pagePaginationCache
 	panel        string
 	marks        []core.Bookmark
 	notes        []core.Annotation
@@ -134,10 +143,15 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1}
+	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, columns: 1}
 	if value, err := storage.Setting(ctx, "reader.font_scale"); err == nil {
 		if scale, perr := strconv.ParseFloat(value, 64); perr == nil {
 			a.scale = scale
+		}
+	}
+	if value, err := storage.Setting(ctx, "reader.columns"); err == nil {
+		if cols, perr := strconv.Atoi(value); perr == nil {
+			a.columns = clampColumns(cols)
 		}
 	}
 	if theme, err := storage.Setting(ctx, "reader.theme"); err == nil {

@@ -22,25 +22,54 @@ func (a *App) readerView(c *ui.Context) {
 	position := session.Position()
 	unit := unitFor(session.Book.Format, m)
 	unitLong := unitLongFor(session.Book.Format, m)
+	reflowable := !isBitmapFormat(session.Book.Format)
+	viewW, viewH := a.readerCanvasSize(c)
+	effCols := effectiveColumns(a.columns, viewW)
+	if a.lastEffCols >= 2 && effCols >= 2 && a.lastEffCols != effCols {
+		a.spreadIdx = (a.spreadIdx * a.lastEffCols) / effCols
+	}
+	a.lastEffCols = effCols
+	if reflowable && effCols >= 2 {
+		a.ensurePagination(c, viewW, viewH, effCols)
+	} else {
+		a.spreadTotal = 1
+		a.spreadIdx = 0
+	}
+	canPrev := position > 0 || (reflowable && effCols >= 2 && a.spreadIdx > 0)
+	canNext := position+1 < session.Count || (reflowable && effCols >= 2 && a.spreadIdx+1 < a.spreadTotal)
+	if !reflowable && effCols >= 2 {
+		canNext = position+effCols < session.Count
+	}
 	if !c.FocusTakesText() {
 		c.OnShortcut(0, ui.KeyLeft, func() {
-			if !a.busy && position > 0 {
-				a.moveReader(position - 1)
+			if !a.busy && canPrev {
+				a.stepPrev(effCols)
 			}
 		})
 		c.OnShortcut(0, ui.KeyRight, func() {
-			if !a.busy && position+1 < session.Count {
-				a.moveReader(position + 1)
+			if !a.busy && canNext {
+				a.stepNext(effCols)
 			}
 		})
 		c.OnShortcut(0, ui.KeyHome, func() {
-			if !a.busy && position > 0 {
-				a.moveReader(0)
+			if !a.busy && canPrev {
+				a.spreadIdx = 0
+				if position > 0 {
+					a.moveReader(0)
+				}
 			}
 		})
 		c.OnShortcut(0, ui.KeyEnd, func() {
-			if !a.busy && position+1 < session.Count {
-				a.moveReader(session.Count - 1)
+			if !a.busy && canNext {
+				last := session.Count - 1
+				if !reflowable && effCols >= 2 {
+					last = max(0, session.Count-effCols)
+				}
+				if position != last {
+					a.moveReaderAt(last, reflowable && effCols >= 2)
+				} else if reflowable && effCols >= 2 && a.spreadTotal > 1 {
+					a.spreadIdx = a.spreadTotal - 1
+				}
 			}
 		})
 	}
@@ -131,8 +160,6 @@ func (a *App) readerView(c *ui.Context) {
 			drawerBody()
 		}
 	}
-
-	reflowable := session.Book.Format != "pdf" && session.Book.Format != "cbz" && session.Book.Format != "cbr"
 
 	ui.Column(c).Fill().Background(bg).Children(func() {
 		// Minimalist unified top bar harmonized with the reading surface.
@@ -230,6 +257,39 @@ func (a *App) readerView(c *ui.Context) {
 						})
 						if inc.Clicked() {
 							a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading, a.vertical)
+						}
+					})
+				})
+
+				ui.Column(c).Gap(6).Children(func() {
+					ui.Text(c, m.ReaderPageLayout()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+					ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
+						for _, opt := range []struct {
+							cols  int
+							label string
+						}{
+							{1, m.ReaderCols1()},
+							{2, m.ReaderCols2()},
+							{3, m.ReaderCols3()},
+						} {
+							o := opt
+							active := clampColumns(a.columns) == o.cols
+							bgCol := ui.Transparent
+							fgCol := t.TextMuted
+							if active {
+								bgCol = p.Elevated
+								fgCol = t.Text
+							}
+							el := ui.ButtonBase(c).Key(fmt.Sprintf("cols-%d", o.cols)).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
+							if active {
+								el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+							}
+							el.Children(func() {
+								ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
+							})
+							if el.Clicked() {
+								a.setColumns(o.cols)
+							}
 						}
 					})
 				})
@@ -668,9 +728,20 @@ func (a *App) readerView(c *ui.Context) {
 
 		// Ultra-minimal bottom scrubber bar.
 		ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
+		posLabel := m.ReaderPosition(position+1, session.Count, unit)
+		if effCols >= 2 {
+			if !reflowable {
+				endPage := min(position+effCols, session.Count)
+				if endPage > position+1 {
+					posLabel = m.ReaderSpreadRange(position+1, endPage, session.Count, unit)
+				}
+			} else if a.spreadTotal > 1 {
+				posLabel += fmt.Sprintf(" · %d/%d", a.spreadIdx+1, a.spreadTotal)
+			}
+		}
 		ui.Row(c).Height(42).Shrink(0).Background(barBg).Padding(0, 16).Gap(12).AlignItems(ui.Center).Children(func() {
-			if textBtn("previous", iconChevronLeft, m.ReaderPrevious(unit), nil, false, a.busy || position == 0) {
-				a.moveReader(position - 1)
+			if textBtn("previous", iconChevronLeft, m.ReaderPrevious(unit), nil, false, a.busy || !canPrev) {
+				a.stepPrev(effCols)
 			}
 			ui.Row(c).Grow(1).Center().Gap(12).Children(func() {
 				if a.sliderFor != position {
@@ -679,13 +750,13 @@ func (a *App) readerView(c *ui.Context) {
 				if session.Count > 1 && ui.Slider(c, &a.sliderPos, 0, float64(session.Count-1)).Width(200).Changed() {
 					a.moveReader(int(a.sliderPos + 0.5))
 				}
-				ui.Text(c, m.ReaderPosition(position+1, session.Count, unit)).FontSize(12).TextColor(muted)
+				ui.Text(c, posLabel).FontSize(12).TextColor(muted)
 			})
 			if a.status != "" {
 				ui.Text(c, a.status).FontSize(11.5).TextColor(muted).SingleLine()
 			}
-			if textBtn("next", nil, m.ReaderNext(unit), iconChevronRight, false, a.busy || position+1 == session.Count) {
-				a.moveReader(position + 1)
+			if textBtn("next", nil, m.ReaderNext(unit), iconChevronRight, false, a.busy || !canNext) {
+				a.stepNext(effCols)
 			}
 		})
 	})
@@ -722,9 +793,9 @@ func (a *App) openBookAt(id string, index int) {
 		if err == nil && index >= 0 {
 			err = session.Move(a.ctx, min(index, session.Count-1))
 		}
-		var page *render.NativePage
+		var pages []*render.NativePage
 		if err == nil {
-			page, err = session.NativePage(session.Position())
+			pages, err = loadSpreadPages(session, session.Position(), a.columns)
 			if err != nil {
 				_ = session.Close()
 			}
@@ -761,7 +832,7 @@ func (a *App) openBookAt(id string, index int) {
 				return
 			}
 			a.active.Store(session)
-			a.setNativePage(page)
+			a.setNativePages(pages, session.Position())
 			a.reader = session
 			a.marks = marks
 			a.notes = notes
@@ -772,7 +843,74 @@ func (a *App) openBookAt(id string, index int) {
 	}()
 }
 
-func (a *App) moveReader(index int) {
+func (a *App) stepPrev(effCols int) {
+	session := a.reader
+	if a.busy || session == nil {
+		return
+	}
+	position := session.Position()
+	if !isBitmapFormat(session.Book.Format) {
+		if effCols >= 2 && a.spreadIdx > 0 {
+			a.spreadIdx--
+			return
+		}
+		if position > 0 {
+			a.moveReaderAt(position-1, effCols >= 2)
+		}
+		return
+	}
+	if position <= 0 {
+		return
+	}
+	step := max(1, effCols)
+	a.moveReaderAt(max(0, position-step), false)
+}
+
+func (a *App) stepNext(effCols int) {
+	session := a.reader
+	if a.busy || session == nil {
+		return
+	}
+	position := session.Position()
+	if !isBitmapFormat(session.Book.Format) {
+		if effCols >= 2 && a.spreadIdx+1 < a.spreadTotal {
+			a.spreadIdx++
+			return
+		}
+		if position+1 < session.Count {
+			a.moveReaderAt(position+1, false)
+		}
+		return
+	}
+	step := max(1, effCols)
+	if position+step < session.Count {
+		a.moveReaderAt(position+step, false)
+	}
+}
+
+func loadSpreadPages(session *render.Session, start, cols int) ([]*render.NativePage, error) {
+	first, err := session.NativePage(start)
+	if err != nil {
+		return nil, err
+	}
+	pages := []*render.NativePage{first}
+	if !isBitmapFormat(session.Book.Format) || clampColumns(cols) <= 1 {
+		return pages, nil
+	}
+	limit := min(start+clampColumns(cols), session.Count)
+	for i := start + 1; i < limit; i++ {
+		next, nerr := session.NativePage(i)
+		if nerr != nil {
+			break
+		}
+		pages = append(pages, next)
+	}
+	return pages, nil
+}
+
+func (a *App) moveReader(index int) { a.moveReaderAt(index, false) }
+
+func (a *App) moveReaderAt(index int, landAtEnd bool) {
 	if a.busy || a.reader == nil {
 		return
 	}
@@ -789,10 +927,10 @@ func (a *App) moveReader(index int) {
 		if moveErr == nil {
 			a.kickSync()
 		}
-		var page *render.NativePage
+		var pages []*render.NativePage
 		var pageErr error
 		if moveErr == nil {
-			page, pageErr = session.NativePage(index)
+			pages, pageErr = loadSpreadPages(session, index, a.columns)
 		}
 		a.window.Update(func() {
 			if a.ctx.Err() != nil || a.reader != session {
@@ -807,7 +945,8 @@ func (a *App) moveReader(index int) {
 				a.status = a.bgm().StatusPageLoadFailed(pageErr.Error())
 				return
 			}
-			a.setNativePage(page)
+			a.landAtEnd = landAtEnd
+			a.setNativePages(pages, index)
 			a.status = a.bgm().StatusReaderLoaded()
 		})
 	}()
@@ -1472,6 +1611,30 @@ func (a *App) changeStyle(scale float64, theme, font string, leading float64, ve
 	}()
 }
 
+func (a *App) setColumns(n int) {
+	cols := clampColumns(n)
+	if clampColumns(a.columns) == cols {
+		return
+	}
+	a.columns = cols
+	if cols == 1 {
+		a.spreadIdx = 0
+		a.spreadTotal = 1
+		a.landAtEnd = false
+	}
+	if a.reader != nil && isBitmapFormat(a.reader.Book.Format) {
+		a.reloadNativePage()
+	}
+	if a.storage != nil {
+		a.jobs.Add(1)
+		go func() {
+			defer a.jobs.Done()
+			_ = a.storage.SetSyncedSetting(a.ctx, "reader.columns", strconv.Itoa(cols))
+			a.kickSync()
+		}()
+	}
+}
+
 func (a *App) closeBook() {
 	session := a.active.Swap(nil)
 	a.reader = nil
@@ -1484,6 +1647,13 @@ func (a *App) closeBook() {
 	a.convID, a.chat, a.aiQuestion, a.aiBusy = "", nil, "", false
 	a.page = render.NativePage{}
 	a.pageImage = nil
+	a.spreadPages = nil
+	a.spreadStart = 0
+	a.spreadIdx = 0
+	a.spreadTotal = 1
+	a.lastEffCols = 0
+	a.landAtEnd = false
+	a.pageCache = pagePaginationCache{}
 	a.blockImages = nil
 	a.settingsOpen = false
 	a.refreshShelfData()
@@ -1604,7 +1774,7 @@ func (a *App) applySyncedStyle() {
 	if a.reader == nil {
 		return
 	}
-	scale, theme, font, leading, vertical := a.scale, a.theme, a.font, a.leading, a.vertical
+	scale, theme, font, leading, vertical, columns := a.scale, a.theme, a.font, a.leading, a.vertical, clampColumns(a.columns)
 	if v, err := a.storage.Setting(a.ctx, "reader.font_scale"); err == nil {
 		if f, perr := strconv.ParseFloat(v, 64); perr == nil {
 			scale = f
@@ -1624,10 +1794,15 @@ func (a *App) applySyncedStyle() {
 	if v, err := a.storage.Setting(a.ctx, "reader.vertical"); err == nil {
 		vertical = v == "1"
 	}
-	if scale == a.scale && theme == a.theme && font == a.font && leading == a.leading && vertical == a.vertical {
+	if v, err := a.storage.Setting(a.ctx, "reader.columns"); err == nil {
+		if c, perr := strconv.Atoi(v); perr == nil {
+			columns = clampColumns(c)
+		}
+	}
+	if scale == a.scale && theme == a.theme && font == a.font && leading == a.leading && vertical == a.vertical && columns == clampColumns(a.columns) {
 		return
 	}
-	a.scale, a.theme, a.font, a.leading, a.vertical = scale, theme, font, leading, vertical
+	a.scale, a.theme, a.font, a.leading, a.vertical, a.columns = scale, theme, font, leading, vertical, columns
 	a.styleN++
 	css := render.ReaderCSS(scale, theme, font, leading, vertical)
 	a.reader.SetCSS(css)
@@ -1635,17 +1810,19 @@ func (a *App) applySyncedStyle() {
 	a.reloadNativePage()
 }
 
-// reloadNativePage re-renders bitmap formats after a style/zoom change.
+// reloadNativePage re-renders bitmap formats after a style, zoom, or spread change.
 func (a *App) reloadNativePage() {
 	session := a.reader
-	if session == nil || session.Book.Format != "pdf" || a.busy {
+	if session == nil || !isBitmapFormat(session.Book.Format) || a.busy {
 		return
 	}
+	start := session.Position()
+	cols := a.columns
 	a.busy = true
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		page, err := session.NativePage(session.Position())
+		pages, err := loadSpreadPages(session, start, cols)
 		a.window.Update(func() {
 			if a.ctx.Err() != nil || a.reader != session {
 				return
@@ -1655,20 +1832,48 @@ func (a *App) reloadNativePage() {
 				a.status = a.bgm().StatusPageLoadFailed(err.Error())
 				return
 			}
-			a.setNativePage(page)
+			a.setNativePages(pages, start)
 		})
 	}()
 }
 
-// setNativePage binds decoded page-level and inline block images into MyGo
-// GPU/SVG image sources so the view never re-decodes during frame builds.
+// setNativePage binds a single decoded page into MyGo image sources.
 func (a *App) setNativePage(page *render.NativePage) {
-	img := page.Image
-	page.Image = nil
-	a.pageImage = nil
-	if img != nil {
-		a.pageImage = ui.NewBitmap(img)
+	pos := 0
+	if a.reader != nil {
+		pos = a.reader.Position()
 	}
+	a.setNativePages([]*render.NativePage{page}, pos)
+}
+
+// setNativePages binds decoded page-level (1..3 bitmap spread) and inline
+// block images into MyGo GPU/SVG image sources so frames never re-decode.
+func (a *App) setNativePages(pages []*render.NativePage, start int) {
+	a.pageImage = nil
+	a.spreadPages = nil
+	a.spreadStart = start
+	a.pageGen++
+	a.pageCache.valid = false
+	if !a.landAtEnd {
+		a.spreadIdx = 0
+	}
+	if len(pages) == 0 || pages[0] == nil {
+		a.page = render.NativePage{}
+		a.blockImages = nil
+		return
+	}
+	for _, p := range pages {
+		if p == nil || p.Image == nil {
+			continue
+		}
+		src := ui.NewBitmap(p.Image)
+		p.Image = nil
+		if a.pageImage == nil {
+			a.pageImage = src
+		}
+		a.spreadPages = append(a.spreadPages, src)
+	}
+	page := pages[0]
 	var blockImgs map[int]ui.ImageSource
 	for i := range page.Blocks {
 		b := &page.Blocks[i]

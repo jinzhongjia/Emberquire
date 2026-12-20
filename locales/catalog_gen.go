@@ -1652,6 +1652,58 @@ func (msgs Messages) ReaderLeadingRelaxed() string {
 	return Catalog.Format(msgs.locale, "readerLeadingRelaxed", nil)
 }
 
+// ReaderPageLayout says "Page Layout"
+// in the language the app shows.
+func ReaderPageLayout() string { return In(i18n.Locale()).ReaderPageLayout() }
+
+// ReaderPageLayout says "Page Layout"
+// in the language of msgs.
+func (msgs Messages) ReaderPageLayout() string {
+	return Catalog.Format(msgs.locale, "readerPageLayout", nil)
+}
+
+// ReaderCols1 says "1 Page"
+// in the language the app shows.
+func ReaderCols1() string { return In(i18n.Locale()).ReaderCols1() }
+
+// ReaderCols1 says "1 Page"
+// in the language of msgs.
+func (msgs Messages) ReaderCols1() string {
+	return Catalog.Format(msgs.locale, "readerCols1", nil)
+}
+
+// ReaderCols2 says "2 Pages"
+// in the language the app shows.
+func ReaderCols2() string { return In(i18n.Locale()).ReaderCols2() }
+
+// ReaderCols2 says "2 Pages"
+// in the language of msgs.
+func (msgs Messages) ReaderCols2() string {
+	return Catalog.Format(msgs.locale, "readerCols2", nil)
+}
+
+// ReaderCols3 says "3 Pages"
+// in the language the app shows.
+func ReaderCols3() string { return In(i18n.Locale()).ReaderCols3() }
+
+// ReaderCols3 says "3 Pages"
+// in the language of msgs.
+func (msgs Messages) ReaderCols3() string {
+	return Catalog.Format(msgs.locale, "readerCols3", nil)
+}
+
+// ReaderSpreadRange says "{start}–{end} / {total} {unit}"
+// in the language the app shows.
+func ReaderSpreadRange(start int, end int, total int, unit string) string {
+	return In(i18n.Locale()).ReaderSpreadRange(start, end, total, unit)
+}
+
+// ReaderSpreadRange says "{start}–{end} / {total} {unit}"
+// in the language of msgs.
+func (msgs Messages) ReaderSpreadRange(start int, end int, total int, unit string) string {
+	return Catalog.Format(msgs.locale, "readerSpreadRange", map[string]any{"start": start, "end": end, "total": total, "unit": unit})
+}
+
 // ReaderExportNotes says "Export Notes"
 // in the language the app shows.
 func ReaderExportNotes() string { return In(i18n.Locale()).ReaderExportNotes() }

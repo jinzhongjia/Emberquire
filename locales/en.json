@@ -237,6 +237,19 @@
   "readerLeadingTight": "Tight",
   "readerLeadingNormal": "Normal",
   "readerLeadingRelaxed": "Relaxed",
+  "readerPageLayout": "Page Layout",
+  "readerCols1": "1 Page",
+  "readerCols2": "2 Pages",
+  "readerCols3": "3 Pages",
+  "readerSpreadRange": "{start}–{end} / {total} {unit}",
+  "@readerSpreadRange": {
+    "placeholders": {
+      "start": { "type": "int" },
+      "end": { "type": "int" },
+      "total": { "type": "int" },
+      "unit": { "type": "String" }
+    }
+  },
   "readerExportNotes": "Export Notes",
   "readerBookmarkThis": "Bookmark {unit}",
   "@readerBookmarkThis": {

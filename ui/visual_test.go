@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -292,4 +293,56 @@ func TestVisualViews(t *testing.T) {
 		tt.Frame()
 		saveTestPNG(t, outDir, tc.name, tt)
 	}
+
+	// 2-page & 3-page reflowable book spreads
+	for _, tc := range []struct {
+		name    string
+		w, h    int
+		columns int
+		theme   string
+		dark    bool
+	}{
+		{"reader-spread-2p.png", 1280, 780, 2, "light", false},
+		{"reader-spread-3p.png", 1380, 780, 3, "sepia", false},
+	} {
+		session := &render.Session{
+			Book:  core.Book{ID: "algo", Title: "终极算法", Format: "epub"},
+			Count: 6,
+		}
+		spreadApp := &App{
+			reader:  session,
+			theme:   tc.theme,
+			font:    "serif",
+			scale:   1.0,
+			columns: tc.columns,
+			status:  "阅读视图已加载",
+		}
+		spreadApp.setNativePage(&render.NativePage{Blocks: longSampleChapter()})
+		tt = ui.NewTester(spreadApp.view, tc.w, tc.h)
+		tt.SetScale(2)
+		tt.SetDark(tc.dark)
+		tt.Frame()
+		saveTestPNG(t, outDir, tc.name, tt)
+	}
+
+	// 2-page PDF bitmap spread
+	pdfSpreadSession := &render.Session{
+		Book:  core.Book{ID: "pdf-spread", Title: "深入理解计算机系统", Format: "pdf"},
+		Count: 12,
+	}
+	pdfSpreadApp := &App{
+		reader:  pdfSpreadSession,
+		theme:   "light",
+		scale:   1.0,
+		columns: 2,
+		status:  "阅读视图已加载",
+	}
+	pdfSpreadApp.setNativePages([]*render.NativePage{
+		testBitmapPage(color.RGBA{R: 247, G: 244, B: 238, A: 255}),
+		testBitmapPage(color.RGBA{R: 242, G: 246, B: 250, A: 255}),
+	}, 0)
+	tt = ui.NewTester(pdfSpreadApp.view, 1280, 780)
+	tt.SetScale(2)
+	tt.Frame()
+	saveTestPNG(t, outDir, "reader-pdf-2p.png", tt)
 }
