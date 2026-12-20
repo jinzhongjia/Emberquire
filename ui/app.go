@@ -335,6 +335,12 @@ func (a *App) view(c *ui.Context) {
 				if ui.Button(c, s.Name).Key("shelf-" + s.ID).Clicked() {
 					a.shelfFilter = s.ID
 				}
+				if a.shelfFilter == s.ID && ui.Button(c, "前移").Key("shelfup-"+s.ID).Disabled(a.busy).Clicked() {
+					a.reorderShelf(s.ID, -1)
+				}
+				if a.shelfFilter == s.ID && ui.Button(c, "后移").Key("shelfdn-"+s.ID).Disabled(a.busy).Clicked() {
+					a.reorderShelf(s.ID, 1)
+				}
 				if a.shelfFilter == s.ID && ui.Button(c, "改").Key("renshelf-"+s.ID).Disabled(a.busy).Clicked() {
 					a.renameShelf, a.shelfDraft = s.ID, s.Name
 				}
@@ -1143,4 +1149,26 @@ func (a *App) setLastSync() {
 	} else {
 		a.lastSync = when
 	}
+}
+
+// reorderShelf moves the active shelf one position and reloads the row.
+func (a *App) reorderShelf(id string, dir int) {
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.ReorderShelf(a.ctx, id, dir)
+		if err == nil {
+			a.kickSync()
+		}
+		shelves, _ := a.storage.Shelves(a.ctx)
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "排序失败：" + err.Error()
+				return
+			}
+			a.shelves = shelves
+		})
+	}()
 }
