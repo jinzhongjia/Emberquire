@@ -3,10 +3,12 @@ package ui
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
 	"emberquire/internal/core"
+	"emberquire/internal/export"
 	"emberquire/internal/render"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -36,6 +38,9 @@ func (a *App) readerView(c *ui.Context) {
 			}
 			if ui.Button(c, "收藏本"+unit).Key("bookmark").Disabled(a.busy).Clicked() {
 				a.addBookmark()
+			}
+			if ui.Button(c, "导出笔记").Key("export").Disabled(a.busy).Clicked() {
+				a.exportNotes()
 			}
 			ui.Text(c, session.Book.Title).FontSize(20).Bold()
 			ui.Text(c, fmt.Sprintf("%d / %d %s", position+1, session.Count, unit)).TextColor(c.Theme().TextMuted)
@@ -413,6 +418,35 @@ func (a *App) deleteNote(id string) {
 			if loadErr == nil {
 				a.notes = notes
 			}
+		})
+	}()
+}
+
+func (a *App) exportNotes() {
+	session := a.reader
+	if session == nil {
+		return
+	}
+	name := session.Book.Title + ".md"
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: name})
+	if err != nil || path == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		data, err := export.Notes(a.ctx, a.storage, session.Book)
+		if err == nil {
+			err = os.WriteFile(path, []byte(data), 0o600)
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "导出失败：" + err.Error()
+				return
+			}
+			a.status = "已导出到 " + path
 		})
 	}()
 }
