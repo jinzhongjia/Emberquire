@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"emberquire/internal/ai"
 	"emberquire/internal/core"
@@ -116,6 +117,9 @@ func (a *App) readerView(c *ui.Context) {
 								name = "AI"
 							}
 							ui.Text(c, name+"："+msg.Content)
+						}
+						if a.aiLive != "" {
+							ui.Text(c, "AI："+a.aiLive).TextColor(c.Theme().Accent)
 						}
 						if len(a.chat) == 0 && !a.aiBusy {
 							ui.Text(c, "基于当前章节内容提问，对话会随同步保存。").TextColor(c.Theme().TextMuted)
@@ -498,7 +502,26 @@ func (a *App) askAI() {
 				contextText = "" // only the first turn carries book context
 			}
 			history = append(history, ai.Turn{Role: "user", Content: question})
-			answer, err = cfg.Chat(a.ctx, contextText, history)
+			var lastPush time.Time
+			answer, err = cfg.ChatStream(a.ctx, contextText, history, func(token string) {
+				if time.Since(lastPush) < 80*time.Millisecond {
+					a.streamMu.Lock()
+					a.streamText += token
+					a.streamMu.Unlock()
+					return
+				}
+				lastPush = time.Now()
+				a.streamMu.Lock()
+				a.streamText += token
+				text := a.streamText
+				a.streamMu.Unlock()
+				a.window.Update(func() {
+					if a.ctx.Err() != nil || a.reader != session {
+						return
+					}
+					a.aiLive = text
+				})
+			})
 		}
 		if err == nil {
 			_, err = a.storage.AddMessage(a.ctx, core.Message{ConversationID: convID, Role: "assistant", Content: answer})
@@ -512,6 +535,10 @@ func (a *App) askAI() {
 				return
 			}
 			a.busy, a.aiBusy = false, false
+			a.aiLive = ""
+			a.streamMu.Lock()
+			a.streamText = ""
+			a.streamMu.Unlock()
 			if err != nil {
 				a.status = "AI 提问失败：" + err.Error()
 				return

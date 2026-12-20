@@ -57,6 +57,9 @@ type App struct {
 	bookHits     []core.SearchHit
 	bookSearch   bool
 	aiBase       string
+	aiLive       string
+	streamMu     sync.Mutex
+	streamText   string
 	aiModel      string
 	aiEmbed      string
 	aiKey        string

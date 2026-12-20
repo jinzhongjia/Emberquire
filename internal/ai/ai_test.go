@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -48,5 +49,34 @@ func TestEmbedAndTopK(t *testing.T) {
 	ids := TopK(vecs[0], map[string][]float32{"x": vecs[0], "y": vecs[1]}, 1)
 	if len(ids) != 1 || ids[0] != "x" {
 		t.Fatalf("topk: %v", ids)
+	}
+}
+
+func TestChatStream(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		for _, token := range []string{"你好", "，世界", "。"} {
+			payload, _ := json.Marshal(map[string]any{"choices": []map[string]any{
+				{"delta": map[string]string{"content": token}},
+			}})
+			_, _ = w.Write([]byte("data: " + string(payload) + "\n\n"))
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer server.Close()
+	cfg := Config{BaseURL: server.URL, APIKey: "k", Model: "m"}
+	var tokens []string
+	reply, err := cfg.ChatStream(context.Background(), "", []Turn{{Role: "user", Content: "hi"}}, func(token string) {
+		tokens = append(tokens, token)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply != "你好，世界。" || len(tokens) != 3 {
+		t.Fatalf("stream: %q %v", reply, tokens)
 	}
 }

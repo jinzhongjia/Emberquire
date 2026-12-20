@@ -4,6 +4,7 @@
 package ai
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -119,6 +121,15 @@ func (c Config) Ask(ctx context.Context, question, contextText string) (string, 
 // Chat sends a multi-turn conversation. contextText is prepended as a
 // book-context user turn on the first call; pass "" after that.
 func (c Config) Chat(ctx context.Context, contextText string, history []Turn) (string, error) {
+	return c.chat(ctx, contextText, history, nil)
+}
+
+// ChatStream is Chat with a callback receiving each streamed token.
+func (c Config) ChatStream(ctx context.Context, contextText string, history []Turn, onDelta func(string)) (string, error) {
+	return c.chat(ctx, contextText, history, onDelta)
+}
+
+func (c Config) chat(ctx context.Context, contextText string, history []Turn, onDelta func(string)) (string, error) {
 	if c.BaseURL == "" || c.APIKey == "" || c.Model == "" {
 		return "", fmt.Errorf("请先在账号页配置 AI 接口")
 	}
@@ -144,7 +155,7 @@ func (c Config) Chat(ctx context.Context, contextText string, history []Turn) (s
 		messages = append(messages, map[string]string{"role": role, "content": turn.Content})
 	}
 	body, err := json.Marshal(map[string]any{
-		"model": c.Model, "messages": messages, "max_tokens": 1024,
+		"model": c.Model, "messages": messages, "max_tokens": 1024, "stream": onDelta != nil,
 	})
 	if err != nil {
 		return "", err
@@ -160,6 +171,9 @@ func (c Config) Chat(ctx context.Context, contextText string, history []Turn) (s
 		return "", err
 	}
 	defer resp.Body.Close()
+	if onDelta != nil && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return readSSE(resp.Body, onDelta)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return "", err
@@ -181,4 +195,44 @@ func (c Config) Chat(ctx context.Context, contextText string, history []Turn) (s
 		return "", fmt.Errorf("AI 接口返回空内容")
 	}
 	return out.Choices[0].Message.Content, nil
+}
+
+// readSSE consumes an OpenAI-style event stream, invoking onDelta per
+// content token and returning the assembled reply.
+func readSSE(body io.Reader, onDelta func(string)) (string, error) {
+	var reply strings.Builder
+	reader := bufio.NewReaderSize(body, 1<<20)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return "", err
+		}
+		line = strings.TrimSpace(line)
+		if payload, ok := strings.CutPrefix(line, "data:"); ok {
+			payload = strings.TrimSpace(payload)
+			if payload == "[DONE]" {
+				break
+			}
+			var chunk struct {
+				Choices []struct {
+					Delta struct {
+						Content string `json:"content"`
+					} `json:"delta"`
+				} `json:"choices"`
+			}
+			if json.Unmarshal([]byte(payload), &chunk) == nil && len(chunk.Choices) > 0 {
+				if token := chunk.Choices[0].Delta.Content; token != "" {
+					reply.WriteString(token)
+					onDelta(token)
+				}
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+	}
+	if reply.Len() == 0 {
+		return "", fmt.Errorf("AI 流式接口返回空内容")
+	}
+	return reply.String(), nil
 }
