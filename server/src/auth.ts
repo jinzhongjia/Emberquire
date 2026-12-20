@@ -75,6 +75,9 @@ export const authRoutes = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 authRoutes.post("/code", zValidator("json", CodeBody), async (c) => {
   const { email } = c.req.valid("json");
+  if (c.env.RATE && (await c.env.RATE.limit({ key: `code:${email}` })).success === false) {
+    return c.json({ error: "rate_limited" }, 429);
+  }
   const db = c.env.DB;
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
   await db
