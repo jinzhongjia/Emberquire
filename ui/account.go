@@ -175,6 +175,7 @@ func (a *App) startSync() {
 				a.books = books
 			}
 			a.refreshShelfData()
+			a.applySyncedStyle()
 		})
 	}
 	a.engine.Store(engine)

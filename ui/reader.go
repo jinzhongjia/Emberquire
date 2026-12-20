@@ -1062,3 +1062,43 @@ func (a *App) selectChat(id string) {
 		})
 	}()
 }
+
+// applySyncedStyle reloads synced reader.* settings and restyles an
+// open book when another device changed them.
+func (a *App) applySyncedStyle() {
+	if a.reader == nil {
+		return
+	}
+	scale, theme, font, leading, vertical := a.scale, a.theme, a.font, a.leading, a.vertical
+	if v, err := a.storage.Setting(a.ctx, "reader.font_scale"); err == nil {
+		if f, perr := strconv.ParseFloat(v, 64); perr == nil {
+			scale = f
+		}
+	}
+	if v, err := a.storage.Setting(a.ctx, "reader.theme"); err == nil {
+		theme = v
+	}
+	if v, err := a.storage.Setting(a.ctx, "reader.font"); err == nil {
+		font = v
+	}
+	if v, err := a.storage.Setting(a.ctx, "reader.line_height"); err == nil {
+		if f, perr := strconv.ParseFloat(v, 64); perr == nil {
+			leading = f
+		}
+	}
+	if v, err := a.storage.Setting(a.ctx, "reader.vertical"); err == nil {
+		vertical = v == "1"
+	}
+	if scale == a.scale && theme == a.theme && font == a.font && leading == a.leading && vertical == a.vertical {
+		return
+	}
+	a.scale, a.theme, a.font, a.leading, a.vertical = scale, theme, font, leading, vertical
+	a.styleN++
+	css := render.ReaderCSS(scale, theme, font, leading, vertical)
+	a.reader.SetCSS(css)
+	a.reader.SetZoom(scale)
+	if a.webview != nil {
+		url := fmt.Sprintf("%s?v=%d", a.reader.URL(a.reader.Position()), a.styleN)
+		_ = a.webview.Page().LoadURL(url)
+	}
+}
