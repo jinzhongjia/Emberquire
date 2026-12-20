@@ -405,6 +405,56 @@ async function pushProgress(book: Book, index: number, total: number) {
   }
 }
 
+function readerLocator(book: Book, index: number, total: number): Record<string, unknown> {
+  const locator: Record<string, unknown> = {
+    kind: book.format,
+    percent: Math.min(1, (index + 1) / total),
+  };
+  if (book.format === "pdf" || book.format === "cbz" || book.format === "cbr") {
+    locator.page = index;
+  } else {
+    locator.spineIndex = index;
+  }
+  return locator;
+}
+
+// pushBookmark saves the current page as a synced bookmark entity.
+async function pushBookmark() {
+  const s = state.session;
+  if (!s || !reader) return;
+  if (!/^[0-9A-Z]{26}$/.test(s.device)) {
+    s.device = ulid();
+    saveSession(s);
+  }
+  const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
+  const mark = {
+    id: ulid(),
+    bookId: reader.meta.id,
+    locator: readerLocator(reader.meta, reader.index, total),
+    label: `${reader.meta.title} · ${reader.index + 1}/${total}`,
+    createdAt: new Date().toISOString(),
+  };
+  const op = {
+    op_id: ulid(),
+    device_id: s.device,
+    entity: "bookmark",
+    entity_id: mark.id,
+    hlc: hlc(),
+    kind: "upsert",
+    payload: { v: 1, n: "", c: btoa(JSON.stringify(mark)) },
+  };
+  try {
+    await api("/sync/push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id: s.device, ops: [op] }),
+    });
+    $("reader-status").textContent = "已收藏";
+  } catch {
+    $("reader-status").textContent = "收藏失败";
+  }
+}
+
 function closeReader() {
   if (reader?.kind === "epub") reader.book.close();
   if (comicBlob) URL.revokeObjectURL(comicBlob);
@@ -449,3 +499,4 @@ if (saved) {
   state.session = saved;
   showShelf();
 }
+$("reader-mark").onclick = () => void pushBookmark();
