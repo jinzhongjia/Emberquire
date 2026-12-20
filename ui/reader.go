@@ -110,8 +110,15 @@ func (a *App) readerView(c *ui.Context) {
 						if a.aiBusy {
 							ui.Text(c, "AI 正在思考…").TextColor(c.Theme().TextMuted)
 						}
-						if a.aiAnswer != "" {
-							ui.Text(c, a.aiAnswer)
+						for _, msg := range a.chat {
+							name := "我"
+							if msg.Role == "assistant" {
+								name = "AI"
+							}
+							ui.Text(c, name+"："+msg.Content)
+						}
+						if len(a.chat) == 0 && !a.aiBusy {
+							ui.Text(c, "基于当前章节内容提问，对话会随同步保存。").TextColor(c.Theme().TextMuted)
 						}
 					})
 				})
@@ -210,6 +217,8 @@ func (a *App) openBookAt(id string, index int) {
 		}
 		var marks []core.Bookmark
 		var notes []core.Annotation
+		var convID string
+		var chat []core.Message
 		if err == nil {
 			a.active.Store(session)
 			if list, markErr := a.storage.Bookmarks(a.ctx, id); markErr == nil {
@@ -217,6 +226,12 @@ func (a *App) openBookAt(id string, index int) {
 			}
 			if list, noteErr := a.storage.Annotations(a.ctx, id); noteErr == nil {
 				notes = list
+			}
+			if convs, convErr := a.storage.Conversations(a.ctx, id); convErr == nil && len(convs) > 0 {
+				convID = convs[0].ID
+				if list, msgErr := a.storage.Messages(a.ctx, convID); msgErr == nil {
+					chat = list
+				}
 			}
 		}
 		a.window.Update(func() {
@@ -266,6 +281,7 @@ func (a *App) openBookAt(id string, index int) {
 			a.reader, a.webview = session, webview
 			a.marks = marks
 			a.notes = notes
+			a.convID, a.chat = convID, chat
 			a.busy, a.status = true, "正在载入阅读视图…"
 		})
 	}()
@@ -437,8 +453,38 @@ func (a *App) askAI() {
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		contextText, _ := a.storage.SectionText(a.ctx, session.Book.ID, chunkID)
-		answer, err := cfg.Ask(a.ctx, question, contextText)
+		var err error
+		convID := a.convID
+		if convID == "" {
+			var conv core.Conversation
+			if conv, err = a.storage.EnsureConversation(a.ctx, session.Book.ID, "本书问答"); err == nil {
+				convID = conv.ID
+			}
+		}
+		var history []ai.Turn
+		if err == nil {
+			msgs, _ := a.storage.Messages(a.ctx, convID)
+			for _, msg := range msgs {
+				history = append(history, ai.Turn{Role: msg.Role, Content: msg.Content})
+			}
+			_, err = a.storage.AddMessage(a.ctx, core.Message{ConversationID: convID, Role: "user", Content: question})
+		}
+		var answer string
+		if err == nil {
+			contextText := ""
+			if len(history) == 0 {
+				contextText, _ = a.storage.SectionText(a.ctx, session.Book.ID, chunkID)
+			}
+			history = append(history, ai.Turn{Role: "user", Content: question})
+			answer, err = cfg.Chat(a.ctx, contextText, history)
+		}
+		if err == nil {
+			_, err = a.storage.AddMessage(a.ctx, core.Message{ConversationID: convID, Role: "assistant", Content: answer})
+		}
+		if err == nil {
+			a.kickSync()
+		}
+		chat, _ := a.storage.Messages(a.ctx, convID)
 		a.window.Update(func() {
 			if a.ctx.Err() != nil || a.reader != session {
 				return
@@ -448,7 +494,8 @@ func (a *App) askAI() {
 				a.status = "AI 提问失败：" + err.Error()
 				return
 			}
-			a.aiAnswer = answer
+			a.convID, a.chat = convID, chat
+			a.aiQuestion = ""
 			a.status = "AI 已回答"
 		})
 	}()
@@ -639,6 +686,7 @@ func (a *App) closeBook() {
 	a.notes = nil
 	a.draftNote, a.noteColor = "", ""
 	a.bookQuery, a.bookHits, a.bookSearch = "", nil, false
+	a.convID, a.chat, a.aiQuestion, a.aiBusy = "", nil, "", false
 	if a.webview != nil {
 		a.webview.Destroy()
 		a.webview = nil

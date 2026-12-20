@@ -47,8 +47,9 @@ type App struct {
 	aiModel      string
 	aiKey        string
 	aiQuestion   string
-	aiAnswer     string
 	aiBusy       bool
+	convID       string
+	chat         []core.Message
 	hits         []core.SearchHit
 	search       bool
 	client       *esync.Client
