@@ -1,8 +1,8 @@
 # Emberquire 项目约定
 
 ## 范围与架构
-- 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、全文搜索（CJK 子串）、EPUB/TXT 目录与章节阅读、PDF 逐页阅读、进度恢复、书签和书架删除；尚未达到完整 M0 验收，AI 与同步未实现。
-- EPUB 当前采用 Go 解析与安全 HTML WebView 降级路线，未接入 foliate-js；PDF 采用 PDFium WASM 位图路线，未接入 PDF.js。TXT 按 `第N章/Chapter N` 类标题分节，无标题则为单节"正文"；TXT 只恢复节索引。EPUB 只恢复章节，PDF 只恢复页码，不声称支持 CFI 或页内位置。
+- 设计依据：`docs/design.md`。当前支持本地导入、封面缩略图、全文搜索（CJK 子串）、EPUB/TXT/MOBI(AZW3) 目录与章节阅读、PDF 逐页阅读、进度恢复、书签和书架删除；尚未达到完整 M0 验收，AI 与同步未实现。
+- EPUB 当前采用 Go 解析与安全 HTML WebView 降级路线，未接入 foliate-js；PDF 采用 PDFium WASM 位图路线，未接入 PDF.js。TXT 按 `第N章/Chapter N` 类标题分节，无标题则为单节"正文"；TXT 只恢复节索引。MOBI/AZW3 按 `<mbp:pagebreak>` 分节、取首个 h1-h3 为节名，仅支持 PalmDOC 无压缩/LZ77 文本记录（HUFF/CDIC 与 DRM 直接拒绝）；图片经 `mobi-image:` 占位符在渲染期改写为会话 URL。EPUB 只恢复章节，PDF 只恢复页码，不声称支持 CFI 或页内位置。
 - `internal/render.Session` 管理文件、格式解析器、位置和只读资源服务；原生 UI 驱动导航。
 - Go 模块名为 `emberquire`；桌面入口为 `cmd/reader`。
 - `internal/core` 仅定义领域模型和接口，不导入 MyGo、SQLite、`database/sql` 或 `net/http`。
@@ -26,12 +26,12 @@
 - 桌面端到端测试（需 macOS 图形会话）：`EMBERQUIRE_E2E=1 go test ./ui -run TestDesktopReader -count=1 -v`。可通过 `EMBERQUIRE_E2E_ARTIFACTS` 指定截图和 DOM 检查结果目录。
 - E2E 自动构建带 `e2e` tag 的应用，用真实 WebView 验证正文、无脚本/外网、PDF 图像加载和进程重启恢复；`reader_probe_e2e.go` 不进入普通构建。
 - 原生窗口的 automation 截图不包含系统 WebView（该区域为黑色）；书页视觉验证必须用 `WebView.CapturePage`，不能把原生截图当作书页成功显示的证据。
-- 模糊测试：`go test ./internal/formats/epub -run '^$' -fuzz FuzzOpen -fuzztime 5s`；HTML 清理对应 `go test ./internal/render -run '^$' -fuzz FuzzSanitize -fuzztime 5s`。
+- 模糊测试：`go test ./internal/formats/epub -run '^$' -fuzz FuzzOpen -fuzztime 5s`（`internal/formats/mobi` 同法）；HTML 清理对应 `go test ./internal/render -run '^$' -fuzz FuzzSanitize -fuzztime 5s`。
 - Web 当前独立构建，尚未嵌入桌面；桌面章节通过 `book://<session>/<resource>` 只读协议提供。Worker 只有 `/healthz`，没有鉴权、同步或 R2/D1 绑定。
 
 ## 安全与第三方代码
-- 导入限 EPUB/PDF/TXT，200 MiB 上限（TXT 另限 64 MiB 且必须 UTF-8）。EPUB 校验容器、manifest 与 spine 并抽取标题/作者；PDF 校验签名和尾标记，再由 PDFium 解析元数据。
-- 封面在导入时提取：EPUB 取 `cover-image` manifest 项或 `<meta name="cover">`（仅位图，SVG 封面不取）；PDF 用 PDFium 渲染首页为 PNG。封面存于 `covers/<hash>.<ext>`，`Book.Cover` 记录相对路径，经 `Library.Cover` 以 OpenRoot 受限读取，上限 16 MiB。
+- 导入限 EPUB/PDF/TXT/MOBI/AZW3，200 MiB 上限（TXT 另限 64 MiB 且必须 UTF-8）。EPUB 校验容器、manifest 与 spine 并抽取标题/作者；PDF 校验签名和尾标记，再由 PDFium 解析元数据；MOBI 解析 PalmDB 记录表、EXTH 元数据与图片记录，AZW3 按 MOBI 解析并存为 format=mobi。
+- 封面在导入时提取：EPUB 取 `cover-image` manifest 项或 `<meta name="cover">`（仅位图，SVG 封面不取）；PDF 用 PDFium 渲染首页为 PNG；MOBI 取首张图片记录（JPEG/PNG/GIF）。封面存于 `covers/<hash>.<ext>`，`Book.Cover` 记录相对路径，经 `Library.Cover` 以 OpenRoot 受限读取，上限 16 MiB。
 - EPUB 单资源上限 16 MiB、总展开上限 512 MiB、最多 10000 项，不解压落盘。字体混淆/加密资源暂不支持，检测到 encryption.xml 时明确拒绝。
 - 书籍访问使用 `os.OpenRoot` 防止目录穿越和越界符号链接；资源只允许 manifest 中的可读类型，每次阅读使用独立会话 URL。
 - 书页 WebView 必须设置 Untrusted。保留 `web/index.html` 的严格 CSP；Go 提供的章节还必须设置 `render.ContentSecurityPolicy`，禁用全部脚本并清理活动内容。

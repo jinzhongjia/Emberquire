@@ -215,7 +215,7 @@ func unitFor(format string) string {
 	switch format {
 	case "pdf":
 		return "页"
-	case "txt":
+	case "txt", "mobi":
 		return "节"
 	}
 	return "章"

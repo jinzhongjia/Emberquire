@@ -105,7 +105,7 @@ func (a *App) view(c *ui.Context) {
 				a.importBooks()
 			}
 		})
-		ui.Textf(c, "%d 本书 · EPUB / PDF / TXT", len(a.books))
+		ui.Textf(c, "%d 本书 · EPUB / PDF / TXT / MOBI", len(a.books))
 		if a.search {
 			ui.Text(c, "正在搜索全文…").TextColor(c.Theme().TextMuted)
 		}
@@ -119,7 +119,7 @@ func (a *App) view(c *ui.Context) {
 		}
 		if len(a.books) == 0 {
 			ui.Text(c, "书架还是空的，导入第一本书开始。 ").FontSize(20)
-			ui.Text(c, "支持 EPUB/TXT 章节阅读与 PDF 逐页阅读，进度保存在本机。").TextColor(c.Theme().TextMuted)
+			ui.Text(c, "支持 EPUB/TXT/MOBI 章节阅读与 PDF 逐页阅读，进度保存在本机。").TextColor(c.Theme().TextMuted)
 		}
 		filtered := make([]core.Book, 0, len(a.books))
 		for _, book := range a.books {
@@ -246,7 +246,7 @@ func (a *App) importBooks() {
 		defer a.jobs.Done()
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent: a.window, Title: "导入电子书", Multiple: true,
-			Filters: []mygo.FileFilter{{Name: "电子书", Extensions: []string{"epub", "pdf", "txt"}}},
+			Filters: []mygo.FileFilter{{Name: "电子书", Extensions: []string{"epub", "pdf", "txt", "mobi", "azw3"}}},
 		})
 		added := 0
 		if err == nil {
