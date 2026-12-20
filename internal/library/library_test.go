@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"emberquire/internal/core"
 	"emberquire/internal/store"
+	"emberquire/internal/testutil"
 )
 
 func TestImportAndDeduplicate(t *testing.T) {
@@ -19,7 +21,7 @@ func TestImportAndDeduplicate(t *testing.T) {
 	defer s.Close()
 	lib := New(root, s)
 	path := filepath.Join(t.TempDir(), "测试.PDF")
-	content := []byte("%PDF-1.7\nimport fixture")
+	content := []byte("%PDF-1.7\nimport fixture\n%%EOF\n")
 	if err := os.WriteFile(path, content, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +45,68 @@ func TestImportAndDeduplicate(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("source changed: %v", err)
+	}
+}
+
+func TestEPUBMetadataAndInvalidImport(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	storage, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storage.Close()
+	lib := New(root, storage)
+	source := filepath.Join(t.TempDir(), "filename.epub")
+	if err := os.WriteFile(source, testutil.EPUB(t), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := lib.Import(ctx, source); err != nil || !added {
+		t.Fatalf("import: %v %v", added, err)
+	}
+	books, err := storage.Books(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(books) != 1 || books[0].Title != "离线阅读" || books[0].Author != "测试作者" {
+		t.Fatalf("metadata: %+v", books)
+	}
+	if err := os.WriteFile(source, []byte("not an EPUB"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Import(ctx, source); err == nil {
+		t.Fatal("accepted invalid EPUB")
+	}
+	files, err := filepath.Glob(filepath.Join(root, "books", ".import-*"))
+	if err != nil || len(files) != 0 {
+		t.Fatalf("temporary files leaked: %v %v", files, err)
+	}
+}
+
+func TestOpenBookConfinedToLibrary(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	storage, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storage.Close()
+	outside := filepath.Join(t.TempDir(), "secret.pdf")
+	if err := os.WriteFile(outside, testutil.PDF(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link.pdf")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	for _, path := range []string{outside, "../secret.pdf", "link.pdf"} {
+		book := core.Book{ID: path, Hash: path, Path: path}
+		if _, err := storage.AddBook(ctx, book); err != nil {
+			t.Fatal(err)
+		}
+		if _, file, err := New(root, storage).OpenBook(ctx, book.ID); err == nil {
+			file.Close()
+			t.Errorf("escaped library: %s", path)
+		}
 	}
 }
 

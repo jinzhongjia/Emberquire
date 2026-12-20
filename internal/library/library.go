@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"emberquire/internal/core"
+	"emberquire/internal/formats/epub"
+	"emberquire/internal/formats/pdf"
 	"emberquire/internal/store"
 	"github.com/oklog/ulid/v2"
 )
@@ -60,6 +62,20 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	if size == 0 || size > MaxBookBytes {
 		return false, errors.New("book size outside supported range")
 	}
+	title := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	author := ""
+	if ext == ".epub" {
+		publication, err := epub.Open(temp, size)
+		if err != nil {
+			return false, err
+		}
+		if publication.Title != "" {
+			title = publication.Title
+		}
+		author = publication.Author
+	} else if err := pdf.Validate(temp, size); err != nil {
+		return false, err
+	}
 	if err := temp.Sync(); err != nil {
 		return false, err
 	}
@@ -78,7 +94,7 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 	return l.store.AddBook(ctx, core.Book{
 		ID: ulid.Make().String(), Hash: digest, Format: strings.TrimPrefix(ext, "."),
 		Path: filepath.ToSlash(relative), Size: size,
-		Title: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), AddedAt: time.Now().UTC(),
+		Title: title, Author: author, AddedAt: time.Now().UTC(),
 	})
 }
 
