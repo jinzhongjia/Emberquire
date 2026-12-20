@@ -52,3 +52,12 @@ func (s *Store) ReadingTotal(ctx context.Context) (int64, error) {
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(seconds),0) FROM reading_time`).Scan(&total)
 	return total, err
 }
+
+// ReadingSince returns total seconds read in the last `days` days
+// inclusive of today (local-only statistics).
+func (s *Store) ReadingSince(ctx context.Context, days int) (int64, error) {
+	cutoff := time.Now().AddDate(0, 0, -(days - 1)).Format("2006-01-02")
+	var total int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(seconds),0) FROM reading_time WHERE day >= ?`, cutoff).Scan(&total)
+	return total, err
+}
