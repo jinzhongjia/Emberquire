@@ -32,6 +32,9 @@ type App struct {
 	webview      *mygo.WebView
 	panel        string
 	marks        []core.Bookmark
+	notes        []core.Annotation
+	draftNote    string
+	noteColor    string
 	hits         []core.SearchHit
 	search       bool
 	client       *esync.Client

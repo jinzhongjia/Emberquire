@@ -31,6 +31,9 @@ func (a *App) readerView(c *ui.Context) {
 			if ui.Button(c, "书签").Key("marks").Clicked() {
 				a.togglePanel("marks")
 			}
+			if ui.Button(c, "笔记").Key("notes").Clicked() {
+				a.togglePanel("notes")
+			}
 			if ui.Button(c, "收藏本"+unit).Key("bookmark").Disabled(a.busy).Clicked() {
 				a.addBookmark()
 			}
@@ -65,6 +68,41 @@ func (a *App) readerView(c *ui.Context) {
 							if ui.Button(c, "删除 "+mark.Label).Key("unmark-" + mark.ID).Disabled(a.busy).Clicked() {
 								a.deleteBookmark(mark.ID)
 							}
+						}
+					})
+				})
+			case "notes":
+				ui.Scroll(c).Width(280).Children(func() {
+					ui.Column(c).Gap(6).Children(func() {
+						ui.TextInput(c, &a.draftNote).Placeholder("写点什么…").Label("笔记")
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+							if ui.Button(c, "颜色:"+noteColorName(a.noteColor)).Key("note-color").Clicked() {
+								a.noteColor = nextNoteColor(a.noteColor)
+							}
+							if ui.PrimaryButton(c, "保存到本"+unit).Key("save-note").Disabled(a.busy).Clicked() {
+								a.addNote()
+							}
+						})
+						if len(a.notes) == 0 {
+							ui.Text(c, "还没有笔记").TextColor(c.Theme().TextMuted)
+						}
+						for _, note := range a.notes {
+							title := note.Note
+							if title == "" {
+								title = note.Text
+							}
+							if title == "" {
+								title = "（无内容）"
+							}
+							ui.Row(c).Gap(4).Children(func() {
+								ui.Text(c, "●").TextColor(noteUIColor(note.Color)).Width(16)
+								if ui.Button(c, title).Key("note-" + note.ID).Disabled(a.busy).Clicked() {
+									a.moveReader(markIndex(note.Locator))
+								}
+								if ui.Button(c, "删").Key("unnote-" + note.ID).Disabled(a.busy).Clicked() {
+									a.deleteNote(note.ID)
+								}
+							})
 						}
 					})
 				})
@@ -127,10 +165,14 @@ func (a *App) openBookAt(id string, index int) {
 			err = session.Move(a.ctx, min(index, session.Count-1))
 		}
 		var marks []core.Bookmark
+		var notes []core.Annotation
 		if err == nil {
 			a.active.Store(session)
 			if list, markErr := a.storage.Bookmarks(a.ctx, id); markErr == nil {
 				marks = list
+			}
+			if list, noteErr := a.storage.Annotations(a.ctx, id); noteErr == nil {
+				notes = list
 			}
 		}
 		a.window.Update(func() {
@@ -179,6 +221,7 @@ func (a *App) openBookAt(id string, index int) {
 			})
 			a.reader, a.webview = session, webview
 			a.marks = marks
+			a.notes = notes
 			a.busy, a.status = true, "正在载入阅读视图…"
 		})
 	}()
@@ -306,6 +349,109 @@ func (a *App) deleteBookmark(id string) {
 	}()
 }
 
+func (a *App) addNote() {
+	session := a.reader
+	if a.busy || session == nil {
+		return
+	}
+	ann := core.Annotation{
+		BookID:  session.Book.ID,
+		Locator: session.Locator(),
+		Color:   a.noteColor,
+		Note:    strings.TrimSpace(a.draftNote),
+	}
+	a.busy, a.status = true, "正在保存笔记…"
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		_, err := a.storage.UpsertAnnotation(a.ctx, ann)
+		if err == nil {
+			a.kickSync()
+		}
+		notes, loadErr := a.storage.Annotations(a.ctx, session.Book.ID)
+		a.window.Update(func() {
+			if a.ctx.Err() != nil || a.reader != session {
+				return
+			}
+			a.busy = false
+			if err != nil {
+				a.status = "笔记保存失败：" + err.Error()
+				return
+			}
+			if loadErr == nil {
+				a.notes = notes
+			}
+			a.draftNote = ""
+			a.status = "笔记已保存"
+		})
+	}()
+}
+
+func (a *App) deleteNote(id string) {
+	session := a.reader
+	if a.busy || session == nil {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		err := a.storage.DeleteAnnotation(a.ctx, id)
+		if err == nil {
+			a.kickSync()
+		}
+		notes, loadErr := a.storage.Annotations(a.ctx, session.Book.ID)
+		a.window.Update(func() {
+			if a.ctx.Err() != nil || a.reader != session {
+				return
+			}
+			a.busy = false
+			if err != nil {
+				a.status = "笔记删除失败：" + err.Error()
+				return
+			}
+			if loadErr == nil {
+				a.notes = notes
+			}
+		})
+	}()
+}
+
+var noteColors = []string{"", "yellow", "green", "blue", "pink"}
+
+func nextNoteColor(color string) string {
+	for i, name := range noteColors {
+		if name == color {
+			return noteColors[(i+1)%len(noteColors)]
+		}
+	}
+	return "yellow"
+}
+
+func noteColorName(color string) string {
+	switch color {
+	case "green":
+		return "绿"
+	case "blue":
+		return "蓝"
+	case "pink":
+		return "粉"
+	}
+	return "黄"
+}
+
+func noteUIColor(color string) ui.Color {
+	switch color {
+	case "green":
+		return ui.Hex("#4caf50")
+	case "blue":
+		return ui.Hex("#42a5f5")
+	case "pink":
+		return ui.Hex("#ec407a")
+	}
+	return ui.Hex("#ffb300")
+}
+
 var themeOrder = []string{"", "light", "dark", "sepia"}
 
 func themeName(theme string) string {
@@ -356,6 +502,8 @@ func (a *App) closeBook() {
 	a.reader = nil
 	a.panel = ""
 	a.marks = nil
+	a.notes = nil
+	a.draftNote, a.noteColor = "", ""
 	if a.webview != nil {
 		a.webview.Destroy()
 		a.webview = nil
