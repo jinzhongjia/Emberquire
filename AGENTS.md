@@ -32,7 +32,7 @@
 
 ## 安全与第三方代码
 - 导入限 EPUB/PDF/TXT/MOBI/AZW3/CBZ/CBR，200 MiB 上限（`Library.ImportURL` 支持 http/https 链接导入，同样经完整校验管线）（TXT 另限 64 MiB；接受 UTF-8/UTF-16(BOM)/GB18030，解码后按控制字符占比拒二进制）。EPUB 校验容器、manifest 与 spine 并抽取标题/作者；PDF 校验签名和尾标记，再由 PDFium 解析元数据；MOBI 解析 PalmDB 记录表、EXTH 元数据与图片记录，AZW3 按 MOBI 解析并存为 format=mobi。
-- CBZ/CBR 为图片页漫画：CBZ 用标准库 zip，CBR 用 `github.com/nwaples/rardecode/v2`（纯 Go，无 cgo）。页面按文件名排序，单页上限 64 MiB；RAR 是流式格式，`cbr.Document.Page` 每次从头顺序解压，禁止按偏移随机访问。
+- CBZ/CBR 为图片页漫画：CBZ 用标准库 zip，CBR 用 `github.com/nwaples/rardecode/v2`（纯 Go，无 cgo）。页面按文件名排序，单页上限 64 MiB；RAR 是流式格式，禁止按偏移随机访问；`cbr.Document.Page` 每次从头顺序解压，`cbr.Pager`（render 会话内使用）复用流式游标，连续翻页不重扫，回退时整卷重开。
 - 封面在导入时提取：EPUB 取 `cover-image` manifest 项或 `<meta name="cover">`（仅位图，SVG 封面不取）；PDF 用 PDFium 渲染首页为 PNG；MOBI 取首张图片记录（JPEG/PNG/GIF）。封面存于 `covers/<hash>.<ext>`，`Book.Cover` 记录相对路径，经 `Library.Cover` 以 OpenRoot 受限读取，上限 16 MiB。
 - EPUB 单资源上限 16 MiB、总展开上限 512 MiB、最多 10000 项，不解压落盘。字体混淆/加密资源暂不支持，检测到 encryption.xml 时明确拒绝。
 - 书籍访问使用 `os.OpenRoot` 防止目录穿越和越界符号链接；资源只允许 manifest 中的可读类型，每次阅读使用独立会话 URL。
