@@ -56,6 +56,10 @@ type App struct {
 	syncCode     string
 	codeSent     bool
 	lastSyncAt   string
+	syncKey      *esync.Key
+	e2eeChecked  bool
+	e2eeEnabled  bool
+	passphrase   string
 	scale        float64
 	theme        string
 	styleN       int

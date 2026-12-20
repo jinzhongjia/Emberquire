@@ -245,3 +245,29 @@ func TestHLCClock(t *testing.T) {
 		t.Fatalf("observe not absorbed: %+v", next)
 	}
 }
+
+func TestKeyEnvelopeEncoding(t *testing.T) {
+	master, err := GenerateMasterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	salt := []byte("0123456789abcdef")
+	env, err := WrapKey(DeriveKEK([]byte("口令"), salt), master)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := UnmarshalEnvelope(MarshalEnvelope(env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := UnwrapKey(DeriveKEK([]byte("口令"), salt), back)
+	if err != nil || string(got) != string(master) {
+		t.Fatalf("unwrap: %v", err)
+	}
+	if KeyCheck(master) == "" {
+		t.Fatal("empty check")
+	}
+	if _, err := UnwrapKey(DeriveKEK([]byte("错"), salt), back); err == nil {
+		t.Fatal("wrong passphrase accepted")
+	}
+}

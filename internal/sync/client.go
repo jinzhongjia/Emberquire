@@ -169,6 +169,26 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string) (VerifyRespon
 	return out, err
 }
 
+// KeyInfo is the opaque wrapped-master-key record stored server-side.
+type KeyInfo struct {
+	E2EE       int    `json:"e2ee"`
+	KDFSalt    string `json:"kdf_salt"`
+	WrappedKey string `json:"wrapped_key"`
+	KeyCheck   string `json:"key_check"`
+}
+
+func (c *Client) GetKey(ctx context.Context) (KeyInfo, error) {
+	var out KeyInfo
+	err := c.do(ctx, http.MethodGet, "/account/key", nil, &out)
+	return out, err
+}
+
+func (c *Client) PutKey(ctx context.Context, info KeyInfo) error {
+	return c.do(ctx, http.MethodPut, "/account/key", map[string]string{
+		"kdf_salt": info.KDFSalt, "wrapped_key": info.WrappedKey, "key_check": info.KeyCheck,
+	}, nil)
+}
+
 // UploadBook stores the raw book file in R2 under its content hash.
 func (c *Client) UploadBook(ctx context.Context, hash, format string, size int64, body io.Reader) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, fmt.Sprintf("%s/books/%s?format=%s", c.BaseURL, hash, format), body)

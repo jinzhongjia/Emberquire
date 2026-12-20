@@ -3,8 +3,10 @@ package sync
 import (
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"strings"
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -73,4 +75,36 @@ func UnwrapKey(kek []byte, env Envelope) ([]byte, error) {
 		return nil, err
 	}
 	return k.Open(env, []byte("emberquire/master-key"))
+}
+
+// GenerateMasterKey creates a fresh 256-bit payload master key.
+func GenerateMasterKey() ([]byte, error) {
+	master := make([]byte, 32)
+	_, err := rand.Read(master)
+	return master, err
+}
+
+// KeyCheck is the public fingerprint stored beside the wrapped key so a
+// client can reject a wrong passphrase without decrypting payloads.
+func KeyCheck(master []byte) string {
+	sum := sha256.Sum256(append([]byte("emberquire/key-check"), master...))
+	return base64.StdEncoding.EncodeToString(sum[:16])
+}
+
+// MarshalEnvelope flattens an envelope for the single-string wire field.
+func MarshalEnvelope(env Envelope) string {
+	return base64.StdEncoding.EncodeToString([]byte(env.N + "." + env.C))
+}
+
+// UnmarshalEnvelope parses MarshalEnvelope's output.
+func UnmarshalEnvelope(data string) (Envelope, error) {
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return Envelope{}, err
+	}
+	n, c, ok := strings.Cut(string(raw), ".")
+	if !ok {
+		return Envelope{}, errors.New("bad wrapped-key encoding")
+	}
+	return Envelope{V: 1, N: n, C: c}, nil
 }

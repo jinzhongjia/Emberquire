@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"runtime"
 	"strings"
@@ -45,6 +47,19 @@ func (a *App) accountView(c *ui.Context) {
 				if ui.Button(c, "退出登录").Key("logout").Disabled(a.busy).Clicked() {
 					a.logout()
 				}
+			}
+			if a.e2eeChecked && a.syncKey == nil {
+				label := "启用端到端加密"
+				if a.e2eeEnabled {
+					label = "解锁端到端加密"
+				}
+				ui.TextInput(c, &a.passphrase).Placeholder("加密口令").Label("口令")
+				if ui.Button(c, label).Key("e2ee").Disabled(a.busy || a.passphrase == "").Clicked() {
+					a.e2ee()
+				}
+			}
+			if a.syncKey != nil {
+				ui.Text(c, "端到端加密已启用").TextColor(c.Theme().Accent)
 			}
 		})
 		if a.lastSyncAt != "" {
@@ -120,6 +135,7 @@ func (a *App) verifyCode() {
 				a.accessToken, a.refreshToken = resp.AccessToken, resp.RefreshToken
 				a.codeSent, a.syncCode = false, ""
 				a.client = nil
+				a.checkE2EE()
 				a.startSync()
 				a.status = "已登录，同步已在后台启动。"
 			}
@@ -143,7 +159,7 @@ func (a *App) startSync() {
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.syncCancel = cancel
-	a.engine.Store(esync.NewEngine(a.storage, client, nil, device))
+	a.engine.Store(esync.NewEngine(a.storage, client, a.syncKey, device))
 	go a.engine.Load().Run(ctx)
 }
 
@@ -237,7 +253,107 @@ func (a *App) logout() {
 		a.window.Update(func() {
 			a.busy = false
 			a.account, a.accessToken, a.refreshToken, a.lastSyncAt = "", "", "", ""
+			a.syncKey, a.e2eeChecked, a.e2eeEnabled, a.passphrase = nil, false, false, ""
 			a.status = "已退出登录。"
+		})
+	}()
+}
+
+// checkE2EE fetches the wrapped-key record to learn whether the account
+// has E2EE enabled. Runs in the background.
+func (a *App) checkE2EE() {
+	client := a.syncClient()
+	if client == nil {
+		return
+	}
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		info, err := client.GetKey(a.ctx)
+		a.window.Update(func() {
+			if a.ctx.Err() != nil {
+				return
+			}
+			a.e2eeChecked = true
+			if err != nil {
+				a.status = "读取加密状态失败：" + err.Error()
+				return
+			}
+			a.e2eeEnabled = info.E2EE != 0
+		})
+	}()
+}
+
+// e2ee either unlocks the existing wrapped master key (server has one)
+// or generates a fresh master key, wraps and uploads it.
+func (a *App) e2ee() {
+	client := a.syncClient()
+	passphrase := a.passphrase
+	if client == nil || passphrase == "" {
+		return
+	}
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		info, err := client.GetKey(a.ctx)
+		var key *esync.Key
+		if err == nil && info.E2EE != 0 {
+			salt, derr := base64.StdEncoding.DecodeString(info.KDFSalt)
+			if derr != nil {
+				err = fmt.Errorf("损坏的密钥盐")
+			} else {
+				env, derr := esync.UnmarshalEnvelope(info.WrappedKey)
+				if derr != nil {
+					err = fmt.Errorf("损坏的密钥包")
+				} else {
+					master, derr := esync.UnwrapKey(esync.DeriveKEK([]byte(passphrase), salt), env)
+					switch {
+					case derr != nil:
+						err = fmt.Errorf("口令错误或密钥包损坏")
+					case esync.KeyCheck(master) != info.KeyCheck:
+						err = fmt.Errorf("口令校验失败")
+					default:
+						key, _ = esync.NewKey(master)
+					}
+				}
+			}
+		} else if err == nil {
+			master, derr := esync.GenerateMasterKey()
+			if derr != nil {
+				err = derr
+			} else {
+				salt := make([]byte, 16)
+				if _, derr = rand.Read(salt); derr == nil {
+					env, derr := esync.WrapKey(esync.DeriveKEK([]byte(passphrase), salt), master)
+					if derr == nil {
+						err = client.PutKey(a.ctx, esync.KeyInfo{
+							E2EE:       1,
+							KDFSalt:    base64.StdEncoding.EncodeToString(salt),
+							WrappedKey: esync.MarshalEnvelope(env),
+							KeyCheck:   esync.KeyCheck(master),
+						})
+						if err == nil {
+							key, _ = esync.NewKey(master)
+						}
+					}
+				}
+				if err == nil && derr != nil {
+					err = derr
+				}
+			}
+		}
+		a.window.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.status = "加密设置失败：" + err.Error()
+				return
+			}
+			a.syncKey = key
+			a.passphrase = ""
+			a.e2eeEnabled = true
+			a.startSync() // restart the loop with the key
+			a.status = "端到端加密已就绪，后续同步内容对服务器不可读。"
 		})
 	}()
 }
@@ -251,5 +367,6 @@ func (a *App) loadSyncState() {
 	a.lastSyncAt, _ = a.storage.Setting(a.ctx, "last_sync_at")
 	if a.syncServer != "" && a.accessToken != "" {
 		a.startSync()
+		a.checkE2EE()
 	}
 }
