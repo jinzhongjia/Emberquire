@@ -64,3 +64,23 @@ func Notes(ctx context.Context, s *store.Store, book core.Book) (string, error) 
 	}
 	return b.String(), nil
 }
+
+// All concatenates the digests of every book that has any marks.
+func All(ctx context.Context, s *store.Store, books []core.Book) (string, error) {
+	var out strings.Builder
+	for _, book := range books {
+		data, err := Notes(ctx, s, book)
+		if err != nil {
+			return "", err
+		}
+		if strings.Contains(data, "（暂无书签或笔记）") {
+			continue
+		}
+		out.WriteString(data)
+		out.WriteString("\n---\n\n")
+	}
+	if out.Len() == 0 {
+		return "", nil
+	}
+	return out.String(), nil
+}
