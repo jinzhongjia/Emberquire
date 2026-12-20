@@ -36,6 +36,9 @@ func (a *App) readerView(c *ui.Context) {
 			if ui.Button(c, "笔记").Key("notes").Clicked() {
 				a.togglePanel("notes")
 			}
+			if ui.Button(c, "书内搜索").Key("find").Clicked() {
+				a.togglePanel("find")
+			}
 			if ui.Button(c, "收藏本"+unit).Key("bookmark").Disabled(a.busy).Clicked() {
 				a.addBookmark()
 			}
@@ -72,6 +75,23 @@ func (a *App) readerView(c *ui.Context) {
 							}
 							if ui.Button(c, "删除 "+mark.Label).Key("unmark-" + mark.ID).Disabled(a.busy).Clicked() {
 								a.deleteBookmark(mark.ID)
+							}
+						}
+					})
+				})
+			case "find":
+				ui.Scroll(c).Width(280).Children(func() {
+					ui.Column(c).Gap(6).Children(func() {
+						ui.TextInput(c, &a.bookQuery).Placeholder("搜索本书内容").Label("书内搜索")
+						if ui.PrimaryButton(c, "搜索本书").Key("find-go").Disabled(a.busy || a.bookSearch || strings.TrimSpace(a.bookQuery) == "").Clicked() {
+							a.searchBook()
+						}
+						if a.bookSearch {
+							ui.Text(c, "正在搜索…").TextColor(c.Theme().TextMuted)
+						}
+						for i, hit := range a.bookHits {
+							if ui.Button(c, hit.Snippet).Key(fmt.Sprintf("find-%d", i)).Disabled(a.busy).Clicked() {
+								a.moveReader(hit.Index())
 							}
 						}
 					})
@@ -354,6 +374,38 @@ func (a *App) deleteBookmark(id string) {
 	}()
 }
 
+func (a *App) searchBook() {
+	session := a.reader
+	query := strings.TrimSpace(a.bookQuery)
+	if a.bookSearch || session == nil || query == "" {
+		return
+	}
+	a.busy, a.bookSearch = true, true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		hits, err := a.storage.Search(a.ctx, query)
+		filtered := make([]core.SearchHit, 0, len(hits))
+		for _, hit := range hits {
+			if hit.Book.ID == session.Book.ID {
+				filtered = append(filtered, hit)
+			}
+		}
+		a.window.Update(func() {
+			if a.ctx.Err() != nil || a.reader != session {
+				return
+			}
+			a.busy, a.bookSearch = false, false
+			if err != nil {
+				a.status = "搜索失败：" + err.Error()
+				return
+			}
+			a.bookHits = filtered
+			a.status = fmt.Sprintf("本书内 %d 处命中", len(filtered))
+		})
+	}()
+}
+
 func (a *App) addNote() {
 	session := a.reader
 	if a.busy || session == nil {
@@ -538,6 +590,7 @@ func (a *App) closeBook() {
 	a.marks = nil
 	a.notes = nil
 	a.draftNote, a.noteColor = "", ""
+	a.bookQuery, a.bookHits, a.bookSearch = "", nil, false
 	if a.webview != nil {
 		a.webview.Destroy()
 		a.webview = nil

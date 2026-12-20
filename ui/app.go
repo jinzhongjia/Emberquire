@@ -39,6 +39,9 @@ type App struct {
 	newShelf     string
 	draftNote    string
 	noteColor    string
+	bookQuery    string
+	bookHits     []core.SearchHit
+	bookSearch   bool
 	hits         []core.SearchHit
 	search       bool
 	client       *esync.Client
