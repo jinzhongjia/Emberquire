@@ -242,6 +242,11 @@ func (a *App) view(c *ui.Context) {
 			if ui.PrimaryButton(c, "导入书籍").Disabled(a.busy).Clicked() {
 				a.importBooks()
 			}
+			if last := a.lastRead(); last != "" {
+				if ui.Button(c, "继续《"+a.bookTitle(last)+"》").Key("continue").Disabled(a.busy).Clicked() {
+					a.openBook(last)
+				}
+			}
 			if ui.Button(c, "账号").Key("account").Clicked() {
 				a.screen = "account"
 			}
@@ -702,4 +707,16 @@ func (a *App) cycleSort() {
 	if err := a.storage.SetSyncedSetting(a.ctx, "shelf.sort", a.sortBy); err == nil {
 		a.kickSync()
 	}
+}
+
+// lastRead returns the book ID with the most recent reading progress.
+func (a *App) lastRead() string {
+	var id string
+	var at int64
+	for bookID, when := range a.progressAt {
+		if when > at && a.progressBy[bookID] < 1 {
+			id, at = bookID, when
+		}
+	}
+	return id
 }
