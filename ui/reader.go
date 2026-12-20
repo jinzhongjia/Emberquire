@@ -171,13 +171,16 @@ func (a *App) readerView(c *ui.Context) {
 			}
 			if session.Book.Format != "pdf" {
 				if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).Clicked() {
-					a.changeStyle(a.scale-0.1, a.theme)
+					a.changeStyle(a.scale-0.1, a.theme, a.font)
 				}
 				if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).Clicked() {
-					a.changeStyle(a.scale+0.1, a.theme)
+					a.changeStyle(a.scale+0.1, a.theme, a.font)
 				}
 				if ui.Button(c, "主题:"+themeName(a.theme)).Key("theme").Clicked() {
-					a.changeStyle(a.scale, nextTheme(a.theme))
+					a.changeStyle(a.scale, nextTheme(a.theme), a.font)
+				}
+				if ui.Button(c, "字体:"+fontName(a.font)).Key("font").Clicked() {
+					a.changeStyle(a.scale, a.theme, nextFont(a.font))
 				}
 			}
 			ui.Text(c, a.status).TextColor(c.Theme().TextMuted)
@@ -730,11 +733,35 @@ func nextTheme(theme string) string {
 	return ""
 }
 
-func (a *App) changeStyle(scale float64, theme string) {
+var fontOrder = []string{"serif", "sans", "kai", "mono"}
+
+func fontName(font string) string {
+	switch font {
+	case "sans":
+		return "黑体"
+	case "kai":
+		return "楷体"
+	case "mono":
+		return "等宽"
+	}
+	return "宋体"
+}
+
+func nextFont(font string) string {
+	for i, name := range fontOrder {
+		if name == font {
+			return fontOrder[(i+1)%len(fontOrder)]
+		}
+	}
+	return "serif"
+}
+
+func (a *App) changeStyle(scale float64, theme, font string) {
 	a.scale = max(0.6, min(scale, 2))
 	a.theme = theme
+	a.font = font
 	a.styleN++
-	css := render.ReaderCSS(a.scale, a.theme)
+	css := render.ReaderCSS(a.scale, a.theme, a.font)
 	if a.reader != nil {
 		a.reader.SetCSS(css)
 		if a.webview != nil {
@@ -742,12 +769,13 @@ func (a *App) changeStyle(scale float64, theme string) {
 			_ = a.webview.Page().LoadURL(url)
 		}
 	}
-	scale, theme = a.scale, a.theme
+	scale, theme, font = a.scale, a.theme, a.font
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font_scale", strconv.FormatFloat(scale, 'g', -1, 64))
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.theme", theme)
+		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font", font)
 		a.kickSync()
 	}()
 }

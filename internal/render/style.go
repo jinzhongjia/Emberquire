@@ -9,9 +9,25 @@ import (
 // served book content regardless of the chosen theme.
 const safetyCSS = `*{animation:none!important;transition:none!important;scroll-behavior:auto!important}`
 
+var fontStacks = map[string]string{
+	"serif": "Georgia,'Songti SC',serif",
+	"sans":  "-apple-system,'PingFang SC','Helvetica Neue',sans-serif",
+	"kai":   "'Kaiti SC','STKaiti',KaiTi,serif",
+	"mono":  "'SF Mono',Menlo,monospace",
+}
+
+// FontStack resolves a reader font name to a CSS family stack.
+func FontStack(name string) string {
+	if stack, ok := fontStacks[name]; ok {
+		return stack
+	}
+	return fontStacks["serif"]
+}
+
 // ReaderCSS builds the stylesheet served with each chapter. theme is
 // "light", "dark", "sepia" or anything else for the system default.
-func ReaderCSS(scale float64, theme string) string {
+// font is a FontStack name; empty falls back to serif.
+func ReaderCSS(scale float64, theme, font string) string {
 	if scale < 0.6 || scale > 2 || math.IsNaN(scale) {
 		scale = 1
 	}
@@ -30,5 +46,5 @@ func ReaderCSS(scale float64, theme string) string {
 	if bg != "" {
 		colors = fmt.Sprintf("background:%s;color:%s;", bg, fg)
 	}
-	return fmt.Sprintf("html{color-scheme:%s}body{max-width:48rem;margin:0 auto;padding:2rem;font:%dpx/1.9 Georgia,'Songti SC',serif;overflow-wrap:anywhere;%s}img{max-width:100%%;height:auto}pre{white-space:pre-wrap}", scheme, size, colors)
+	return fmt.Sprintf("html{color-scheme:%s}body{max-width:48rem;margin:0 auto;padding:2rem;font:%dpx/1.9 %s;overflow-wrap:anywhere;%s}img{max-width:100%%;height:auto}pre{white-space:pre-wrap}", scheme, size, FontStack(font), colors)
 }

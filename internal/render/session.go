@@ -57,7 +57,7 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 	}
 	session := &Session{Book: book, Token: strings.ToLower(ulid.Make().String()), file: file, storage: storage, timedAt: time.Now()}
 	scale, _ := strconv.ParseFloat(setting(ctx, storage, "reader.font_scale"), 64)
-	session.CSS = ReaderCSS(scale, setting(ctx, storage, "reader.theme"))
+	session.CSS = ReaderCSS(scale, setting(ctx, storage, "reader.theme"), setting(ctx, storage, "reader.font"))
 	info, err := file.Stat()
 	if err != nil {
 		session.Close()

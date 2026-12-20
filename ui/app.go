@@ -81,6 +81,7 @@ type App struct {
 	e2eeEnabled  bool
 	passphrase   string
 	scale        float64
+	font         string
 	theme        string
 	styleN       int
 	active       atomic.Pointer[render.Session]
@@ -103,6 +104,9 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 	}
 	if theme, err := storage.Setting(ctx, "reader.theme"); err == nil {
 		a.theme = theme
+	}
+	if font, err := storage.Setting(ctx, "reader.font"); err == nil {
+		a.font = font
 	}
 	if sort, err := storage.Setting(ctx, "shelf.sort"); err == nil {
 		a.sortBy = sort
