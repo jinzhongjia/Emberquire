@@ -130,3 +130,32 @@ func (s *Store) DeleteBookmark(ctx context.Context, id string) error {
 	}
 	return tx.Commit()
 }
+
+// MarkCounts returns bookmark+annotation totals per book for the shelf.
+func (s *Store) MarkCounts(ctx context.Context) (map[string][2]int, error) {
+	counts := map[string][2]int{}
+	for _, query := range []struct {
+		table string
+		slot  int
+	}{{"bookmarks", 0}, {"annotations", 1}} {
+		rows, err := s.db.QueryContext(ctx, "SELECT book_id, COUNT(*) FROM "+query.table+" WHERE deleted = 0 GROUP BY book_id")
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var bookID string
+			var n int
+			if err := rows.Scan(&bookID, &n); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			pair := counts[bookID]
+			pair[query.slot] = n
+			counts[bookID] = pair
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return counts, nil
+}
