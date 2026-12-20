@@ -236,6 +236,19 @@ async function openReader(book: Book) {
     note(`无法打开：${err}`);
     return;
   }
+  const toc = $("reader-toc") as HTMLSelectElement;
+  toc.replaceChildren();
+  if (reader.kind === "epub" && reader.book.toc.length > 0) {
+    toc.hidden = false;
+    for (const entry of reader.book.toc) {
+      const opt = document.createElement("option");
+      opt.value = String(entry.index);
+      opt.textContent = entry.label;
+      toc.append(opt);
+    }
+  } else {
+    toc.hidden = true;
+  }
   const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
   const pct = (book as { percent?: number }).percent;
   if (pct && pct > 0 && pct < 1) {
@@ -277,6 +290,9 @@ function showPage() {
     frame.srcdoc = `<!doctype html><html><body style="max-width:46rem;margin:0 auto;padding:2rem;font:19px/1.9 Georgia,serif"><p>${esc(reader.pages[reader.index] ?? "").replace(/\n/g, "<br>")}</p></body></html>`;
   }
   $("reader-pos").textContent = `${reader.index + 1} / ${total}`;
+  if (reader.kind === "epub" && reader.book.toc.length > 0) {
+    ($("reader-toc") as HTMLSelectElement).value = String(reader.index);
+  }
   ($("reader-prev") as HTMLButtonElement).disabled = reader.index === 0;
   ($("reader-next") as HTMLButtonElement).disabled = reader.index + 1 >= total;
 }
@@ -373,6 +389,13 @@ function closeReader() {
 }
 
 $("reader-back").onclick = () => closeReader();
+$("reader-toc").onchange = () => {
+  if (reader) {
+    reader.index = Number(($("reader-toc") as HTMLSelectElement).value);
+    showPage();
+    void pushProgress(reader.meta, reader.index, reader.kind === "epub" ? reader.book.pages : reader.pages.length);
+  }
+};
 $("reader-prev").onclick = () => moveReader(-1);
 $("reader-next").onclick = () => moveReader(1);
 

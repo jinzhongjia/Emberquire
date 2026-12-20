@@ -6,6 +6,10 @@ type ZipEntry = { name: string; method: number; data: Uint8Array };
 
 const decoder = new TextDecoder();
 
+function dirOf(path: string): string {
+  return path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
+}
+
 async function inflate(raw: Uint8Array): Promise<Uint8Array> {
   const ds = new DecompressionStream("deflate-raw");
   const stream = new Blob([raw as BlobPart]).stream().pipeThrough(ds);
@@ -57,6 +61,7 @@ export type Chapter = { href: string; html: string; blobs: string[] };
 export class EpubBook {
   title = "";
   spine: string[] = [];
+  toc: { label: string; index: number }[] = [];
   private files: Map<string, Uint8Array>;
   private manifest = new Map<string, { href: string; media: string }>();
   private blobs: string[] = [];
@@ -88,6 +93,7 @@ export class EpubBook {
       if (item) book.spine.push(item.href);
     }
     if (book.spine.length === 0) throw new Error("EPUB spine 为空");
+    book.loadTOC(opf);
     return book;
   }
 
@@ -95,6 +101,50 @@ export class EpubBook {
 
   get pages() {
     return this.spine.length;
+  }
+
+  // loadTOC fills toc from the EPUB3 nav document or the EPUB2 NCX.
+  private loadTOC(opf: Document) {
+    const nav = this.manifestList(opf).find((i) => (i.properties ?? "").includes("nav"));
+    if (nav) {
+      const raw = this.files.get(nav.href);
+      if (raw) {
+        const doc = new DOMParser().parseFromString(decoder.decode(raw), "application/xhtml+xml");
+        const navEl = Array.from(doc.querySelectorAll("nav")).find((n) => /toc/.test(n.getAttribute("epub:type") ?? n.getAttributeNS("http://www.idpf.org/2007/ops", "type") ?? ""));
+        for (const a of Array.from((navEl ?? doc).querySelectorAll("a"))) {
+          this.addTOCEntry(a.textContent ?? "", dirOf(nav.href), a.getAttribute("href") ?? "");
+        }
+        if (this.toc.length > 0) return;
+      }
+    }
+    const ncx = this.manifestList(opf).find((i) => i.media === "application/x-dtbncx+xml");
+    const ncxHref = ncx?.href ?? (opf.querySelector("spine")?.getAttribute("toc") ? this.manifest.get(opf.querySelector("spine")!.getAttribute("toc")!)?.href : undefined);
+    if (!ncxHref) return;
+    const raw = this.files.get(ncxHref);
+    if (!raw) return;
+    const doc = new DOMParser().parseFromString(decoder.decode(raw), "application/xml");
+    for (const point of Array.from(doc.querySelectorAll("navPoint"))) {
+      const label = point.querySelector("navLabel > text, navLabel text")?.textContent ?? "";
+      const src = point.querySelector("content")?.getAttribute("src") ?? "";
+      this.addTOCEntry(label, dirOf(ncxHref), src);
+    }
+  }
+
+  private manifestList(opf: Document): { href: string; media: string; properties?: string }[] {
+    return Array.from(opf.querySelectorAll("manifest > item")).map((item) => ({
+      href: this.base + (item.getAttribute("href") ?? ""),
+      media: item.getAttribute("media-type") ?? "",
+      properties: item.getAttribute("properties") ?? undefined,
+    }));
+  }
+
+  private addTOCEntry(label: string, base: string, href: string) {
+    const target = this.resolve(base, href.split("#")[0]);
+    const index = this.spine.indexOf(target);
+    const text = label.trim();
+    if (text && index >= 0) {
+      this.toc.push({ label: text, index });
+    }
   }
 
   private blobUrl(path: string): string {
