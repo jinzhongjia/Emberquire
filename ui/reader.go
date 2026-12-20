@@ -169,13 +169,13 @@ func (a *App) readerView(c *ui.Context) {
 			if ui.PrimaryButton(c, "下一"+unit).Key("next").Disabled(a.busy || position+1 == session.Count).Clicked() {
 				a.moveReader(position + 1)
 			}
-			if session.Book.Format != "pdf" {
-				if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).Clicked() {
-					a.changeStyle(a.scale-0.1, a.theme, a.font)
-				}
-				if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).Clicked() {
-					a.changeStyle(a.scale+0.1, a.theme, a.font)
-				}
+			if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).Clicked() {
+				a.changeStyle(a.scale-0.1, a.theme, a.font)
+			}
+			if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).Clicked() {
+				a.changeStyle(a.scale+0.1, a.theme, a.font)
+			}
+			if session.Book.Format != "pdf" && session.Book.Format != "cbz" && session.Book.Format != "cbr" {
 				if ui.Button(c, "主题:"+themeName(a.theme)).Key("theme").Clicked() {
 					a.changeStyle(a.scale, nextTheme(a.theme), a.font)
 				}
@@ -764,6 +764,7 @@ func (a *App) changeStyle(scale float64, theme, font string) {
 	css := render.ReaderCSS(a.scale, a.theme, a.font)
 	if a.reader != nil {
 		a.reader.SetCSS(css)
+		a.reader.SetZoom(a.scale)
 		if a.webview != nil {
 			url := fmt.Sprintf("%s?v=%d", a.reader.URL(a.reader.Position()), a.styleN)
 			_ = a.webview.Page().LoadURL(url)

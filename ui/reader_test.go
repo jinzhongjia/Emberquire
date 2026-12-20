@@ -46,7 +46,7 @@ func TestReaderNoTOCButton(t *testing.T) {
 	session := &render.Session{Book: core.Book{Title: "Plain PDF", Format: "pdf"}, Count: 3}
 	a := &App{reader: session}
 	tt := ui.NewTester(a.view, 1080, 720)
-	if tt.HasText("目录") || tt.HasText("A+") || !tt.HasText("1 / 3 页") {
+	if tt.HasText("目录") || tt.HasText("主题:") || !tt.HasText("A+") || !tt.HasText("1 / 3 页") {
 		t.Fatalf("unexpected view: %v", tt.Texts())
 	}
 }

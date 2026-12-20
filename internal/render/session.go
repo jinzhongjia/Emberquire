@@ -48,6 +48,7 @@ type Session struct {
 	storage *store.Store
 	closed  bool
 	timedAt time.Time
+	zoom    float64
 }
 
 func Open(ctx context.Context, lib *library.Library, storage *store.Store, id string) (*Session, error) {
@@ -58,6 +59,10 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 	session := &Session{Book: book, Token: strings.ToLower(ulid.Make().String()), file: file, storage: storage, timedAt: time.Now()}
 	scale, _ := strconv.ParseFloat(setting(ctx, storage, "reader.font_scale"), 64)
 	session.CSS = ReaderCSS(scale, setting(ctx, storage, "reader.theme"), setting(ctx, storage, "reader.font"))
+	session.zoom = 1
+	if scale > 0 {
+		session.zoom = max(0.5, min(scale, 3))
+	}
 	info, err := file.Stat()
 	if err != nil {
 		session.Close()
@@ -153,6 +158,13 @@ func setting(ctx context.Context, storage *store.Store, key string) string {
 func (s *Session) Position() int { s.mu.RLock(); defer s.mu.RUnlock(); return s.index }
 
 func (s *Session) SetCSS(css string) { s.mu.Lock(); s.CSS = css; s.mu.Unlock() }
+
+// SetZoom changes the PDF render resolution multiplier (0.5–3).
+func (s *Session) SetZoom(z float64) {
+	s.mu.Lock()
+	s.zoom = max(0.5, min(z, 3))
+	s.mu.Unlock()
+}
 
 func (s *Session) Locator() core.Locator {
 	s.mu.RLock()
@@ -379,7 +391,8 @@ func (s *Session) servePDF(w http.ResponseWriter, r *http.Request, name string) 
 	if r.Method == http.MethodHead {
 		return
 	}
-	img, err := s.pdf.Render(index)
+	width, height := int(1400*s.zoom), int(1800*s.zoom)
+	img, err := s.pdf.RenderSize(index, width, height)
 	if err != nil {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		http.Error(w, "cannot render PDF page", http.StatusUnprocessableEntity)
