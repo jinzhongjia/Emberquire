@@ -475,6 +475,48 @@ async function pushBookmark() {
   }
 }
 
+// pushNote saves a section-level note as a synced annotation entity.
+async function pushNote() {
+  const s = state.session;
+  if (!s || !reader) return;
+  const text = prompt("笔记内容");
+  if (!text?.trim()) return;
+  if (!/^[0-9A-Z]{26}$/.test(s.device)) {
+    s.device = ulid();
+    saveSession(s);
+  }
+  const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
+  const now = new Date().toISOString();
+  const ann = {
+    id: ulid(),
+    bookId: reader.meta.id,
+    locator: readerLocator(reader.meta, reader.index, total),
+    color: "yellow",
+    note: text.trim(),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const op = {
+    op_id: ulid(),
+    device_id: s.device,
+    entity: "annotation",
+    entity_id: ann.id,
+    hlc: hlc(),
+    kind: "upsert",
+    payload: { v: 1, n: "", c: btoa(JSON.stringify(ann)) },
+  };
+  try {
+    await api("/sync/push", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id: s.device, ops: [op] }),
+    });
+    $("reader-status").textContent = "笔记已保存";
+  } catch {
+    $("reader-status").textContent = "笔记保存失败";
+  }
+}
+
 function closeReader() {
   if (reader?.kind === "epub") reader.book.close();
   if (comicBlob) URL.revokeObjectURL(comicBlob);
@@ -520,3 +562,4 @@ if (saved) {
   showShelf();
 }
 $("reader-mark").onclick = () => void pushBookmark();
+$("reader-note").onclick = () => void pushNote();
