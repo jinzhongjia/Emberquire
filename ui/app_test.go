@@ -41,7 +41,7 @@ func TestShelfCover(t *testing.T) {
 func TestShelfSearch(t *testing.T) {
 	a := &App{books: []core.Book{{Title: "Go Programming", Format: "epub"}, {Title: "其他书籍", Format: "pdf"}}, query: "go"}
 	tt := ui.NewTester(a.view, 1080, 720)
-	if !tt.HasText("Go Programming") || tt.HasText("其他书籍") {
+	if !tt.HasText("Go Programming") || !tt.HasText("删除 Go Programming") || tt.HasText("其他书籍") {
 		t.Fatalf("unexpected filtered view: %v", tt.Texts())
 	}
 }

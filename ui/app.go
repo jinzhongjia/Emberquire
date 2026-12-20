@@ -107,9 +107,14 @@ func (a *App) view(c *ui.Context) {
 				ui.Text(c, book.Title).FontSize(18)
 				ui.Text(c, book.Author).TextColor(c.Theme().TextMuted)
 				ui.Text(c, fmt.Sprintf("%.1f MB", float64(book.Size)/(1024*1024))).TextColor(c.Theme().TextMuted)
-				if ui.Button(c, "阅读 "+book.Title).Key(book.ID).Disabled(a.busy).Clicked() {
-					a.openBook(book.ID)
-				}
+				ui.Row(c).Gap(8).Children(func() {
+					if ui.Button(c, "阅读 "+book.Title).Key("read-" + book.ID).Disabled(a.busy).Clicked() {
+						a.openBook(book.ID)
+					}
+					if ui.Button(c, "删除 "+book.Title).Key("delete-" + book.ID).Disabled(a.busy).Clicked() {
+						a.deleteBook(book)
+					}
+				})
 			})
 		}).Grow(1).Gap(16)
 		if a.status != "" {
@@ -136,6 +141,47 @@ func (a *App) coverFor(book core.Book) ui.ImageSource {
 	}
 	a.covers[book.ID] = src
 	return src
+}
+
+func (a *App) deleteBook(book core.Book) {
+	a.busy = true
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		confirmed := false
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent: a.window, Type: mygo.MessageWarning,
+			Title:   "删除书籍",
+			Message: "删除《" + book.Title + "》？",
+			Detail:  "书籍会从书架移除，导入的本机文件保留。",
+			Buttons: []string{"删除", "取消"}, DefaultButton: 1, CancelButton: 1, DestructiveButtons: []int{0},
+		})
+		if err == nil {
+			confirmed = res.Button == 0
+		}
+		var delErr error
+		var books []core.Book
+		var loadErr error
+		if confirmed {
+			delErr = a.storage.DeleteBook(a.ctx, book.ID)
+		}
+		books, loadErr = a.storage.Books(a.ctx)
+		a.window.Update(func() {
+			a.busy = false
+			if loadErr == nil {
+				a.books = books
+			}
+			switch {
+			case delErr != nil:
+				a.status = "删除失败：" + delErr.Error()
+			case confirmed:
+				delete(a.covers, book.ID)
+				a.status = "已删除《" + book.Title + "》。"
+			default:
+				a.status = ""
+			}
+		})
+	}()
 }
 
 func (a *App) importBooks() {
