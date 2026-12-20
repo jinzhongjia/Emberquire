@@ -22,6 +22,18 @@ func (a *App) readerView(c *ui.Context) {
 	session := a.reader
 	position := session.Position()
 	unit := unitFor(session.Book.Format)
+	if !c.FocusTakesText() {
+		c.OnShortcut(0, ui.KeyLeft, func() {
+			if !a.busy && position > 0 {
+				a.moveReader(position - 1)
+			}
+		})
+		c.OnShortcut(0, ui.KeyRight, func() {
+			if !a.busy && position+1 < session.Count {
+				a.moveReader(position + 1)
+			}
+		})
+	}
 	ui.Column(c).Fill().Gap(12).Padding(16).Children(func() {
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "返回书架").Key("back").Disabled(a.busy).Clicked() {
