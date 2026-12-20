@@ -189,6 +189,25 @@ func (s *Store) Books(ctx context.Context) ([]core.Book, error) {
 	return books, rows.Err()
 }
 
+// ProgressByBook returns percent read (0–1) per book that has state.
+func (s *Store) ProgressByBook(ctx context.Context) (map[string]float64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT book_id, percent FROM reading_state")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	progress := map[string]float64{}
+	for rows.Next() {
+		var id string
+		var percent float64
+		if err := rows.Scan(&id, &percent); err != nil {
+			return nil, err
+		}
+		progress[id] = percent
+	}
+	return progress, rows.Err()
+}
+
 func (s *Store) SaveProgress(ctx context.Context, bookID string, loc core.Locator) error {
 	if math.IsNaN(loc.Percent) || math.IsInf(loc.Percent, 0) || loc.Percent < 0 || loc.Percent > 1 || loc.Page < 0 {
 		return errors.New("invalid reading progress")

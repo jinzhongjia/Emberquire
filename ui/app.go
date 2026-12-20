@@ -35,7 +35,8 @@ type App struct {
 	notes        []core.Annotation
 	shelves      []core.Shelf
 	shelfByBook  map[string]string // bookID → shelfID (first membership)
-	shelfFilter  string            // ""=all, "-"=unshelved, else shelfID
+	shelfFilter  string            // ""=all, "-"=unshelved, "reading"=在读, else shelfID
+	progressBy   map[string]float64
 	newShelf     string
 	draftNote    string
 	noteColor    string
@@ -99,6 +100,7 @@ func (a *App) refreshShelfData() {
 			a.shelfByBook[book.ID] = id
 		}
 	}
+	a.progressBy, _ = a.storage.ProgressByBook(a.ctx)
 }
 
 // shelfFilterMatch reports whether a book belongs to the active filter.
@@ -109,6 +111,9 @@ func (a *App) shelfFilterMatch(bookID string) bool {
 		return true
 	case "-":
 		return shelf == ""
+	case "reading":
+		percent := a.progressBy[bookID]
+		return percent > 0 && percent < 1
 	}
 	return shelf == a.shelfFilter
 }
@@ -202,6 +207,9 @@ func (a *App) view(c *ui.Context) {
 			if ui.Button(c, "未归档").Key("shelf-none").Clicked() {
 				a.shelfFilter = "-"
 			}
+			if ui.Button(c, "在读").Key("shelf-reading").Clicked() {
+				a.shelfFilter = "reading"
+			}
 			for _, shelf := range a.shelves {
 				s := shelf
 				if ui.Button(c, s.Name).Key("shelf-" + s.ID).Clicked() {
@@ -250,6 +258,9 @@ func (a *App) view(c *ui.Context) {
 				ui.Text(c, book.Author).TextColor(c.Theme().TextMuted)
 				if book.Path == "" {
 					ui.Text(c, "云端 · 首次打开时下载").TextColor(c.Theme().Accent)
+				}
+				if percent := a.progressBy[book.ID]; percent > 0 {
+					ui.Text(c, fmt.Sprintf("读到 %.0f%%", percent*100)).TextColor(c.Theme().Accent)
 				}
 				ui.Text(c, fmt.Sprintf("%.1f MB", float64(book.Size)/(1024*1024))).TextColor(c.Theme().TextMuted)
 				ui.Row(c).Gap(8).Children(func() {
