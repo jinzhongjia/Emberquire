@@ -27,7 +27,8 @@
 - E2E 自动构建带 `e2e` tag 的应用，用真实 WebView 验证正文、无脚本/外网、PDF 图像加载和进程重启恢复；`reader_probe_e2e.go` 不进入普通构建。
 - 原生窗口的 automation 截图不包含系统 WebView（该区域为黑色）；书页视觉验证必须用 `WebView.CapturePage`，不能把原生截图当作书页成功显示的证据。
 - 模糊测试：`go test ./internal/formats/epub -run '^$' -fuzz FuzzOpen -fuzztime 5s`（`internal/formats/mobi` 同法）；HTML 清理对应 `go test ./internal/render -run '^$' -fuzz FuzzSanitize -fuzztime 5s`。
-- Web 当前独立构建，尚未嵌入桌面；桌面章节通过 `book://<session>/<resource>` 只读协议提供。Worker 只有 `/healthz`，没有鉴权、同步或 R2/D1 绑定。
+- Web 当前独立构建，尚未嵌入桌面；桌面章节通过 `book://<session>/<resource>` 只读协议提供。Worker 已实现 `/v1/auth`(code/verify/refresh/logout)、`/v1/sync`(push/pull)、`/v1/books`(PUT/GET) 和 `/v1/account/key`，D1 迁移在 `server/migrations/`；wrangler.jsonc 中的 `database_id`/`RESEND_API_KEY`/LIVE/RATE 绑定是占位符，未部署、未开实时推送。无邮件 key 时 `/auth/code` 在响应里返回 `dev_code`（仅供本地开发，部署前必须配置 RESEND_API_KEY）。
+- 服务端测试用 `node:sqlite` 内存库适配 D1 接口 + 内存 R2（`server/test/env.ts`），不依赖 workerd/miniflare。
 
 ## 安全与第三方代码
 - 导入限 EPUB/PDF/TXT/MOBI/AZW3，200 MiB 上限（TXT 另限 64 MiB 且必须 UTF-8）。EPUB 校验容器、manifest 与 spine 并抽取标题/作者；PDF 校验签名和尾标记，再由 PDFium 解析元数据；MOBI 解析 PalmDB 记录表、EXTH 元数据与图片记录，AZW3 按 MOBI 解析并存为 format=mobi。

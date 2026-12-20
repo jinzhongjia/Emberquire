@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { bearer, call, createEnv, login } from "./env";
+
+const DEVICE = "01TESTDEVICE00000000000000";
+
+function op(seq: number, overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    op_id: `01OP${String(seq).padStart(22, "0")}`,
+    device_id: DEVICE,
+    entity: "progress",
+    entity_id: "book-1",
+    hlc: `00000000000000${String(10 + seq)}-00000001@${DEVICE}`,
+    kind: "upsert",
+    payload: { v: 1, n: "bm9uY2U=", c: `Y2lwaGVy${seq}` },
+    ...overrides,
+  };
+}
+
+async function push(env: Parameters<typeof call>[0], token: string, ops: unknown[]) {
+  const resp = await call(env, "/v1/sync/push", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify({ device_id: DEVICE, ops }),
+  });
+  return { status: resp.status, body: (await resp.json()) as Record<string, unknown> };
+}
+
+describe("sync", () => {
+  it("pushes ops and pulls them back with seqs", async () => {
+    const env = createEnv();
+    const token = await login(env, "a@t.dev", DEVICE);
+    const { status, body } = await push(env, token, [op(1), op(2)]);
+    expect(status).toBe(200);
+    expect(body.cursor).toBe(0);
+    expect(body.next_seq).toBe(2);
+    expect(body.accepted).toBe(2);
+
+    const pull = await call(env, "/v1/sync/pull?since=0", bearer(token));
+    const out = (await pull.json()) as { ops: { seq: number; op_id: string }[]; next_seq: number };
+    expect(out.ops.map((o) => o.op_id)).toEqual([op(1).op_id, op(2).op_id]);
+    expect(out.ops[0].seq).toBe(1);
+    expect(out.next_seq).toBe(2);
+  });
+
+  it("deduplicates by op_id", async () => {
+    const env = createEnv();
+    const token = await login(env, "a@t.dev", DEVICE);
+    await push(env, token, [op(1)]);
+    const { body } = await push(env, token, [op(1), op(3)]);
+    expect(body.accepted).toBe(1);
+    expect(body.next_seq).toBe(2);
+  });
+
+  it("reports conflicts when an older hlc loses", async () => {
+    const env = createEnv();
+    const token = await login(env, "a@t.dev", DEVICE);
+    await push(env, token, [op(1, { hlc: `00000000000000ff-00000001@${DEVICE}` })]);
+    const { body } = await push(env, token, [
+      op(2, { hlc: `0000000000000001-00000001@${DEVICE}` }),
+    ]);
+    const conflicts = body.conflicts as { hlc: string }[];
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].hlc).toBe(`00000000000000ff-00000001@${DEVICE}`);
+  });
+
+  it("rejects ops from another device_id", async () => {
+    const env = createEnv();
+    const token = await login(env, "a@t.dev", DEVICE);
+    const resp = await call(env, "/v1/sync/push", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ device_id: "01OTHERDEVICE000000000000", ops: [op(1)] }),
+    });
+    expect(resp.status).toBe(403);
+  });
+
+  it("refresh rotates tokens and reuse revokes the device", async () => {
+    const env = createEnv();
+    const codeResp = await call(env, "/v1/auth/code", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "r@t.dev" }),
+    });
+    const { dev_code } = (await codeResp.json()) as { dev_code: string };
+    const verify = await call(env, "/v1/auth/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "r@t.dev",
+        code: dev_code,
+        device: { id: DEVICE, name: "t", platform: "macos" },
+      }),
+    });
+    const tokens = (await verify.json()) as { access_token: string; refresh_token: string };
+
+    const refresh = await call(env, "/v1/auth/refresh", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refresh_token: tokens.refresh_token }),
+    });
+    expect(refresh.status).toBe(200);
+    const rotated = (await refresh.json()) as { refresh_token: string };
+    expect(rotated.refresh_token).not.toBe(tokens.refresh_token);
+
+    const reuse = await call(env, "/v1/auth/refresh", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refresh_token: tokens.refresh_token }),
+    });
+    expect(reuse.status).toBe(403);
+
+    const pull = await call(env, "/v1/sync/pull", bearer(tokens.access_token));
+    expect([401, 403]).toContain(pull.status);
+  });
+});
