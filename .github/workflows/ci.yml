@@ -21,6 +21,23 @@ jobs:
         env:
           CGO_ENABLED: '0'
       - run: npm run build --workspace server
+  desktop-e2e:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./ui -run TestDesktopReader -count=1 -v
+        env:
+          CGO_ENABLED: '0'
+          EMBERQUIRE_E2E: '1'
+          EMBERQUIRE_E2E_ARTIFACTS: ${{ runner.temp }}/emberquire-e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-reader-screenshots
+          path: ${{ runner.temp }}/emberquire-e2e
   desktop-build:
     runs-on: ubuntu-latest
     strategy:

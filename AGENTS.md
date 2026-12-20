@@ -1,7 +1,9 @@
 # Emberquire 项目约定
 
 ## 范围与架构
-- 设计依据：`docs/design.md`。当前仅完成 M0 基础初始化，不代表阅读、AI 或同步功能完成。
+- 设计依据：`docs/design.md`。当前支持本地导入、EPUB 章节阅读、PDF 逐页阅读与进度恢复；尚未达到完整 M0 验收，AI 与同步未实现。
+- EPUB 当前采用 Go 解析与安全 HTML WebView 降级路线，未接入 foliate-js；PDF 采用 PDFium WASM 位图路线，未接入 PDF.js。EPUB 只恢复章节，PDF 只恢复页码，不声称支持 CFI 或页内位置。
+- `internal/render.Session` 管理文件、格式解析器、位置和只读资源服务；原生 UI 驱动导航。
 - Go 模块名为 `emberquire`；桌面入口为 `cmd/reader`。
 - `internal/core` 仅定义领域模型和接口，不导入 MyGo、SQLite、`database/sql` 或 `net/http`。
 - `internal/store` 是唯一操作 SQLite 的包；业务写入、HLC 和 outbox 必须在同一事务内提交。
@@ -19,11 +21,19 @@
 - 无 cgo 验证：`CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go vet ./...`。
 - 桌面编译：`npm run build`；Worker 本地打包：`npm run build --workspace server`（仅 dry-run，不部署）。
 - 修改 UI 后运行 `ui.NewTester` 测试，并使用 MyGo automation 检查真实窗口和截图。
-- Web 当前独立构建，尚未嵌入桌面；Worker 只有 `/healthz`，没有鉴权、同步或 R2/D1 绑定。
+- 桌面端到端测试（需 macOS 图形会话）：`EMBERQUIRE_E2E=1 go test ./ui -run TestDesktopReader -count=1 -v`。可通过 `EMBERQUIRE_E2E_ARTIFACTS` 指定截图和 DOM 检查结果目录。
+- E2E 自动构建带 `e2e` tag 的应用，用真实 WebView 验证正文、无脚本/外网、PDF 图像加载和进程重启恢复；`reader_probe_e2e.go` 不进入普通构建。
+- 原生窗口的 automation 截图不包含系统 WebView（该区域为黑色）；书页视觉验证必须用 `WebView.CapturePage`，不能把原生截图当作书页成功显示的证据。
+- 模糊测试：`go test ./internal/formats/epub -run '^$' -fuzz FuzzOpen -fuzztime 5s`；HTML 清理对应 `go test ./internal/render -run '^$' -fuzz FuzzSanitize -fuzztime 5s`。
+- Web 当前独立构建，尚未嵌入桌面；桌面章节通过 `book://<session>/<resource>` 只读协议提供。Worker 只有 `/healthz`，没有鉴权、同步或 R2/D1 绑定。
 
 ## 安全与第三方代码
-- 导入目前只按扩展名接收 EPUB/PDF，200 MiB 上限；书名暂取文件名，未实现格式验证、元数据解析和封面抽取。
-- 书页内容视为不可信；接入 WebView 时必须设置 Untrusted，并保留 `web/index.html` 的严格 CSP。
+- 导入限 EPUB/PDF，200 MiB 上限。EPUB 校验容器、manifest 与 spine 并抽取标题/作者；PDF 校验签名和尾标记，再由 PDFium 解析元数据。封面抽取尚未实现。
+- EPUB 单资源上限 16 MiB、总展开上限 512 MiB、最多 10000 项，不解压落盘。字体混淆/加密资源暂不支持，检测到 encryption.xml 时明确拒绝。
+- 书籍访问使用 `os.OpenRoot` 防止目录穿越和越界符号链接；资源只允许 manifest 中的可读类型，每次阅读使用独立会话 URL。
+- 书页 WebView 必须设置 Untrusted。保留 `web/index.html` 的严格 CSP；Go 提供的章节还必须设置 `render.ContentSecurityPolicy`，禁用全部脚本并清理活动内容。
+- MyGo v0.11.1 的 Untrusted 页面完全禁止 Go IPC，Intercept 不能绕过；设计稿中“Untrusted 页面调用 Reader.*”不可直接照搬。当前所有导航/进度由原生控件完成，不允许为接桥而降低信任边界。
+- PDFium 只采用 webassembly 后端，显式传空 FSConfig 禁止宿主文件系统挂载，限制 256 MiB WASM 内存和单次调用 30 秒；图像复制后必须执行 Cleanup，关闭书籍必须释放实例和 pool。
 - 尚未注册任何 JS→Go 桥接方法；新增必须在这里登记白名单。
 - foliate-js 尚未接入；接入时固定 submodule commit，不修改上游代码。
 - 固定依赖版本并提交 go.sum/package-lock.json；MyGo 升级单独验证。

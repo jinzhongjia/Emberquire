@@ -43,6 +43,7 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 }
 
 func (a *App) Run() error {
+	mygo.App.SetName("Emberquire")
 	defer func() {
 		a.cancel()
 		a.jobs.Wait()

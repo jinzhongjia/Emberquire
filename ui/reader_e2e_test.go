@@ -31,6 +31,9 @@ func TestDesktopReader(t *testing.T) {
 	if artifacts == "" {
 		artifacts = root
 	}
+	if err := os.MkdirAll(artifacts, 0700); err != nil {
+		t.Fatal(err)
+	}
 	binary := filepath.Join(root, "reader")
 	automation := filepath.Join(root, "automation")
 	for _, build := range []struct{ target, source string }{{binary, "../cmd/reader"}, {automation, "github.com/egoist/mygo/plugins/automation/cmd/mygo-automation"}} {
