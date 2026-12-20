@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"emberquire/internal/core"
 	"emberquire/internal/export"
@@ -49,6 +50,7 @@ type App struct {
 	statsLoading bool
 	stats        []core.ReadingStat
 	statsTotal   int64
+	lastSync     string
 	newShelf     string
 	urlDraft     string
 	tagsBy       map[string][]string // bookID → tag names
@@ -154,6 +156,11 @@ func (a *App) refreshShelfData() {
 	}
 	a.progressBy, _ = a.storage.ProgressByBook(a.ctx)
 	a.progressAt, _ = a.storage.ProgressTimes(a.ctx)
+	if when, err := a.storage.Setting(a.ctx, "last_sync_at"); err == nil {
+		if t, err := time.Parse(time.RFC3339, when); err == nil {
+			a.lastSync = t.Local().Format("01-02 15:04")
+		}
+	}
 	ids := make([]string, len(a.books))
 	for i, book := range a.books {
 		ids[i] = book.ID
@@ -455,6 +462,9 @@ func (a *App) view(c *ui.Context) {
 				})
 			})
 		}).Grow(1).Gap(16)
+		if a.lastSync != "" {
+			ui.Text(c, "上次同步 "+a.lastSync).TextColor(c.Theme().TextMuted)
+		}
 		if a.status != "" {
 			ui.Text(c, a.status)
 		}
