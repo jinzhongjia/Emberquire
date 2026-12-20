@@ -628,7 +628,7 @@ $("upload").onchange = async () => {
 };
 
 const extFormat: Record<string, string> = {
-  epub: "epub", pdf: "pdf", txt: "txt", mobi: "mobi", azw3: "azw3", cbz: "cbz", cbr: "cbr", fb2: "fb2",
+  epub: "epub", pdf: "pdf", txt: "txt", mobi: "mobi", azw3: "azw3", cbz: "cbz", cbr: "cbr", fb2: "fb2", md: "md", markdown: "md", html: "html", htm: "html",
 };
 
 // uploadBook hashes the file, uploads the bytes, then announces the book
