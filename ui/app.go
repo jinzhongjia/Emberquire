@@ -32,6 +32,9 @@ type App struct {
 	query        string
 	status       string
 	busy         bool
+	urlOpen      bool
+	newShelfOpen bool
+	settingsOpen bool
 	window       *mygo.Window
 	grid         ui.GridState
 	reader       *render.Session
@@ -294,23 +297,23 @@ func (a *App) view(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	chip := func(label, key string, active, disabled bool, onClick func()) {
+	chip := func(label, key string, active bool, onClick func()) {
 		var el ui.Element
 		if active {
 			el = ui.PrimaryButton(c, label)
 		} else {
 			el = ui.Button(c, label)
 		}
-		el.Key(key).Radius(15).Padding(4, 12).Disabled(disabled)
+		el.Key(key).Radius(15).Padding(4, 12)
 		if el.Clicked() {
 			onClick()
 		}
 	}
 	ui.Column(c).Fill().Gap(12).Padding(24).Children(func() {
-		// Brand header
+		// Minimal top bar: brand, account and sync.
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Width(40).Height(40).AlignItems(ui.Center).Justify(ui.Center).Background(t.Accent).Radius(12).Children(func() {
-				ui.Icon(c, bookMark).Size(24, 24).TextColor(t.AccentText)
+			ui.Column(c).Width(38).Height(38).AlignItems(ui.Center).Justify(ui.Center).Background(t.Accent).Radius(12).Children(func() {
+				ui.Icon(c, bookMark).Size(22, 22).TextColor(t.AccentText)
 			})
 			ui.Column(c).Gap(1).Children(func() {
 				ui.Text(c, "Emberquire").FontSize(28).Bold().LetterSpacing(-0.3)
@@ -330,9 +333,10 @@ func (a *App) view(c *ui.Context) {
 				a.loadDevices()
 			}
 		})
-		// Primary actions
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.TextInput(c, &a.query).Placeholder("搜索书名、作者或标签…").Label("搜索").Width(330)
+		// Search, import, and library management in one calm toolbar.
+		var moreAnchor ui.Element
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c, &a.query).Placeholder("搜索书名、作者或标签…").Label("搜索").Width(340)
 			if ui.Button(c, "全文搜索").Key("search").Disabled(a.busy || a.search || strings.TrimSpace(a.query) == "").Clicked() {
 				a.searchAll()
 			}
@@ -344,70 +348,151 @@ func (a *App) view(c *ui.Context) {
 					a.openBook(last)
 				}
 			}
-			if ui.Button(c, "导出 Markdown").Key("export-all").Disabled(a.busy).Clicked() {
-				a.exportAllNotes()
-			}
-			if ui.Button(c, "导出 JSON").Key("export-all-json").Disabled(a.busy).Clicked() {
-				a.exportAllNotesJSON()
-			}
-		})
-		// Reading-state filters and sorting
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-			chip("全部", "shelf-all", a.shelfFilter == "", false, func() { a.shelfFilter = "" })
-			chip("未归档", "shelf-none", a.shelfFilter == "-", false, func() { a.shelfFilter = "-" })
-			chip("在读", "shelf-reading", a.shelfFilter == "reading", false, func() { a.shelfFilter = "reading" })
-			chip("未读", "shelf-unread", a.shelfFilter == "unread", false, func() { a.shelfFilter = "unread" })
-			chip("读完", "shelf-done", a.shelfFilter == "done", false, func() { a.shelfFilter = "done" })
-			if ui.Button(c, "统计").Key("stats").Radius(15).Padding(4, 12).Clicked() {
-				a.toggleStats()
-			}
-			if ui.Button(c, "排序："+a.sortLabel()).Key("sort").Radius(15).Padding(4, 12).Clicked() {
-				a.cycleSort()
-			}
-			if ui.Button(c, "格式："+a.formatLabel()).Key("format").Radius(15).Padding(4, 12).Clicked() {
-				a.cycleFormat()
-			}
-		})
-		// Shelves and import sources
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-			for _, shelf := range a.shelves {
-				s := shelf
-				chip(s.Name, "shelf-"+s.ID, a.shelfFilter == s.ID, false, func() { a.shelfFilter = s.ID })
-				if a.shelfFilter == s.ID {
-					if ui.Button(c, "前移").Key("shelfup-"+s.ID).Disabled(a.busy).Radius(8).Padding(4, 8).Clicked() {
-						a.reorderShelf(s.ID, -1)
+			ui.Spacer(c)
+			ui.PopoverMenuButton(c, "整理", func(m *ui.Menu) {
+				m.Submenu("排序", func(m *ui.Menu) {
+					for _, opt := range []struct{ value, label string }{
+						{"", "导入时间"}, {"recent", "最近阅读"}, {"title", "标题"}, {"author", "作者"}, {"progress", "进度"},
+					} {
+						if m.Item(opt.label).Radio(a.sortBy == opt.value).Chosen() {
+							a.setSort(opt.value)
+						}
 					}
-					if ui.Button(c, "后移").Key("shelfdn-"+s.ID).Disabled(a.busy).Radius(8).Padding(4, 8).Clicked() {
-						a.reorderShelf(s.ID, 1)
+				})
+				m.Submenu("格式", func(m *ui.Menu) {
+					if m.Item("全部").Radio(a.formatFilter == "").Chosen() {
+						a.setFormat("")
 					}
-					if ui.Button(c, "改名").Key("renshelf-"+s.ID).Disabled(a.busy).Radius(8).Padding(4, 8).Clicked() {
-						a.renameShelf, a.shelfDraft = s.ID, s.Name
+					for _, format := range formatOrder {
+						if m.Item(strings.ToUpper(format)).Radio(a.formatFilter == format).Chosen() {
+							a.setFormat(format)
+						}
 					}
-					if ui.Button(c, "删除").Key("delshelf-"+s.ID).Disabled(a.busy).Radius(8).Padding(4, 8).Clicked() {
-						a.deleteShelf(s.ID)
+				})
+				m.Submenu("标签", func(m *ui.Menu) {
+					if m.Item("全部标签").Radio(!strings.HasPrefix(a.shelfFilter, "@")).Chosen() && strings.HasPrefix(a.shelfFilter, "@") {
+						a.shelfFilter = ""
+					}
+					if len(a.tagNames) == 0 {
+						m.Item("暂无标签").Disabled(true)
+						return
+					}
+					for _, tag := range a.tagNames {
+						n := tag
+						if m.Item("#" + n).Radio(a.shelfFilter == "@"+n).Chosen() {
+							a.shelfFilter = "@" + n
+						}
+					}
+				})
+				if m.Item("只看未归档").Checked(a.shelfFilter == "-").Chosen() {
+					if a.shelfFilter == "-" {
+						a.shelfFilter = ""
+					} else {
+						a.shelfFilter = "-"
 					}
 				}
-			}
-			ui.TextInput(c, &a.newShelf).Placeholder("新分组名").Width(136)
-			if ui.Button(c, "新建分组").Key("shelf-new").Disabled(a.busy || strings.TrimSpace(a.newShelf) == "").Clicked() {
-				a.createShelf()
-			}
-			ui.TextInput(c, &a.urlDraft).Placeholder("https://…/book.epub").Width(190)
-			if ui.Button(c, "链接导入").Key("url-import").Disabled(a.busy || strings.TrimSpace(a.urlDraft) == "").Clicked() {
-				a.importFromURL()
-			}
-		})
-		if len(a.tagNames) > 0 {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, "标签").FontSize(13).TextColor(t.TextMuted)
-				for _, name := range a.tagNames {
-					n := name
-					chip("#"+n, "tag-"+n, a.shelfFilter == "@"+n, false, func() { a.shelfFilter = "@" + n })
+				m.Separator()
+				if m.Item("阅读统计").Checked(a.statsOpen).Chosen() {
+					a.toggleStats()
 				}
 			})
-		}
+			moreAnchor = ui.PopoverMenuButton(c, "更多", func(m *ui.Menu) {
+				if m.Item("从链接导入…").Chosen() {
+					a.urlOpen = true
+				}
+				m.Separator()
+				if m.Item("导出 Markdown").Chosen() {
+					a.exportAllNotes()
+				}
+				if m.Item("导出 JSON").Chosen() {
+					a.exportAllNotesJSON()
+				}
+			})
+		})
+		ui.PopoverBase(c, moreAnchor, &a.urlOpen, func(panel ui.Element) {
+			panel.Gap(8).Padding(14).Background(t.Surface).Border(1, t.Border).Radius(12).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.18))
+			panel.Children(func() {
+				ui.Text(c, "从链接导入").FontSize(13).Bold()
+				ui.TextInput(c, &a.urlDraft).Placeholder("https://…/book.epub").Label("链接").Width(280)
+				ui.Row(c).Gap(8).Children(func() {
+					if ui.PrimaryButton(c, "导入").Key("url-import").Disabled(a.busy || strings.TrimSpace(a.urlDraft) == "").Clicked() {
+						a.urlOpen = false
+						a.importFromURL()
+					}
+					if ui.Button(c, "取消").Clicked() {
+						a.urlOpen = false
+					}
+				})
+			})
+		})
+		// Collections: statuses, shelves, and a single place to add a shelf.
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+			chip("全部", "shelf-all", a.shelfFilter == "", func() { a.shelfFilter = "" })
+			chip("在读", "shelf-reading", a.shelfFilter == "reading", func() { a.shelfFilter = "reading" })
+			chip("未读", "shelf-unread", a.shelfFilter == "unread", func() { a.shelfFilter = "unread" })
+			chip("读完", "shelf-done", a.shelfFilter == "done", func() { a.shelfFilter = "done" })
+			if len(a.shelves) > 0 {
+				ui.Divider(c).Vertical().Height(20)
+			}
+			for _, shelf := range a.shelves {
+				s := shelf
+				chip(s.Name, "shelf-"+s.ID, a.shelfFilter == s.ID, func() { a.shelfFilter = s.ID })
+			}
+			if strings.HasPrefix(a.shelfFilter, "@") {
+				chip(strings.TrimPrefix(a.shelfFilter, "@"), "clear-tag", true, func() { a.shelfFilter = "" })
+			}
+			if a.shelfFilter == "-" {
+				chip("未归档", "clear-unfiled", true, func() { a.shelfFilter = "" })
+			}
+			if a.formatFilter != "" {
+				chip("格式："+strings.ToUpper(a.formatFilter), "clear-format", true, func() { a.setFormat("") })
+			}
+			// Manage the currently open shelf.
+			for _, shelf := range a.shelves {
+				if shelf.ID != a.shelfFilter {
+					continue
+				}
+				s := shelf
+				ui.PopoverMenuButton(c, "管理分组", func(m *ui.Menu) {
+					if m.Item("前移").Chosen() {
+						a.reorderShelf(s.ID, -1)
+					}
+					if m.Item("后移").Chosen() {
+						a.reorderShelf(s.ID, 1)
+					}
+					if m.Item("改名…").Chosen() {
+						a.renameShelf, a.shelfDraft = s.ID, s.Name
+					}
+					m.Separator()
+					if m.Item("删除分组").Chosen() {
+						a.deleteShelf(s.ID)
+					}
+				})
+				break
+			}
+			addShelf := ui.Button(c, "＋ 分组").Key("shelf-new-toggle").Radius(15).Padding(4, 12)
+			if addShelf.Clicked() {
+				a.newShelfOpen = !a.newShelfOpen
+			}
+			ui.PopoverBase(c, addShelf, &a.newShelfOpen, func(panel ui.Element) {
+				panel.Gap(8).Padding(14).Background(t.Surface).Border(1, t.Border).Radius(12).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.18))
+				panel.Children(func() {
+					ui.Text(c, "新建分组").FontSize(13).Bold()
+					ui.TextInput(c, &a.newShelf).Placeholder("分组名").Label("分组名").Width(220)
+					ui.Row(c).Gap(8).Children(func() {
+						if ui.PrimaryButton(c, "创建").Key("shelf-new").Disabled(a.busy || strings.TrimSpace(a.newShelf) == "").Clicked() {
+							a.newShelfOpen = false
+							a.createShelf()
+						}
+						if ui.Button(c, "取消").Clicked() {
+							a.newShelfOpen = false
+						}
+					})
+				})
+			})
+		})
 		if a.tagBook != "" {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 12).Background(t.Surface).Border(1, t.Border).Radius(10).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Padding(8, 12).Background(t.Surface).Border(1, t.Border).Radius(10).Children(func() {
 				ui.Text(c, "给《"+a.bookTitle(a.tagBook)+"》加标签：").TextColor(t.TextMuted)
 				for _, name := range a.tagsBy[a.tagBook] {
 					n := name
@@ -452,7 +537,7 @@ func (a *App) view(c *ui.Context) {
 		if a.statsOpen {
 			a.statsView(c)
 		}
-		ui.Textf(c, "%d 本书  ·  EPUB / PDF / TXT / MD / HTML / MOBI / CBZ / CBR / FB2", len(a.books)).FontSize(13).TextColor(t.TextMuted)
+		ui.Textf(c, "%d 本书", len(a.books)).FontSize(12).TextColor(t.TextMuted)
 		if a.search {
 			ui.Text(c, "正在搜索全文…").TextColor(t.TextMuted)
 		}
@@ -511,72 +596,58 @@ func (a *App) view(c *ui.Context) {
 				return pi > pj
 			})
 		}
-		ui.GridView(c, &a.grid, len(filtered), 224, 360, func(i int) {
+		ui.GridView(c, &a.grid, len(filtered), 172, 300, func(i int) {
 			book := filtered[i]
-			ui.Column(c).Gap(6).Padding(12).Background(t.Surface).Border(1, t.Border).Radius(14).Children(func() {
-				ui.Column(c).AlignItems(ui.Center).Justify(ui.Center).Height(92).Background(t.SurfaceHover).Radius(8).Children(func() {
-					if cover := a.coverFor(book); cover != nil {
-						ui.Image(c, cover).Fit(ui.Contain).Height(88)
-					} else {
-						ui.Text(c, strings.ToUpper(book.Format)).FontSize(15).Bold().TextColor(t.Accent).LetterSpacing(1.2)
-					}
-				})
-				ui.Text(c, book.Title).FontSize(17).Bold().MaxLines(2)
-				if book.Author != "" {
-					ui.Text(c, book.Author).FontSize(13).TextColor(t.TextMuted).SingleLine()
+			b := book
+			percent := a.progressBy[b.ID]
+			menu := func(m *ui.Menu) {
+				if m.Item("标签…").Chosen() {
+					a.tagBook = b.ID
+					a.tagDraft = ""
 				}
-				if len(a.tagsBy[book.ID]) > 0 {
-					ui.Text(c, "#"+strings.Join(a.tagsBy[book.ID], " #")).FontSize(13).TextColor(t.Accent).SingleLine()
+				if m.Item("编辑信息…").Chosen() {
+					a.editBook, a.editTitle, a.editAuthor = b.ID, b.Title, b.Author
 				}
-				if shelfID := a.shelfByBook[book.ID]; shelfID != "" {
-					ui.Text(c, "分组："+a.shelfName(shelfID)).FontSize(13).TextColor(t.TextMuted).SingleLine()
+				_, nextName := a.nextShelfID(b.ID)
+				if m.Item("移到 " + truncateLabel(nextName, 8)).Chosen() {
+					a.moveBookShelf(b.ID)
 				}
-				if book.Path == "" {
-					ui.Text(c, "云端 · 首次打开时下载").FontSize(13).TextColor(t.Accent)
-				}
-				counts := a.markCounts[book.ID]
-				percent := a.progressBy[book.ID]
-				hasProgress := percent > 0
-				hasMarks := counts[0]+counts[1] > 0
-				if hasProgress && hasMarks {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.Text(c, fmt.Sprintf("读到 %.0f%%", percent*100)).FontSize(13).TextColor(t.Accent)
-						ui.Text(c, fmt.Sprintf("书签 %d · 笔记 %d", counts[0], counts[1])).FontSize(13).TextColor(t.TextMuted)
-					})
-				} else if hasProgress {
-					ui.Text(c, fmt.Sprintf("读到 %.0f%%", percent*100)).FontSize(13).TextColor(t.Accent)
-				} else if hasMarks {
-					ui.Text(c, fmt.Sprintf("书签 %d · 笔记 %d", counts[0], counts[1])).FontSize(13).TextColor(t.TextMuted)
-				}
-				if hasProgress {
-					ui.Progress(c, percent).Height(4)
-				}
-				ui.Row(c).Gap(4).Children(func() {
-					if ui.PrimaryButton(c, "阅读").Key(book.ID).Disabled(a.busy).FontSize(13).Padding(4, 12).Clicked() {
-						a.openBook(book.ID)
-					}
-					if ui.Button(c, "标签").Key("tagbtn-"+book.ID).Disabled(a.busy).FontSize(13).Padding(4, 10).Clicked() {
-						a.tagBook = book.ID
-						a.tagDraft = ""
-					}
-					if ui.Button(c, "信息").Key("meta-"+book.ID).Disabled(a.busy).FontSize(13).Padding(4, 10).Clicked() {
-						a.editBook, a.editTitle, a.editAuthor = book.ID, book.Title, book.Author
-					}
-				})
-				ui.Row(c).Gap(4).Children(func() {
-					_, nextName := a.nextShelfID(book.ID)
-					if ui.Button(c, "移到 "+truncateLabel(nextName, 5)).Key("move-"+book.ID).Disabled(a.busy).FontSize(13).Padding(4, 10).Clicked() {
-						a.moveBookShelf(book.ID)
-					}
-					if ui.Button(c, "删除").Key("delete-"+book.ID).Disabled(a.busy).FontSize(13).Padding(4, 10).Clicked() {
-						a.deleteBook(book)
-					}
-				})
 				if percent > 0 && percent < 1 {
-					ui.Row(c).Children(func() {
-						if ui.Button(c, "读完").Key("finish-"+book.ID).Disabled(a.busy).FontSize(13).Padding(4, 10).Clicked() {
-							a.markFinished(book.ID)
-						}
+					if m.Item("标记读完").Chosen() {
+						a.markFinished(b.ID)
+					}
+				}
+				m.Separator()
+				if m.Item("删除…").Chosen() {
+					a.deleteBook(b)
+				}
+			}
+			ui.Column(c).Gap(6).Padding(10).Background(t.Surface).Border(1, t.Border).Radius(14).ContextMenu(menu).Children(func() {
+				coverBtn := ui.ButtonBase(c).Key(b.ID).Column().AlignItems(ui.Center).Justify(ui.Center).Height(190).Background(t.SurfaceHover).Radius(10)
+				coverBtn.Tooltip("打开《" + b.Title + "》")
+				coverBtn.Children(func() {
+					if cover := a.coverFor(b); cover != nil {
+						ui.Image(c, cover).Fit(ui.Contain).Height(180)
+					} else {
+						ui.Text(c, strings.ToUpper(b.Format)).FontSize(15).Bold().TextColor(t.Accent).LetterSpacing(1.2)
+					}
+				})
+				coverBtn.OnClick(func() { a.openBook(b.ID) })
+				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, b.Title).FontSize(15).Bold().Grow(1).SingleLine().Tooltip(b.Title)
+					more := ui.Button(c, "⋯").Key("more-"+b.ID).Label("更多操作").Tooltip("更多操作").FontSize(15).Padding(1, 6).Radius(8)
+					more.PopoverMenuButton(menu)
+				})
+				if b.Author != "" {
+					ui.Text(c, b.Author).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				}
+				if b.Path == "" {
+					ui.Text(c, "云端 · 点击下载").FontSize(12).TextColor(t.Accent)
+				}
+				if percent > 0 {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Progress(c, percent).Height(4).Grow(1)
+						ui.Text(c, fmt.Sprintf("%.0f%%", percent*100)).FontSize(11).TextColor(t.TextMuted)
 					})
 				}
 			})
@@ -956,25 +1027,30 @@ func (a *App) sortLabel() string {
 	return "导入时间"
 }
 
-// cycleSort rotates shelf ordering and persists it as a synced setting.
-func (a *App) cycleSort() {
-	switch a.sortBy {
-	case "":
-		a.sortBy = "recent"
-	case "recent":
-		a.sortBy = "title"
-	case "title":
-		a.sortBy = "author"
-	case "author":
-		a.sortBy = "progress"
-	default:
-		a.sortBy = ""
-	}
+// setSort selects shelf ordering and persists it as a synced setting.
+func (a *App) setSort(value string) {
+	a.sortBy = value
 	if a.storage == nil {
 		return
 	}
 	if err := a.storage.SetSyncedSetting(a.ctx, "shelf.sort", a.sortBy); err == nil {
 		a.kickSync()
+	}
+}
+
+// cycleSort rotates shelf ordering.
+func (a *App) cycleSort() {
+	switch a.sortBy {
+	case "":
+		a.setSort("recent")
+	case "recent":
+		a.setSort("title")
+	case "title":
+		a.setSort("author")
+	case "author":
+		a.setSort("progress")
+	default:
+		a.setSort("")
 	}
 }
 
@@ -1180,6 +1256,11 @@ func (a *App) hasFormat(format string) bool {
 		}
 	}
 	return false
+}
+
+func (a *App) setFormat(value string) {
+	a.formatFilter = value
+	a.persistFormat()
 }
 
 func (a *App) persistFormat() {

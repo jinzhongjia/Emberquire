@@ -85,14 +85,19 @@ func (a *App) readerView(c *ui.Context) {
 			}
 			panelBtn("书签", "marks", "marks")
 			panelBtn("笔记", "notes", "notes")
-			panelBtn("书内搜索", "find", "find")
 			panelBtn("问 AI", "ai", "ai")
-			if ui.Button(c, "收藏本"+unit).Key("bookmark").Disabled(a.busy).Padding(4, 10).FontSize(13).Clicked() {
-				a.addBookmark()
-			}
-			if ui.Button(c, "导出笔记").Key("export").Disabled(a.busy).Padding(4, 10).FontSize(13).Clicked() {
-				a.exportNotes()
-			}
+			more := ui.PopoverMenuButton(c, "更多", func(m *ui.Menu) {
+				if m.Item("书内搜索").Chosen() {
+					a.togglePanel("find")
+				}
+				if m.Item("收藏本" + unit).Disabled(a.busy).Chosen() {
+					a.addBookmark()
+				}
+				if m.Item("导出笔记").Disabled(a.busy).Chosen() {
+					a.exportNotes()
+				}
+			})
+			more.FontSize(13)
 		})
 		ui.Row(c).Grow(1).AlignItems(ui.Stretch).Gap(12).Children(func() {
 			switch a.panel {
@@ -302,27 +307,42 @@ func (a *App) readerView(c *ui.Context) {
 			if ui.PrimaryButton(c, "下一"+unit).Key("next").Disabled(a.busy || position+1 == session.Count).FontSize(13).Padding(4, 12).Clicked() {
 				a.moveReader(position + 1)
 			}
-			if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).FontSize(13).Padding(4, 9).Clicked() {
-				a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading, a.vertical)
-			}
-			if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).FontSize(13).Padding(4, 9).Clicked() {
-				a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading, a.vertical)
-			}
-			if session.Book.Format != "pdf" && session.Book.Format != "cbz" && session.Book.Format != "cbr" {
-				if ui.Button(c, "主题:"+themeName(a.theme)).Key("theme").FontSize(13).Padding(4, 9).Clicked() {
-					a.changeStyle(a.scale, nextTheme(a.theme), a.font, a.leading, a.vertical)
-				}
-				if ui.Button(c, "字体:"+fontName(a.font)).Key("font").FontSize(13).Padding(4, 9).Clicked() {
-					a.changeStyle(a.scale, a.theme, nextFont(a.font), a.leading, a.vertical)
-				}
-				if ui.Button(c, "行距:"+leadingName(a.leading)).Key("leading").FontSize(13).Padding(4, 9).Clicked() {
-					a.changeStyle(a.scale, a.theme, a.font, nextLeading(a.leading), a.vertical)
-				}
-				if ui.Button(c, "排向:"+vertName(a.vertical)).Key("vertical").FontSize(13).Padding(4, 9).Clicked() {
-					a.changeStyle(a.scale, a.theme, a.font, a.leading, !a.vertical)
-				}
-			}
 			ui.Spacer(c)
+			settings := ui.Button(c, "Aa 阅读设置").Key("settings").FontSize(13).Padding(4, 10).Radius(9).Tooltip("字号、主题与排版")
+			if settings.Clicked() {
+				a.settingsOpen = !a.settingsOpen
+			}
+			ui.PopoverBase(c, settings, &a.settingsOpen, func(panel ui.Element) {
+				panel.Gap(10).Padding(14).Background(t.Surface).Border(1, t.Border).Radius(12).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.18))
+				panel.Children(func() {
+					ui.Text(c, "阅读设置").FontSize(12).Bold().TextColor(t.TextMuted)
+					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "字号").FontSize(12).TextColor(t.TextMuted)
+						if ui.Button(c, "A−").Key("font-down").Disabled(a.busy || a.scale <= 0.6).FontSize(13).Padding(4, 9).Clicked() {
+							a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading, a.vertical)
+						}
+						if ui.Button(c, "A+").Key("font-up").Disabled(a.busy || a.scale >= 2).FontSize(13).Padding(4, 9).Clicked() {
+							a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading, a.vertical)
+						}
+					})
+					if session.Book.Format != "pdf" && session.Book.Format != "cbz" && session.Book.Format != "cbr" {
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+							if ui.Button(c, "主题:"+themeName(a.theme)).Key("theme").FontSize(13).Padding(4, 9).Clicked() {
+								a.changeStyle(a.scale, nextTheme(a.theme), a.font, a.leading, a.vertical)
+							}
+							if ui.Button(c, "字体:"+fontName(a.font)).Key("font").FontSize(13).Padding(4, 9).Clicked() {
+								a.changeStyle(a.scale, a.theme, nextFont(a.font), a.leading, a.vertical)
+							}
+							if ui.Button(c, "行距:"+leadingName(a.leading)).Key("leading").FontSize(13).Padding(4, 9).Clicked() {
+								a.changeStyle(a.scale, a.theme, a.font, nextLeading(a.leading), a.vertical)
+							}
+							if ui.Button(c, "排向:"+vertName(a.vertical)).Key("vertical").FontSize(13).Padding(4, 9).Clicked() {
+								a.changeStyle(a.scale, a.theme, a.font, a.leading, !a.vertical)
+							}
+						})
+					}
+				})
+			})
 			if a.status != "" {
 				ui.Text(c, a.status).FontSize(12).TextColor(t.TextMuted).SingleLine()
 			}
