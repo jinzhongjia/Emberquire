@@ -225,6 +225,17 @@ func ideograph(r rune) bool {
 	return unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r)
 }
 
+func (s *Store) Setting(ctx context.Context, key string) (string, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx, "SELECT v FROM sync_state WHERE k = ?", key).Scan(&value)
+	return value, err
+}
+
+func (s *Store) SetSetting(ctx context.Context, key, value string) error {
+	_, err := s.db.ExecContext(ctx, "INSERT INTO sync_state VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", key, value)
+	return err
+}
+
 func (s *Store) Search(ctx context.Context, query string) ([]core.SearchHit, error) {
 	terms := strings.Fields(query)
 	if len(terms) == 0 {

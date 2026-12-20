@@ -141,6 +141,27 @@ func TestBookmarks(t *testing.T) {
 	}
 }
 
+func TestSettings(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if value, err := s.Setting(ctx, "reader.theme"); !errors.Is(err, sql.ErrNoRows) || value != "" {
+		t.Fatalf("unset setting: %q, %v", value, err)
+	}
+	if err := s.SetSetting(ctx, "reader.theme", "dark"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSetting(ctx, "reader.theme", "sepia"); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := s.Setting(ctx, "reader.theme"); err != nil || value != "sepia" {
+		t.Fatalf("setting: %q, %v", value, err)
+	}
+}
+
 func TestInvalidProgressDoesNotEnqueue(t *testing.T) {
 	ctx := context.Background()
 	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))

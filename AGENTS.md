@@ -10,6 +10,7 @@
 - UI 通过 library/store 访问业务能力，不直接执行 SQL；存储层不得反向依赖 UI。
 - 数据库迁移按序应用：0001 为 books、reading_state、outbox、sync_state 与 FTS5，0002 为 bookmarks；新增表按编号追加迁移文件并注册进 `migrations`。
 - `book_fts` 在导入时按章/页写入 `core.TextChunk`；CJK 连续表意文字用零宽空格逐字切分以支持子串查询，snippet 返回前去掉该字符。删除书籍时同事务清掉其索引行。
+- 阅读样式由 `render.ReaderCSS(scale, theme)` 生成并随章节下发；字号 0.6–2.0，主题 light/dark/sepia/空(跟随系统)，持久化在 `sync_state` 的 `reader.font_scale`、`reader.theme`。`safetyCSS` 禁用动画的样式块始终最后注入，不可被主题覆盖。
 - 桌面构建必须支持 `CGO_ENABLED=0`。MyGo 的移动端宿主需要 Xcode/NDK 和 cgo，不能将桌面交叉编译保证套用到移动端。
 
 ## 运行与验证

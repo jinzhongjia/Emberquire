@@ -30,6 +30,7 @@ type Session struct {
 	Token   string
 	Count   int
 	TOC     []epub.TOCEntry
+	CSS     string
 	mu      sync.RWMutex
 	index   int
 	file    *os.File
@@ -45,6 +46,8 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 		return nil, err
 	}
 	session := &Session{Book: book, Token: strings.ToLower(ulid.Make().String()), file: file, storage: storage}
+	scale, _ := strconv.ParseFloat(setting(ctx, storage, "reader.font_scale"), 64)
+	session.CSS = ReaderCSS(scale, setting(ctx, storage, "reader.theme"))
 	info, err := file.Stat()
 	if err != nil {
 		session.Close()
@@ -91,7 +94,17 @@ func Open(ctx context.Context, lib *library.Library, storage *store.Store, id st
 	return session, nil
 }
 
+func setting(ctx context.Context, storage *store.Store, key string) string {
+	value, err := storage.Setting(ctx, key)
+	if err != nil {
+		return ""
+	}
+	return value
+}
+
 func (s *Session) Position() int { s.mu.RLock(); defer s.mu.RUnlock(); return s.index }
+
+func (s *Session) SetCSS(css string) { s.mu.Lock(); s.CSS = css; s.mu.Unlock() }
 
 func (s *Session) Locator() core.Locator {
 	s.mu.RLock()

@@ -77,9 +77,16 @@ func sanitize(data []byte, chapter string, session *Session) ([]byte, error) {
 	if head != nil {
 		meta := &html.Node{Type: html.ElementNode, Data: "meta", Attr: []html.Attribute{{Key: "charset", Val: "utf-8"}}}
 		head.InsertBefore(meta, head.FirstChild)
+		css := session.CSS
+		if css == "" {
+			css = ReaderCSS(1, "")
+		}
 		style := &html.Node{Type: html.ElementNode, Data: "style"}
-		style.AppendChild(&html.Node{Type: html.TextNode, Data: "html{color-scheme:light dark}body{max-width:48rem;margin:0 auto;padding:2rem;font:20px/1.9 Georgia,'Songti SC',serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}pre{white-space:pre-wrap}*{animation:none!important;transition:none!important;scroll-behavior:auto!important}"})
+		style.AppendChild(&html.Node{Type: html.TextNode, Data: css})
 		head.AppendChild(style)
+		safety := &html.Node{Type: html.ElementNode, Data: "style"}
+		safety.AppendChild(&html.Node{Type: html.TextNode, Data: safetyCSS})
+		head.AppendChild(safety)
 	}
 	var out bytes.Buffer
 	if err := html.Render(&out, doc); err != nil {
