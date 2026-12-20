@@ -106,6 +106,22 @@ func (a *App) openBookAt(id string, index int) {
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
+		if book, bookErr := a.storage.Book(a.ctx, id); bookErr == nil && book.Path == "" {
+			a.window.Update(func() {
+				if a.ctx.Err() == nil {
+					a.status = "正在从云端下载《" + book.Title + "》…"
+				}
+			})
+			if err := a.library.Download(a.ctx, a.syncClient(), id); err != nil {
+				a.window.Update(func() {
+					if a.ctx.Err() == nil {
+						a.busy = false
+						a.status = "下载失败：" + err.Error()
+					}
+				})
+				return
+			}
+		}
 		session, err := render.Open(a.ctx, a.library, a.storage, id)
 		if err == nil && index >= 0 {
 			err = session.Move(a.ctx, min(index, session.Count-1))

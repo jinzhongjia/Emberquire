@@ -13,6 +13,7 @@ import (
 	"emberquire/internal/library"
 	"emberquire/internal/render"
 	"emberquire/internal/store"
+	esync "emberquire/internal/sync"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,6 +34,7 @@ type App struct {
 	marks   []core.Bookmark
 	hits    []core.SearchHit
 	search  bool
+	client  *esync.Client
 	scale   float64
 	theme   string
 	styleN  int
@@ -137,6 +139,9 @@ func (a *App) view(c *ui.Context) {
 				}
 				ui.Text(c, book.Title).FontSize(18)
 				ui.Text(c, book.Author).TextColor(c.Theme().TextMuted)
+				if book.Path == "" {
+					ui.Text(c, "云端 · 首次打开时下载").TextColor(c.Theme().Accent)
+				}
 				ui.Text(c, fmt.Sprintf("%.1f MB", float64(book.Size)/(1024*1024))).TextColor(c.Theme().TextMuted)
 				ui.Row(c).Gap(8).Children(func() {
 					if ui.Button(c, "阅读 "+book.Title).Key(book.ID).Disabled(a.busy).Clicked() {
@@ -152,6 +157,21 @@ func (a *App) view(c *ui.Context) {
 			ui.Text(c, a.status)
 		}
 	})
+}
+
+// syncClient builds the sync API client lazily from stored credentials.
+// Returns nil until the user has configured a server and signed in.
+func (a *App) syncClient() *esync.Client {
+	if a.client != nil {
+		return a.client
+	}
+	base, _ := a.storage.Setting(a.ctx, "sync.base_url")
+	token, _ := a.storage.Setting(a.ctx, "sync.access_token")
+	if base == "" || token == "" {
+		return nil
+	}
+	a.client = &esync.Client{BaseURL: strings.TrimSuffix(base, "/"), Token: token}
+	return a.client
 }
 
 func (a *App) searchAll() {
