@@ -199,6 +199,7 @@ func TestAnnotations(t *testing.T) {
 		Locator: core.Locator{Kind: "epub", SpineIndex: 2, Percent: 0.2},
 		Color:   "yellow",
 		Note:    "要点",
+		Source:  "ai",
 	})
 	if err != nil || ann.ID == "" {
 		t.Fatalf("upsert: %v %v", ann.ID, err)
@@ -208,7 +209,7 @@ func TestAnnotations(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err := s.Annotations(ctx, book.ID)
-	if err != nil || len(list) != 1 || list[0].Note != "修订要点" || list[0].Color != "yellow" {
+	if err != nil || len(list) != 1 || list[0].Note != "修订要点" || list[0].Color != "yellow" || list[0].Source != "ai" {
 		t.Fatalf("list: %+v %v", list, err)
 	}
 	if err := s.DeleteAnnotation(ctx, ann.ID); err != nil {

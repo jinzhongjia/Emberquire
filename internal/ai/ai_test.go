@@ -80,3 +80,32 @@ func TestChatStream(t *testing.T) {
 		t.Fatalf("stream: %q %v", reply, tokens)
 	}
 }
+
+func TestSummarize(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		content := "```json\n" + `{"summary":"一段摘要","key_points":["要点一"," "],"terms":[{"term":"潮声","def":"海浪的声音"}],"questions":["为什么出发？"]}` + "\n```"
+		payload, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
+		w.Write(payload)
+	}))
+	defer server.Close()
+	cfg := Config{BaseURL: server.URL, APIKey: "k", Model: "m"}
+	summary, err := cfg.Summarize(context.Background(), "正文")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Summary != "一段摘要" || len(summary.KeyPoints) != 2 || summary.Terms[0].Term != "潮声" {
+		t.Fatalf("summary: %+v", summary)
+	}
+	md := summary.Markdown()
+	for _, want := range []string{"**摘要**：一段摘要", "**要点**", "- 要点一", "- **潮声**：海浪的声音", "- 为什么出发？"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("missing %q in:\n%s", want, md)
+		}
+	}
+	if _, err := ParseSectionSummary("不是 JSON"); err == nil {
+		t.Fatal("bad JSON accepted")
+	}
+	if _, err := ParseSectionSummary(`{"summary":""}`); err == nil {
+		t.Fatal("empty summary accepted")
+	}
+}

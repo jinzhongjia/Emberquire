@@ -57,6 +57,7 @@ type Annotation struct {
 	Color     string    `json:"color"`
 	Text      string    `json:"text,omitempty"`
 	Note      string    `json:"note"`
+	Source    string    `json:"source,omitempty"` // "ai" for generated summaries/notes
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }

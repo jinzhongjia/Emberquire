@@ -35,11 +35,11 @@ func (s *Store) UpsertAnnotation(ctx context.Context, ann core.Annotation) (core
 		return ann, err
 	}
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO annotations (id, book_id, locator, color, text, note, hlc, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO annotations (id, book_id, locator, color, text, note, source, hlc, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET locator = excluded.locator, color = excluded.color,
-		   text = excluded.text, note = excluded.note, hlc = excluded.hlc, updated_at = excluded.updated_at, deleted = 0`,
-		ann.ID, ann.BookID, string(data), ann.Color, ann.Text, ann.Note, hlc,
+		   text = excluded.text, note = excluded.note, source = excluded.source, hlc = excluded.hlc, updated_at = excluded.updated_at, deleted = 0`,
+		ann.ID, ann.BookID, string(data), ann.Color, ann.Text, ann.Note, ann.Source, hlc,
 		ann.CreatedAt.UnixMilli(), ann.UpdatedAt.UnixMilli())
 	if err != nil {
 		return ann, err
@@ -55,7 +55,7 @@ func (s *Store) UpsertAnnotation(ctx context.Context, ann core.Annotation) (core
 
 func (s *Store) Annotations(ctx context.Context, bookID string) ([]core.Annotation, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT id, book_id, locator, color, text, note, created_at, updated_at FROM annotations WHERE book_id = ? AND deleted = 0 ORDER BY created_at, id",
+		"SELECT id, book_id, locator, color, text, note, source, created_at, updated_at FROM annotations WHERE book_id = ? AND deleted = 0 ORDER BY created_at, id",
 		bookID)
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func (s *Store) Annotations(ctx context.Context, bookID string) ([]core.Annotati
 		var ann core.Annotation
 		var data string
 		var created, updated int64
-		if err := rows.Scan(&ann.ID, &ann.BookID, &data, &ann.Color, &ann.Text, &ann.Note, &created, &updated); err != nil {
+		if err := rows.Scan(&ann.ID, &ann.BookID, &data, &ann.Color, &ann.Text, &ann.Note, &ann.Source, &created, &updated); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(data), &ann.Locator); err != nil {
@@ -138,10 +138,10 @@ func applyAnnotation(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
 		updated = now
 	}
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO annotations (id, book_id, locator, color, text, note, hlc, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO annotations (id, book_id, locator, color, text, note, source, hlc, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET locator = excluded.locator, color = excluded.color,
-		   text = excluded.text, note = excluded.note, hlc = excluded.hlc, updated_at = excluded.updated_at, deleted = 0`,
-		ann.ID, ann.BookID, string(data), ann.Color, ann.Text, ann.Note, op.HLC, created, updated)
+		   text = excluded.text, note = excluded.note, source = excluded.source, hlc = excluded.hlc, updated_at = excluded.updated_at, deleted = 0`,
+		ann.ID, ann.BookID, string(data), ann.Color, ann.Text, ann.Note, ann.Source, op.HLC, created, updated)
 	return err
 }

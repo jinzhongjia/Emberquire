@@ -29,6 +29,7 @@ func TestNotes(t *testing.T) {
 		Locator: core.Locator{Kind: "epub", SpineIndex: 1, Percent: 0.5},
 		Color:   "yellow",
 		Note:    "这个想法不错",
+		Source:  "ai",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func TestNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"# 书", "作者：作者", "## 书签", "第二章", "## 笔记", "这个想法不错", "第二章 远行（第 2 节）", "reader://open?book=b1&spine=1", "位置：[打开]"} {
+	for _, want := range []string{"# 书", "作者：作者", "## 书签", "第二章", "## 笔记", "这个想法不错", "第二章 远行（第 2 节）", " · AI", "reader://open?book=b1&spine=1", "位置：[打开]"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("missing %q:\n%s", want, md)
 		}
@@ -57,7 +58,7 @@ func TestJSONExport(t *testing.T) {
 	if _, err := s.AddBookmark(ctx, book.ID, loc, "第三页"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpsertAnnotation(ctx, core.Annotation{BookID: book.ID, Locator: loc, Color: "blue", Text: "原文", Note: "批注"}); err != nil {
+	if _, err := s.UpsertAnnotation(ctx, core.Annotation{BookID: book.ID, Locator: loc, Color: "blue", Text: "原文", Note: "批注", Source: "ai"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := AllJSON(ctx, s, []core.Book{book})

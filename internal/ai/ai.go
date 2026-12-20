@@ -236,3 +236,130 @@ func readSSE(body io.Reader, onDelta func(string)) (string, error) {
 	}
 	return reply.String(), nil
 }
+
+// SummaryTerm is one key term and its definition in a section summary.
+type SummaryTerm struct {
+	Term string `json:"term"`
+	Def  string `json:"def"`
+}
+
+// SectionSummary is the structured summary requested for a section.
+type SectionSummary struct {
+	Summary   string        `json:"summary"`
+	KeyPoints []string      `json:"key_points"`
+	Terms     []SummaryTerm `json:"terms"`
+	Questions []string      `json:"questions"`
+}
+
+// Empty reports whether the summary has no usable content.
+func (s SectionSummary) Empty() bool {
+	if strings.TrimSpace(s.Summary) != "" {
+		return false
+	}
+	for _, p := range s.KeyPoints {
+		if strings.TrimSpace(p) != "" {
+			return false
+		}
+	}
+	for _, t := range s.Terms {
+		if strings.TrimSpace(t.Term) != "" || strings.TrimSpace(t.Def) != "" {
+			return false
+		}
+	}
+	for _, q := range s.Questions {
+		if strings.TrimSpace(q) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Markdown renders the summary as a compact Markdown note.
+func (s SectionSummary) Markdown() string {
+	var b strings.Builder
+	section := func(title string) {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("**" + title + "**\n")
+	}
+	if summary := strings.TrimSpace(s.Summary); summary != "" {
+		b.WriteString("**摘要**：" + summary + "\n")
+	}
+	points := make([]string, 0, len(s.KeyPoints))
+	for _, p := range s.KeyPoints {
+		if p = strings.TrimSpace(p); p != "" {
+			points = append(points, p)
+		}
+	}
+	if len(points) > 0 {
+		section("要点")
+		for _, p := range points {
+			b.WriteString("- " + p + "\n")
+		}
+	}
+	terms := make([]SummaryTerm, 0, len(s.Terms))
+	for _, t := range s.Terms {
+		t.Term, t.Def = strings.TrimSpace(t.Term), strings.TrimSpace(t.Def)
+		if t.Term != "" || t.Def != "" {
+			terms = append(terms, t)
+		}
+	}
+	if len(terms) > 0 {
+		section("术语")
+		for _, t := range terms {
+			if t.Term == "" {
+				b.WriteString("- " + t.Def + "\n")
+			} else {
+				b.WriteString("- **" + t.Term + "**：" + t.Def + "\n")
+			}
+		}
+	}
+	questions := make([]string, 0, len(s.Questions))
+	for _, q := range s.Questions {
+		if q = strings.TrimSpace(q); q != "" {
+			questions = append(questions, q)
+		}
+	}
+	if len(questions) > 0 {
+		section("思考题")
+		for _, q := range questions {
+			b.WriteString("- " + q + "\n")
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// ParseSectionSummary decodes a model reply that should be a JSON object,
+// tolerating Markdown code fences and surrounding prose.
+func ParseSectionSummary(reply string) (SectionSummary, error) {
+	text := strings.TrimSpace(reply)
+	text = strings.TrimPrefix(text, "```json")
+	text = strings.TrimPrefix(text, "```")
+	text = strings.TrimSuffix(text, "```")
+	text = strings.TrimSpace(text)
+	if start := strings.Index(text, "{"); start >= 0 {
+		if end := strings.LastIndex(text, "}"); end > start {
+			text = text[start : end+1]
+		}
+	}
+	var out SectionSummary
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		return SectionSummary{}, fmt.Errorf("解析摘要 JSON 失败：%w", err)
+	}
+	if out.Empty() {
+		return SectionSummary{}, fmt.Errorf("摘要内容为空")
+	}
+	return out, nil
+}
+
+// Summarize asks the model for a structured summary of the given section
+// text and returns it parsed.
+func (c Config) Summarize(ctx context.Context, contextText string) (SectionSummary, error) {
+	prompt := "请总结上述书籍内容，只输出一个合法的 JSON 对象，不要输出代码块或额外文字。字段：summary（2-3 句摘要字符串）、key_points（3-5 条要点字符串数组）、terms（术语数组，每项含 term 与 def 字符串）、questions（2-3 个思考问题字符串数组）。"
+	reply, err := c.Chat(ctx, contextText, []Turn{{Role: "user", Content: prompt}})
+	if err != nil {
+		return SectionSummary{}, err
+	}
+	return ParseSectionSummary(reply)
+}

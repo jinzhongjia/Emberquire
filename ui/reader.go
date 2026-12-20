@@ -163,6 +163,11 @@ func (a *App) readerView(c *ui.Context) {
 							if ui.Button(c, "总结本"+unit).Key("ai-summary").Disabled(a.busy || a.aiBusy).Clicked() {
 								a.summarizeSection()
 							}
+						})
+						ui.Row(c).Gap(8).Children(func() {
+							if ui.Button(c, "摘要成笔记").Key("ai-note").Disabled(a.busy || a.aiBusy).Clicked() {
+								a.summarizeToNote()
+							}
 							if ui.Button(c, "新会话").Key("ai-new").Disabled(a.busy || a.aiBusy).Clicked() {
 								a.newChat()
 							}
@@ -201,6 +206,21 @@ func (a *App) readerView(c *ui.Context) {
 			case "notes":
 				ui.Scroll(c).Width(280).Children(func() {
 					ui.Column(c).Gap(6).Children(func() {
+						aiNotes := 0
+						for _, note := range a.notes {
+							if note.Source == "ai" {
+								aiNotes++
+							}
+						}
+						if aiNotes > 0 {
+							label := "隐藏 AI 笔记"
+							if a.hideAINotes {
+								label = "显示 AI 笔记（已隐藏 " + strconv.Itoa(aiNotes) + "）"
+							}
+							if ui.Button(c, label).Key("toggle-ai-notes").Clicked() {
+								a.hideAINotes = !a.hideAINotes
+							}
+						}
 						ui.TextInput(c, &a.draftNote).Placeholder("写点什么…").Label("笔记")
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 							if ui.Button(c, "颜色:"+noteColorName(a.noteColor)).Key("note-color").Clicked() {
@@ -217,16 +237,31 @@ func (a *App) readerView(c *ui.Context) {
 								a.editNoteID, a.draftNote, a.noteColor = "", "", ""
 							}
 						})
-						if len(a.notes) == 0 {
-							ui.Text(c, "还没有笔记").TextColor(c.Theme().TextMuted)
+						visible := 0
+						for _, note := range a.notes {
+							if note.Source == "ai" && a.hideAINotes {
+								continue
+							}
+							visible++
+						}
+						if visible == 0 {
+							if len(a.notes) > 0 && a.hideAINotes {
+								ui.Text(c, "AI 笔记已隐藏").TextColor(c.Theme().TextMuted)
+							} else {
+								ui.Text(c, "还没有笔记").TextColor(c.Theme().TextMuted)
+							}
 						}
 						for _, note := range a.notes {
+							if note.Source == "ai" && a.hideAINotes {
+								continue
+							}
 							title := note.Note
 							if title == "" {
 								title = note.Text
 							}
-							if title == "" {
-								title = "（无内容）"
+							title = noteSummaryTitle(title, 36)
+							if note.Source == "ai" {
+								title = "AI · " + title
 							}
 							ui.Row(c).Gap(4).Children(func() {
 								ui.Text(c, "●").TextColor(noteUIColor(note.Color)).Width(16)
@@ -567,6 +602,74 @@ func (a *App) summarizeSection() {
 	}
 	unit := unitFor(session.Book.Format)
 	a.askAIWith("请总结本"+unit+"的主要内容，列出要点和关键术语。", "总结本"+unit, true, false)
+}
+
+// summarizeToNote asks the model for a structured section summary and
+// saves it as an AI-sourced note anchored to the current section.
+func (a *App) summarizeToNote() {
+	session := a.reader
+	if session == nil || a.aiBusy {
+		return
+	}
+	cfg := ai.Config{BaseURL: a.aiBase, Model: a.aiModel, APIKey: a.aiKey, EmbedModel: a.aiEmbed}
+	chunkID := strconv.Itoa(session.Position())
+	a.busy, a.aiBusy = true, true
+	a.status = "AI 正在生成摘要笔记…"
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		contextText, _ := a.currentSectionContext(session.Book.ID, chunkID)
+		var err error
+		var summary ai.SectionSummary
+		if strings.TrimSpace(contextText) == "" {
+			err = fmt.Errorf("当前节没有可总结的文本")
+		} else {
+			summary, err = cfg.Summarize(a.ctx, contextText)
+		}
+		var notes []core.Annotation
+		if err == nil {
+			ann := core.Annotation{
+				BookID:  session.Book.ID,
+				Locator: session.Locator(),
+				Color:   "blue",
+				Note:    summary.Markdown(),
+				Source:  "ai",
+			}
+			_, err = a.storage.UpsertAnnotation(a.ctx, ann)
+			if err == nil {
+				a.kickSync()
+				notes, err = a.storage.Annotations(a.ctx, session.Book.ID)
+			}
+		}
+		a.window.Update(func() {
+			if a.ctx.Err() != nil || a.reader != session {
+				return
+			}
+			a.busy, a.aiBusy = false, false
+			if err != nil {
+				a.status = "AI 摘要失败：" + err.Error()
+				return
+			}
+			if notes != nil {
+				a.notes = notes
+			}
+			a.panel = "notes"
+			a.status = "AI 摘要已保存为笔记"
+		})
+	}()
+}
+
+// noteSummaryTitle flattens a note into a short single-line label.
+func noteSummaryTitle(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if text == "" {
+		return "（无内容）"
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "…"
 }
 
 func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {

@@ -88,6 +88,7 @@ type NoteJSON struct {
 	Color     string    `json:"color,omitempty"`
 	Text      string    `json:"text,omitempty"`
 	Note      string    `json:"note"`
+	Source    string    `json:"source,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -136,7 +137,11 @@ func Notes(ctx context.Context, s *store.Store, book core.Book) (string, error) 
 		for _, a := range anns {
 			section := sectionTitle(paths, a.Locator)
 			pos := locationText(a.Locator, section)
-			fmt.Fprintf(&b, "### %s · %s\n\n", pos, a.CreatedAt.Format("2006-01-02 15:04"))
+			heading := pos + " · " + a.CreatedAt.Format("2006-01-02 15:04")
+			if a.Source == "ai" {
+				heading += " · AI"
+			}
+			fmt.Fprintf(&b, "### %s\n\n", heading)
 			fmt.Fprintf(&b, "位置：[打开](%s)\n\n", deepLink(book.ID, a.Locator))
 			if a.Text != "" {
 				fmt.Fprintf(&b, "> %s\n\n", strings.ReplaceAll(strings.TrimSpace(a.Text), "\n", "\n> "))
@@ -208,7 +213,7 @@ func bookJSON(ctx context.Context, s *store.Store, book core.Book) (BookJSON, er
 		section := sectionTitle(paths, a.Locator)
 		out.Notes = append(out.Notes, NoteJSON{
 			ID: a.ID, Section: section, Location: positionText(a.Locator),
-			Link: deepLink(book.ID, a.Locator), Color: a.Color, Text: a.Text, Note: a.Note,
+			Link: deepLink(book.ID, a.Locator), Color: a.Color, Text: a.Text, Note: a.Note, Source: a.Source,
 			CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 		})
 	}

@@ -49,7 +49,10 @@ var migration0009 string
 //go:embed migrations/0010_message_citations.sql
 var migration0010 string
 
-var migrations = []string{migration0001, migration0002, migration0003, migration0004, migration0005, migration0006, migration0007, migration0008, migration0009, migration0010}
+//go:embed migrations/0011_annotation_source.sql
+var migration0011 string
+
+var migrations = []string{migration0001, migration0002, migration0003, migration0004, migration0005, migration0006, migration0007, migration0008, migration0009, migration0010, migration0011}
 
 type Store struct{ db *sql.DB }
 

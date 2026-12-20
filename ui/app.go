@@ -39,6 +39,7 @@ type App struct {
 	panel        string
 	marks        []core.Bookmark
 	notes        []core.Annotation
+	hideAINotes  bool
 	shelves      []core.Shelf
 	shelfByBook  map[string]string // bookID → shelfID (first membership)
 	shelfFilter  string            // ""=all, "-"=unshelved, "reading"=在读, else shelfID
