@@ -937,6 +937,7 @@ func (a *App) closeBook() {
 	a.draftNote, a.noteColor, a.editNoteID = "", "", ""
 	a.bookQuery, a.bookHits, a.bookSearch = "", nil, false
 	a.convID, a.chat, a.aiQuestion, a.aiBusy = "", nil, "", false
+	a.refreshShelfData()
 	if a.webview != nil {
 		a.webview.Destroy()
 		a.webview = nil
