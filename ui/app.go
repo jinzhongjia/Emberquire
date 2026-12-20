@@ -82,6 +82,8 @@ type App struct {
 	passphrase   string
 	scale        float64
 	font         string
+	sliderFor    int
+	sliderPos    float64
 	theme        string
 	styleN       int
 	active       atomic.Pointer[render.Session]

@@ -163,6 +163,12 @@ func (a *App) readerView(c *ui.Context) {
 			}
 		})
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
+			if a.sliderFor != position {
+				a.sliderFor, a.sliderPos = position, float64(position)
+			}
+			if session.Count > 1 && ui.Slider(c, &a.sliderPos, 0, float64(session.Count-1)).Width(160).Changed() {
+				a.moveReader(int(a.sliderPos + 0.5))
+			}
 			if ui.Button(c, "上一"+unit).Key("previous").Disabled(a.busy || position == 0).Clicked() {
 				a.moveReader(position - 1)
 			}
@@ -785,6 +791,7 @@ func (a *App) closeBook() {
 	session := a.active.Swap(nil)
 	a.reader = nil
 	a.panel = ""
+	a.sliderFor, a.sliderPos = -1, 0
 	a.marks = nil
 	a.notes = nil
 	a.draftNote, a.noteColor = "", ""
