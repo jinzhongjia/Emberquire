@@ -215,4 +215,37 @@ func TestVisualViews(t *testing.T) {
 		}
 		saveTestPNG(t, outDir, tc.name, tt)
 	}
+
+	// English UI visual verification renders
+	enLib := sampleLibraryApp(t)
+	tt = ui.NewTester(enLib.view, 1180, 760)
+	tt.SetScale(2)
+	tt.SetLocale("en")
+	tt.Frame()
+	saveTestPNG(t, outDir, "library-en.png", tt)
+
+	enReader := sampleReaderApp("light", "toc", true)
+	tt = ui.NewTester(enReader.view, 1180, 760)
+	tt.SetScale(2)
+	tt.SetLocale("en")
+	tt.Frame()
+	saveTestPNG(t, outDir, "reader-en.png", tt)
+
+	enAcct := sampleLibraryApp(t)
+	enAcct.screen = "account"
+	enAcct.syncServer = "https://sync.emberquire.app/v1"
+	enAcct.e2eeChecked = true
+	enAcct.e2eeEnabled = true
+	enAcct.syncKey = &esync.Key{}
+	enAcct.aiBase = "https://api.openai.com/v1"
+	enAcct.aiModel = "gpt-4o-mini"
+	enAcct.devices = []esync.Device{
+		{ID: "d1", Name: "MacBook Pro", Platform: "darwin", LastSeenAt: 1766246400000, Current: true},
+		{ID: "d2", Name: "iPhone 16 Pro", Platform: "ios", LastSeenAt: 1766200000000, Current: false},
+	}
+	tt = ui.NewTester(enAcct.view, 1180, 760)
+	tt.SetScale(2)
+	tt.SetLocale("en")
+	tt.Frame()
+	saveTestPNG(t, outDir, "account-en.png", tt)
 }

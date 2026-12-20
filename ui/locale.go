@@ -1,0 +1,73 @@
+package ui
+
+import (
+	"emberquire/locales"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
+)
+
+// activeLocale returns the effective BCP 47 locale tag for UI rendering or
+// background status messages: explicit user override, then the active window
+// or tester locale, then the app locale, defaulting to Simplified Chinese.
+func (a *App) activeLocale(c *ui.Context) string {
+	if a.lang != "" {
+		return a.lang
+	}
+	if c != nil {
+		if loc := c.Locale(); loc != "" {
+			return loc
+		}
+	} else if a.window != nil {
+		if loc := mygo.App.Locale(); loc != "" {
+			return loc
+		}
+	}
+	return "zh-Hans"
+}
+
+// m returns typed localized messages for the current build frame.
+func (a *App) m(c *ui.Context) locales.Messages {
+	return locales.In(a.activeLocale(c))
+}
+
+// bgm returns typed localized messages for background goroutines.
+func (a *App) bgm() locales.Messages {
+	return locales.In(a.activeLocale(nil))
+}
+
+// setLanguage switches the UI language immediately ("" = System Default) and
+// persists the choice locally in sync_state without syncing across devices.
+func (a *App) setLanguage(tag string) {
+	if tag != "" {
+		allowed := false
+		for _, lang := range locales.Catalog.Languages() {
+			if lang == tag {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return
+		}
+	}
+	a.lang = tag
+	if a.window != nil {
+		mygo.App.SetLocale(tag)
+	}
+	if a.storage != nil {
+		_ = a.storage.SetSetting(a.ctx, "ui.language", tag)
+	}
+}
+
+// languageDisplayName formats a language tag for menus using CLDR autonyms,
+// so newly added catalogs display in their own native script automatically.
+func languageDisplayName(tag string, m locales.Messages) string {
+	if tag == "" {
+		return m.SettingsLangAuto()
+	}
+	if name := i18n.Autonym(tag); name != "" {
+		return name
+	}
+	return tag
+}

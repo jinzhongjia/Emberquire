@@ -9,41 +9,44 @@
   </head>
   <body>
     <main id="app">
-      <h1>Emberquire <small>云书架</small></h1>
+      <header class="app-header">
+        <h1>Emberquire <small data-i18n="webSubtitle">Cloud Shelf</small></h1>
+        <select id="lang-select" aria-label="Language"></select>
+      </header>
       <section id="login">
-        <label>服务器 <input id="server" placeholder="https://sync.example.com/v1" /></label>
-        <label>邮箱 <input id="email" type="email" placeholder="you@example.com" /></label>
+        <label><span data-i18n="settingsServer">Server</span> <input id="server" placeholder="https://sync.example.com/v1" /></label>
+        <label><span data-i18n="settingsEmail">Email</span> <input id="email" type="email" placeholder="you@example.com" /></label>
         <div id="code-row" hidden>
-          <label>验证码 <input id="code" maxlength="6" placeholder="6 位验证码" /></label>
+          <label><span data-i18n="settingsCode">Code</span> <input id="code" maxlength="6" data-i18n-placeholder="settingsCodePlaceholder" placeholder="6-digit code" /></label>
         </div>
         <div class="row">
-          <button id="send-code">发送验证码</button>
-          <button id="login-btn" hidden>登录</button>
+          <button id="send-code" data-i18n="settingsSendCode">Send Code</button>
+          <button id="login-btn" data-i18n="settingsSignIn" hidden>Sign In</button>
         </div>
         <p id="status" role="status"></p>
       </section>
       <section id="shelf" hidden>
         <div class="row">
           <input id="upload" type="file" multiple accept=".epub,.pdf,.txt,.md,.markdown,.html,.htm,.mobi,.azw3,.cbz,.cbr,.fb2" hidden>
-          <button id="upload-btn">上传书籍</button>
-          <button id="refresh">刷新书架</button>
-          <button id="logout-btn">退出</button>
+          <button id="upload-btn" data-i18n="webUploadBooks">Upload Books</button>
+          <button id="refresh" data-i18n="webRefreshShelf">Refresh</button>
+          <button id="logout-btn" data-i18n="webSignOut">Sign Out</button>
           <span id="sync-status"></span>
         </div>
         <ul id="books"></ul>
       </section>
       <section id="reader" hidden>
         <div class="row">
-          <button id="reader-back">返回书架</button>
+          <button id="reader-back" data-i18n="webBackToShelf">Library</button>
           <select id="reader-toc" hidden></select>
-          <button id="reader-prev">上一章</button>
+          <button id="reader-prev" data-i18n="webPrevChapter">Prev</button>
           <span id="reader-pos"></span>
-          <button id="reader-next">下一章</button>
+          <button id="reader-next" data-i18n="webNextChapter">Next</button>
           <button id="font-down">A−</button>
-          <button id="reader-dark">夜间</button>
+          <button id="reader-dark" data-i18n="webDarkMode">Dark</button>
           <button id="font-up">A+</button>
-          <button id="reader-mark">收藏本页</button>
-          <button id="reader-note">记笔记</button>
+          <button id="reader-mark" data-i18n="webBookmarkPage">Bookmark</button>
+          <button id="reader-note" data-i18n="webAddNote">Add Note</button>
           <span id="reader-status"></span>
         </div>
         <iframe id="reader-page" sandbox="" referrerpolicy="no-referrer"></iframe>

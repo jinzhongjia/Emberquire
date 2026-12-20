@@ -2,6 +2,7 @@
 // operation log and render book/progress entities. E2EE payloads are
 // shown as "已加密" (decryption is not wired yet).
 import { EpubBook, unzip } from "./epub";
+import { applyTranslations, setLanguagePref, t } from "./i18n";
 
 type Book = { id: string; title: string; author: string; format: string; hash: string; size: number; encrypted?: boolean };
 type Session = { base: string; access: string; refresh: string; device: string };
@@ -121,7 +122,7 @@ async function downloadBook(book: Book) {
     headers: { Authorization: `Bearer ${s.access}` },
   });
   if (!resp.ok) {
-    note(`下载失败：${resp.status}`);
+    note(t("webDownloadFailed", { status: resp.status }));
     return;
   }
   const blob = await resp.blob();
@@ -134,7 +135,7 @@ async function downloadBook(book: Book) {
 }
 
 async function refresh() {
-  $("sync-status").textContent = "正在拉取…";
+  $("sync-status").textContent = t("webPulling");
   try {
     const books = await pullAll();
     const list = $("books");
@@ -145,10 +146,10 @@ async function refresh() {
       meta.className = "meta";
       const title = document.createElement("span");
       title.className = "title";
-      title.textContent = book.encrypted ? "（端到端加密的书）" : book.title || "(无标题)";
+      title.textContent = book.encrypted ? t("webEncryptedBook") : book.title || t("webNoTitle");
       const sub = document.createElement("span");
       sub.className = "sub";
-      const pct = (book as any).percent ? ` · 读到 ${Math.round((book as any).percent * 100)}%` : "";
+      const pct = (book as any).percent ? t("webReadProgress", { pct: Math.round((book as any).percent * 100) }) : "";
       sub.textContent = `${book.author || "—"} · ${book.format || "?"} · ${(book.size / 1048576).toFixed(1)} MB${pct}`;
       meta.append(title, sub);
       li.append(meta);
@@ -156,7 +157,7 @@ async function refresh() {
       if (bookMarks && bookMarks.length > 0) {
         const details = document.createElement("details");
         const summary = document.createElement("summary");
-        summary.textContent = `${bookMarks.length} 条书签/笔记`;
+        summary.textContent = t("webMarksCount", { count: bookMarks.length });
         details.append(summary);
         const ul = document.createElement("ul");
         for (const mark of bookMarks) {
@@ -177,12 +178,12 @@ async function refresh() {
       }
       if (!book.encrypted && book.hash) {
         const btn = document.createElement("button");
-        btn.textContent = "下载";
+        btn.textContent = t("webDownload");
         btn.onclick = () => void downloadBook(book);
         li.append(btn);
         if (book.format === "epub" || book.format === "txt" || book.format === "cbz") {
           const read = document.createElement("button");
-          read.textContent = "在线阅读";
+          read.textContent = t("webReadOnline");
           read.onclick = () => void openReader(book);
           li.append(read);
         }
@@ -190,14 +191,14 @@ async function refresh() {
         li.classList.add("encrypted");
       }
       const del = document.createElement("button");
-      del.textContent = "删除";
+      del.textContent = t("commonDelete");
       del.onclick = () => void deleteBook(book, li);
       li.append(del);
       list.append(li);
     }
-    $("sync-status").textContent = `共 ${books.size} 本书`;
+    $("sync-status").textContent = t("shelfBookCount", { count: books.size });
   } catch (err) {
-    $("sync-status").textContent = `同步失败：${err}`;
+    $("sync-status").textContent = t("webSyncFailed", { err: String(err) });
   }
 }
 
@@ -216,23 +217,23 @@ async function sendCode() {
   const email = input("email").value.trim();
   if (!base || !email) return;
   if (!validServerBase(base)) {
-    note("服务器地址必须使用 HTTPS（本地 localhost 除外）");
+    note(t("webHTTPSRequired"));
     return;
   }
-  note("正在发送验证码…");
+  note(t("statusSendingCode"));
   const resp = await fetch(`${base}/auth/code`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email }),
   });
   if (!resp.ok) {
-    note(`发送失败：${resp.status}`);
+    note(t("webSendFailed", { status: resp.status }));
     return;
   }
   const data = (await resp.json()) as { dev_code?: string };
   $("code-row").hidden = false;
   $("login-btn").hidden = false;
-  note(data.dev_code ? `开发模式验证码：${data.dev_code}` : "验证码已发送。");
+  note(data.dev_code ? t("statusDevCode", { code: data.dev_code }) : t("statusCodeSent"));
 }
 
 async function login() {
@@ -240,7 +241,7 @@ async function login() {
   const email = input("email").value.trim();
   const code = input("code").value.trim();
   if (!validServerBase(base)) {
-    note("服务器地址必须使用 HTTPS（本地 localhost 除外）");
+    note(t("webHTTPSRequired"));
     return;
   }
   const device = ulid();
@@ -253,7 +254,7 @@ async function login() {
     }),
   });
   if (!resp.ok) {
-    note(`登录失败：${resp.status}`);
+    note(t("webLoginFailed", { status: resp.status }));
     return;
   }
   const data = (await resp.json()) as { access_token: string; refresh_token: string };
@@ -267,14 +268,14 @@ async function fetchBookBytes(book: Book): Promise<ArrayBuffer | null> {
     headers: { Authorization: `Bearer ${s.access}` },
   });
   if (!resp.ok) {
-    note(`下载失败：${resp.status}`);
+    note(t("webDownloadFailed", { status: resp.status }));
     return null;
   }
   return resp.arrayBuffer();
 }
 
 async function openReader(book: Book) {
-  note(`正在加载《${book.title}》…`);
+  note(t("webLoadingBook", { title: book.title }));
   const bytes = await fetchBookBytes(book);
   if (!bytes) return;
   try {
@@ -285,7 +286,7 @@ async function openReader(book: Book) {
       const files = await unzip(bytes);
       const isImage = /\.(jpe?g|png|gif|webp|avif|bmp)$/i;
       const pages = [...files.keys()].filter((n) => isImage.test(n)).sort();
-      if (pages.length === 0) throw new Error("压缩包里没有图片页");
+      if (pages.length === 0) throw new Error(t("webNoImagesInArchive"));
       comicFiles = files;
       reader = { kind: "comic", pages, index: 0, meta: book };
     } else {
@@ -293,7 +294,7 @@ async function openReader(book: Book) {
       reader = { kind: "text", pages: text.split(/\n\s*\n/).filter((p) => p.trim()), index: 0, meta: book };
     }
   } catch (err) {
-    note(`无法打开：${err}`);
+    note(t("webOpenFailed", { err: String(err) }));
     return;
   }
   const toc = $("reader-toc") as HTMLSelectElement;
@@ -494,9 +495,9 @@ async function pushBookmark() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ device_id: s.device, ops: [op] }),
     });
-    $("reader-status").textContent = "已收藏";
+    $("reader-status").textContent = t("webBookmarked");
   } catch {
-    $("reader-status").textContent = "收藏失败";
+    $("reader-status").textContent = t("webBookmarkFailed");
   }
 }
 
@@ -504,7 +505,7 @@ async function pushBookmark() {
 async function pushNote() {
   const s = state.session;
   if (!s || !reader) return;
-  const text = prompt("笔记内容");
+  const text = prompt(t("webNotePrompt"));
   if (!text?.trim()) return;
   if (!/^[0-9A-Z]{26}$/.test(s.device)) {
     s.device = ulid();
@@ -536,9 +537,9 @@ async function pushNote() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ device_id: s.device, ops: [op] }),
     });
-    $("reader-status").textContent = "笔记已保存";
+    $("reader-status").textContent = t("webNoteSaved");
   } catch {
-    $("reader-status").textContent = "笔记保存失败";
+    $("reader-status").textContent = t("webNoteFailed");
   }
 }
 
@@ -592,6 +593,20 @@ $("login-btn").onclick = () => void login();
 $("refresh").onclick = () => void refresh();
 $("logout-btn").onclick = () => void logout();
 
+applyTranslations();
+const langSelect = $("lang-select") as HTMLSelectElement | null;
+if (langSelect) {
+  langSelect.onchange = () => {
+    setLanguagePref(langSelect.value);
+    applyTranslations();
+    if (reader) {
+      showPage();
+    } else if (state.session) {
+      void refresh();
+    }
+  };
+}
+
 const saved = loadSession();
 if (saved) {
   state.session = saved;
@@ -619,7 +634,7 @@ $("reader-dark").onclick = () => toggleDark();
 // deleteBook pushes a book delete op so the removal reaches every device.
 async function deleteBook(book: Book, li: HTMLLIElement) {
   const s = state.session;
-  if (!s || !confirm(`删除《${book.title}》？`)) return;
+  if (!s || !confirm(t("webDeleteConfirm", { title: book.title }))) return;
   if (!/^[0-9A-Z]{26}$/.test(s.device)) {
     s.device = ulid();
     saveSession(s);
@@ -641,7 +656,7 @@ async function deleteBook(book: Book, li: HTMLLIElement) {
     });
     li.remove();
   } catch (err) {
-    $("sync-status").textContent = `删除失败：${err}`;
+    $("sync-status").textContent = t("webDeleteFailed", { err: String(err) });
   }
 }
 
@@ -666,14 +681,14 @@ async function uploadBook(file: File) {
   const s = state.session!;
   const format = extFormat[file.name.split(".").pop()?.toLowerCase() ?? ""];
   if (!format) {
-    note(`不支持的格式：${file.name}`);
+    note(t("webUnsupportedFormat", { name: file.name }));
     return;
   }
   if (file.size <= 0 || file.size > 200 * 1024 * 1024) {
-    note(`大小超出限制：${file.name}`);
+    note(t("webFileSizeLimit", { name: file.name }));
     return;
   }
-  note(`正在上传 ${file.name}…`);
+  note(t("webUploading", { name: file.name }));
   if (!/^[0-9A-Z]{26}$/.test(s.device)) {
     s.device = ulid();
     saveSession(s);
@@ -687,7 +702,7 @@ async function uploadBook(file: File) {
     body: bytes,
   });
   if (!put.ok) {
-    note(`上传失败 ${file.name}：${put.status}`);
+    note(t("webUploadFailed", { name: file.name, status: put.status }));
     return;
   }
   const book = {
@@ -714,5 +729,5 @@ async function uploadBook(file: File) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ device_id: s.device, ops: [op] }),
   });
-  note(`已上传 ${file.name}`);
+  note(t("webUploaded", { name: file.name }));
 }

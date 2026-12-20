@@ -152,7 +152,7 @@ func (a *App) nativePageView(c *ui.Context) {
 		ui.Scroll(c).Fill().Children(func() {
 			ui.Column(c).Gap(16).Padding(44, padH, 56, padH).Children(func() {
 				if len(a.page.Blocks) == 0 {
-					ui.Text(c, "正在载入页面…").Font(family).FontSize(base * 0.85).TextColor(muted)
+					ui.Text(c, a.m(c).ReaderLoadingPage()).Font(family).FontSize(base * 0.85).TextColor(muted)
 					return
 				}
 				for _, block := range a.page.Blocks {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"emberquire/internal/core"
+	"emberquire/locales"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -153,10 +154,10 @@ func renderBookCoverThumb(c *ui.Context, book core.Book, cover ui.ImageSource, w
 // bookCoverCard draws a floating Apple Books-style cover without a heavy outer
 // card frame: tactile 2:3 cover, subtle shadow lift on hover, crisp title,
 // author, and hairline progress indicator.
-func bookCoverCard(c *ui.Context, book core.Book, cover ui.ImageSource, percent float64, p applePalette, onOpen func(), menu func(*ui.Menu)) {
+func bookCoverCard(c *ui.Context, book core.Book, cover ui.ImageSource, percent float64, p applePalette, m locales.Messages, onOpen func(), menu func(*ui.Menu)) {
 	t := c.Theme()
 	ui.Column(c).Width(148).Gap(8).ContextMenu(menu).Children(func() {
-		coverBtn := ui.ButtonBase(c).Key(book.ID).Size(148, 212).Radius(2, 7, 7, 2).Clip().Tooltip("打开《" + book.Title + "》")
+		coverBtn := ui.ButtonBase(c).Key(book.ID).Size(148, 212).Radius(2, 7, 7, 2).Clip().Tooltip(m.BookOpenTooltip(book.Title))
 		if coverBtn.Hovered() {
 			coverBtn.Shadow(0, 12, 26, -3, p.BookShadowHover)
 		} else {
@@ -168,7 +169,7 @@ func bookCoverCard(c *ui.Context, book core.Book, cover ui.ImageSource, percent 
 				ui.Row(c).Absolute().Top(8).Right(8).Gap(3).AlignItems(ui.Center).Padding(2, 6).Radius(999).
 					Background(ui.RGBA(20, 20, 22, 0.72)).Children(func() {
 					ui.Icon(c, iconCloud).Size(11, 11).TextColor(ui.Hex("#ffffff"))
-					ui.Text(c, "云端").FontSize(10).FontWeight(500).TextColor(ui.Hex("#ffffff"))
+					ui.Text(c, m.BookCloudBadge()).FontSize(10).FontWeight(500).TextColor(ui.Hex("#ffffff"))
 				})
 			}
 		})
@@ -177,7 +178,7 @@ func bookCoverCard(c *ui.Context, book core.Book, cover ui.ImageSource, percent 
 		ui.Column(c).Gap(3).Children(func() {
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, book.Title).FontSize(13).FontWeight(600).TextColor(t.Text).Grow(1).SingleLine().Tooltip(book.Title)
-				more := ui.ButtonBase(c).Key("more-"+book.ID).Label("更多操作").Tooltip("更多操作").Size(20, 20).Center().Radius(5)
+				more := ui.ButtonBase(c).Key("more-"+book.ID).Label(m.CommonMoreActions()).Tooltip(m.CommonMoreActions()).Size(20, 20).Center().Radius(5)
 				if more.Hovered() {
 					more.Background(t.SurfaceHover)
 				}
@@ -191,9 +192,9 @@ func bookCoverCard(c *ui.Context, book core.Book, cover ui.ImageSource, percent 
 			}
 			switch {
 			case book.Path == "":
-				ui.Text(c, "云端 · 点击下载").FontSize(11).TextColor(t.Accent)
+				ui.Text(c, m.BookCloudClickDownload()).FontSize(11).TextColor(t.Accent)
 			case percent >= 1:
-				ui.Text(c, "已读完").FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, m.BookFinished()).FontSize(11).TextColor(t.TextMuted)
 			case percent > 0:
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(2, 0, 0, 0).Children(func() {
 					ui.Progress(c, percent).Height(3).Radius(2).Grow(1)
@@ -219,7 +220,7 @@ type confirmModal struct {
 // renderConfirmDialog draws a compact, authentic macOS alert sheet using
 // MyGo's ui.DialogBase: restrained scrim, left-aligned desktop typography,
 // soft-tinted destructive action on the left, and safe primary default on the right.
-func renderConfirmDialog(c *ui.Context, m *confirmModal, p applePalette) {
+func renderConfirmDialog(c *ui.Context, m *confirmModal, p applePalette, msg locales.Messages) {
 	if !m.open {
 		return
 	}
@@ -247,11 +248,11 @@ func renderConfirmDialog(c *ui.Context, m *confirmModal, p applePalette) {
 
 		cancelLabel := m.cancelText
 		if cancelLabel == "" {
-			cancelLabel = "取消"
+			cancelLabel = msg.CommonCancel()
 		}
 		confirmLabel := m.confirmText
 		if confirmLabel == "" {
-			confirmLabel = "确定"
+			confirmLabel = msg.CommonConfirm()
 		}
 
 		renderPrimary := func(key, label string, onClick func()) {

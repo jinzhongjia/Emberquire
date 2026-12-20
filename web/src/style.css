@@ -52,6 +52,20 @@ main {
   gap: 24px;
 }
 
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#lang-select {
+  padding: 5px 10px;
+  font-size: 12.5px;
+  background: var(--surface);
+  border-radius: 8px;
+}
+
 h1 {
   margin: 0;
   font-size: 26px;

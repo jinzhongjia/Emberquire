@@ -59,6 +59,9 @@ func TestDesktopReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := storage.SetSetting(ctx, "ui.language", "zh-Hans"); err != nil {
+		t.Fatal(err)
+	}
 	if err := storage.Close(); err != nil {
 		t.Fatal(err)
 	}

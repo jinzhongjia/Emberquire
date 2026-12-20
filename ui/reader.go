@@ -11,14 +11,17 @@ import (
 	"emberquire/internal/core"
 	"emberquire/internal/export"
 	"emberquire/internal/render"
+	"emberquire/locales"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 func (a *App) readerView(c *ui.Context) {
 	session := a.reader
+	m := a.m(c)
 	position := session.Position()
-	unit := unitFor(session.Book.Format)
+	unit := unitFor(session.Book.Format, m)
+	unitLong := unitLongFor(session.Book.Format, m)
 	if !c.FocusTakesText() {
 		c.OnShortcut(0, ui.KeyLeft, func() {
 			if !a.busy && position > 0 {
@@ -110,7 +113,7 @@ func (a *App) readerView(c *ui.Context) {
 					if headerExtra != nil {
 						headerExtra()
 					}
-					if iconBtn("panel-close-"+a.panel, iconClose, "关闭面板", false, false) {
+					if iconBtn("panel-close-"+a.panel, iconClose, m.ReaderClosePanel(), false, false) {
 						a.panel = ""
 					}
 				})
@@ -135,19 +138,19 @@ func (a *App) readerView(c *ui.Context) {
 		// Minimalist unified top bar harmonized with the reading surface.
 		var settingsAnchor ui.Element
 		ui.Row(c).Height(topBarH).Shrink(0).DragWindow().Background(barBg).Padding(0, 14, 0, leftPad).Gap(6).AlignItems(ui.Center).Children(func() {
-			if textBtn("back", iconBack, "书架", nil, false, a.busy) {
+			if textBtn("back", iconBack, m.CommonBackToShelf(), nil, false, a.busy) {
 				a.closeBook()
 			}
 			ui.Box(c).Width(1).Height(16).Background(chromeBorder).Margin(0, 4)
 			if len(session.TOC) > 0 {
-				if iconBtn("toc", iconTOC, "目录", a.panel == "toc", false) {
+				if iconBtn("toc", iconTOC, m.ReaderTOC(), a.panel == "toc", false) {
 					a.togglePanel("toc")
 				}
 			}
-			if iconBtn("marks", iconBookmark, "书签", a.panel == "marks", false) {
+			if iconBtn("marks", iconBookmark, m.ReaderBookmarks(), a.panel == "marks", false) {
 				a.togglePanel("marks")
 			}
-			if iconBtn("notes", iconNote, "笔记", a.panel == "notes", false) {
+			if iconBtn("notes", iconNote, m.ReaderNotes(), a.panel == "notes", false) {
 				a.togglePanel("notes")
 			}
 
@@ -155,13 +158,13 @@ func (a *App) readerView(c *ui.Context) {
 				ui.Text(c, session.Book.Title).FontSize(13.5).FontWeight(600).TextColor(fg).SingleLine().Tooltip(session.Book.Title)
 			})
 
-			if iconBtn("find", iconSearch, "书内搜索", a.panel == "find", false) {
+			if iconBtn("find", iconSearch, m.ReaderFindInBook(), a.panel == "find", false) {
 				a.togglePanel("find")
 			}
-			if textBtn("ai", iconAI, "AI", nil, a.panel == "ai", false) {
+			if textBtn("ai", iconAI, m.ReaderAI(), nil, a.panel == "ai", false) {
 				a.togglePanel("ai")
 			}
-			settingsAnchor = ui.ButtonBase(c).Key("settings").Label("阅读设置").Tooltip("字号、主题与排版").Size(32, 28).Center().Radius(7)
+			settingsAnchor = ui.ButtonBase(c).Key("settings").Label(m.ReaderSettings()).Tooltip(m.ReaderSettingsTooltip()).Size(32, 28).Center().Radius(7)
 			aaColor := muted
 			switch {
 			case a.settingsOpen:
@@ -177,22 +180,22 @@ func (a *App) readerView(c *ui.Context) {
 			if settingsAnchor.Clicked() {
 				a.settingsOpen = !a.settingsOpen
 			}
-			moreBtn := ui.ButtonBase(c).Key("reader-more").Label("更多操作").Tooltip("更多操作").Size(28, 28).Center().Radius(7)
+			moreBtn := ui.ButtonBase(c).Key("reader-more").Label(m.CommonMoreActions()).Tooltip(m.CommonMoreActions()).Size(28, 28).Center().Radius(7)
 			if moreBtn.Hovered() {
 				moreBtn.Background(controlHover)
 			}
 			moreBtn.Children(func() {
 				ui.Icon(c, iconMore).Size(15, 15).TextColor(muted)
 			})
-			moreBtn.PopoverMenuButton(func(m *ui.Menu) {
-				if m.Item("书内搜索").Chosen() {
+			moreBtn.PopoverMenuButton(func(menu *ui.Menu) {
+				if menu.Item(m.ReaderFindInBook()).Chosen() {
 					a.togglePanel("find")
 				}
-				if m.Item("收藏本" + unit).Disabled(a.busy).Chosen() {
+				if menu.Item(m.ReaderBookmarkThis(unitLong)).Disabled(a.busy).Chosen() {
 					a.addBookmark()
 				}
-				m.Separator()
-				if m.Item("导出笔记").Disabled(a.busy).Chosen() {
+				menu.Separator()
+				if menu.Item(m.ReaderExportNotes()).Disabled(a.busy).Chosen() {
 					a.exportNotes()
 				}
 			}, appleMenuOpts(p))
@@ -205,7 +208,7 @@ func (a *App) readerView(c *ui.Context) {
 			panel.AttachTo(settingsAnchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).MarginTop(8).Width(280).Gap(14)
 			panel.Children(func() {
 				ui.Column(c).Gap(6).Children(func() {
-					ui.Text(c, "字号").FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+					ui.Text(c, m.ReaderFontSize()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
 					ui.Row(c).Background(t.Surface).Radius(10).Padding(3).AlignItems(ui.Center).Children(func() {
 						dec := ui.ButtonBase(c).Key("font-down").Disabled(a.busy || a.scale <= 0.6).Grow(1).Center().Padding(6, 0).Radius(7)
 						if dec.Hovered() && !a.busy && a.scale > 0.6 {
@@ -234,19 +237,19 @@ func (a *App) readerView(c *ui.Context) {
 				if reflowable {
 					ui.Column(c).Gap(6).Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "外观").FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+							ui.Text(c, m.ReaderAppearance()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
 							ui.Spacer(c)
-							ui.Text(c, "主题:"+themeName(a.theme)).FontSize(11.5).TextColor(t.TextMuted)
+							ui.Text(c, m.ReaderThemeLabel(themeName(a.theme, m))).FontSize(11.5).TextColor(t.TextMuted)
 						})
 						swatches := []struct {
 							id, tip string
 							bg, fg  ui.Color
 						}{
-							{"", "自动", t.Background, t.Text},
-							{"light", "浅色", ui.Hex("#fcfcfb"), ui.Hex("#1d1d1f")},
-							{"sepia", "沙色", ui.Hex("#f7f1e3"), ui.Hex("#3d3226")},
-							{"dark", "深色", ui.Hex("#141416"), ui.Hex("#dcdce0")},
-							{"eink", "墨水屏", ui.Hex("#ffffff"), ui.Hex("#000000")},
+							{"", m.ReaderThemeAuto(), t.Background, t.Text},
+							{"light", m.ReaderThemeLight(), ui.Hex("#fcfcfb"), ui.Hex("#1d1d1f")},
+							{"sepia", m.ReaderThemeSepia(), ui.Hex("#f7f1e3"), ui.Hex("#3d3226")},
+							{"dark", m.ReaderThemeDark(), ui.Hex("#141416"), ui.Hex("#dcdce0")},
+							{"eink", m.ReaderThemeEink(), ui.Hex("#ffffff"), ui.Hex("#000000")},
 						}
 						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 							for _, sw := range swatches {
@@ -270,10 +273,13 @@ func (a *App) readerView(c *ui.Context) {
 					})
 
 					ui.Column(c).Gap(6).Children(func() {
-						ui.Text(c, "字体").FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+						ui.Text(c, m.ReaderFont()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
 						ui.Row(c).Gap(6).Children(func() {
 							for _, f := range []struct{ id, label string }{
-								{"serif", "宋体"}, {"sans", "黑体"}, {"kai", "楷体"}, {"mono", "等宽"},
+								{"serif", m.ReaderFontSerif()},
+								{"sans", m.ReaderFontSans()},
+								{"kai", m.ReaderFontKai()},
+								{"mono", m.ReaderFontMono()},
 							} {
 								item := f
 								active := a.font == item.id || (a.font == "" && item.id == "serif")
@@ -297,23 +303,26 @@ func (a *App) readerView(c *ui.Context) {
 					})
 
 					ui.Column(c).Gap(6).Children(func() {
-						ui.Text(c, "行距").FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+						ui.Text(c, m.ReaderLineHeight()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
 						ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
 							for _, opt := range []struct {
+								key   string
 								value float64
 								label string
 							}{
-								{1.5, "紧凑"}, {0, "标准"}, {2.3, "宽松"},
+								{"tight", 1.5, m.ReaderLeadingTight()},
+								{"normal", 0, m.ReaderLeadingNormal()},
+								{"relaxed", 2.3, m.ReaderLeadingRelaxed()},
 							} {
 								o := opt
-								active := leadingName(a.leading) == o.label
+								active := leadingKey(a.leading) == o.key
 								bgCol := ui.Transparent
 								fgCol := t.TextMuted
 								if active {
 									bgCol = p.Elevated
 									fgCol = t.Text
 								}
-								el := ui.ButtonBase(c).Key("leading-"+o.label).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
+								el := ui.ButtonBase(c).Key("leading-"+o.key).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
 								if active {
 									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
 								}
@@ -335,7 +344,7 @@ func (a *App) readerView(c *ui.Context) {
 			switch a.panel {
 			case "toc":
 				if len(session.TOC) > 0 {
-					drawer("目录", 268, true, nil, func() {
+					drawer(m.ReaderTOC(), 268, true, nil, func() {
 						for i, entry := range session.TOC {
 							e := entry
 							active := e.Index == position
@@ -361,41 +370,41 @@ func (a *App) readerView(c *ui.Context) {
 					})
 				}
 			case "marks":
-				drawer("书签", 272, true, func() {
-					if iconBtn("add-mark-drawer", iconPlus, "收藏本"+unit, false, a.busy) {
+				drawer(m.ReaderBookmarks(), 272, true, func() {
+					if iconBtn("add-mark-drawer", iconPlus, m.ReaderBookmarkThis(unitLong), false, a.busy) {
 						a.addBookmark()
 					}
 				}, func() {
 					if len(a.marks) == 0 {
-						ui.Text(c, "还没有书签").FontSize(12.5).TextColor(muted).Padding(8, 2)
+						ui.Text(c, m.ReaderNoBookmarks()).FontSize(12.5).TextColor(muted).Padding(8, 2)
 					}
 					for _, mark := range a.marks {
-						m := mark
+						mk := mark
 						ui.Column(c).Gap(6).Padding(8, 10).Background(bg).Border(1, chromeBorder).Radius(9).Children(func() {
 							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								jump := ui.ButtonBase(c).Key("mark-" + m.ID).Disabled(a.busy).Grow(1).Row().AlignItems(ui.Center).Gap(6)
+								jump := ui.ButtonBase(c).Key("mark-" + mk.ID).Disabled(a.busy).Grow(1).Row().AlignItems(ui.Center).Gap(6)
 								jump.Children(func() {
 									ui.Icon(c, iconBookmark).Size(12, 12).TextColor(t.Accent)
-									ui.Text(c, m.Label).FontSize(12.5).FontWeight(500).TextColor(fg).SingleLine()
+									ui.Text(c, mk.Label).FontSize(12.5).FontWeight(500).TextColor(fg).SingleLine()
 								})
 								if jump.Clicked() {
-									a.moveReader(markIndex(m.Locator))
+									a.moveReader(markIndex(mk.Locator))
 								}
-								if iconBtn("rename-"+m.ID, iconEdit, "改名 "+m.Label, a.editMark == m.ID, a.busy) {
-									a.editMark, a.markDraft = m.ID, m.Label
+								if iconBtn("rename-"+mk.ID, iconEdit, m.ReaderRenameItem(mk.Label), a.editMark == mk.ID, a.busy) {
+									a.editMark, a.markDraft = mk.ID, mk.Label
 								}
-								if iconBtn("unmark-"+m.ID, iconTrash, "删除 "+m.Label, false, a.busy) {
-									a.deleteBookmark(m.ID)
+								if iconBtn("unmark-"+mk.ID, iconTrash, m.ReaderDeleteItem(mk.Label), false, a.busy) {
+									a.deleteBookmark(mk.ID)
 								}
 							})
-							if a.editMark == m.ID {
-								ui.TextInput(c, &a.markDraft).Placeholder("书签名称")
+							if a.editMark == mk.ID {
+								ui.TextInput(c, &a.markDraft).Placeholder(m.ReaderBookmarkNamePlaceholder())
 								ui.Row(c).Gap(6).Justify(ui.End).Children(func() {
-									if ui.Button(c, "算了").Key("rencancel-" + m.ID).FontSize(12).Padding(3, 8).Clicked() {
+									if ui.Button(c, m.CommonCancel()).Key("rencancel-" + mk.ID).FontSize(12).Padding(3, 8).Clicked() {
 										a.editMark = ""
 									}
-									if ui.PrimaryButton(c, "存名").Key("rensave-" + m.ID).Disabled(a.busy || a.markDraft == "").FontSize(12).Padding(3, 8).Clicked() {
-										a.renameBookmark(m.ID)
+									if ui.PrimaryButton(c, m.CommonSave()).Key("rensave-" + mk.ID).Disabled(a.busy || a.markDraft == "").FontSize(12).Padding(3, 8).Clicked() {
+										a.renameBookmark(mk.ID)
 									}
 								})
 							}
@@ -403,16 +412,16 @@ func (a *App) readerView(c *ui.Context) {
 					}
 				})
 			case "find":
-				drawer("书内搜索", 296, true, nil, func() {
-					el := ui.SearchField(c, &a.bookQuery).Placeholder("搜索本书内容").Label("书内搜索").WidthPercent(100)
+				drawer(m.ReaderFindInBook(), 296, true, nil, func() {
+					el := ui.SearchField(c, &a.bookQuery).Placeholder(m.ReaderFindPlaceholder()).Label(m.ReaderFindInBook()).WidthPercent(100)
 					if el.Submitted() && !a.busy && !a.bookSearch && strings.TrimSpace(a.bookQuery) != "" {
 						a.searchBook()
 					}
-					if ui.PrimaryButton(c, "搜索本书").Key("find-go").Disabled(a.busy || a.bookSearch || strings.TrimSpace(a.bookQuery) == "").WidthPercent(100).FontSize(12.5).Padding(5, 10).Clicked() {
+					if ui.PrimaryButton(c, m.ReaderFindGo()).Key("find-go").Disabled(a.busy || a.bookSearch || strings.TrimSpace(a.bookQuery) == "").WidthPercent(100).FontSize(12.5).Padding(5, 10).Clicked() {
 						a.searchBook()
 					}
 					if a.bookSearch {
-						ui.Text(c, "正在搜索…").FontSize(12.5).TextColor(muted)
+						ui.Text(c, m.ReaderFinding()).FontSize(12.5).TextColor(muted)
 					}
 					for i, hit := range a.bookHits {
 						h := hit
@@ -429,10 +438,10 @@ func (a *App) readerView(c *ui.Context) {
 					}
 				})
 			case "notes":
-				drawer("笔记", 304, true, nil, func() {
+				drawer(m.ReaderNotes(), 304, true, nil, func() {
 					// Composer card at top.
 					ui.Column(c).Gap(8).Padding(10).Background(bg).Border(1, chromeBorder).Radius(10).Children(func() {
-						ui.TextInput(c, &a.draftNote).Placeholder("写点想法…").Label("笔记").WidthPercent(100)
+						ui.TextInput(c, &a.draftNote).Placeholder(m.ReaderNotePlaceholder()).Label(m.ReaderNoteLabel()).WidthPercent(100)
 						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 							for _, col := range []string{"yellow", "green", "blue", "pink"} {
 								cname := col
@@ -441,7 +450,8 @@ func (a *App) readerView(c *ui.Context) {
 								if selected {
 									ring = fg.Alpha(0.7)
 								}
-								dot := ui.ButtonBase(c).Key("note-color-"+cname).Label("颜色:"+noteColorName(cname)).Tooltip(noteColorName(cname)).Size(20, 20).Center().Radius(999).Border(1.5, ring)
+								colorLabel := noteColorName(cname, m)
+								dot := ui.ButtonBase(c).Key("note-color-"+cname).Label(m.ReaderNoteColorLabel(colorLabel)).Tooltip(colorLabel).Size(20, 20).Center().Radius(999).Border(1.5, ring)
 								dot.Children(func() {
 									ui.Box(c).Size(12, 12).Radius(999).Background(noteUIColor(cname))
 								})
@@ -450,12 +460,12 @@ func (a *App) readerView(c *ui.Context) {
 								}
 							}
 							ui.Spacer(c)
-							if a.editNoteID != "" && ui.Button(c, "取消").Key("note-cancel").FontSize(12).Padding(3, 8).Clicked() {
+							if a.editNoteID != "" && ui.Button(c, m.CommonCancel()).Key("note-cancel").FontSize(12).Padding(3, 8).Clicked() {
 								a.editNoteID, a.draftNote, a.noteColor = "", "", ""
 							}
-							saveLabel := "保存"
+							saveLabel := m.CommonSave()
 							if a.editNoteID != "" {
-								saveLabel = "更新"
+								saveLabel = m.CommonUpdate()
 							}
 							if ui.PrimaryButton(c, saveLabel).Key("save-note").Disabled(a.busy).FontSize(12).Padding(4, 11).Clicked() {
 								a.addNote()
@@ -470,9 +480,9 @@ func (a *App) readerView(c *ui.Context) {
 						}
 					}
 					if aiNotes > 0 {
-						label := "隐藏 AI 笔记"
+						label := m.ReaderNoteHideAI()
 						if a.hideAINotes {
-							label = "显示 AI 笔记（已隐藏 " + strconv.Itoa(aiNotes) + "）"
+							label = m.ReaderNoteShowAI(aiNotes)
 						}
 						if ui.Button(c, label).Key("toggle-ai-notes").FontSize(11.5).Padding(3, 8).WidthPercent(100).Clicked() {
 							a.hideAINotes = !a.hideAINotes
@@ -487,9 +497,9 @@ func (a *App) readerView(c *ui.Context) {
 					}
 					if visible == 0 {
 						if len(a.notes) > 0 && a.hideAINotes {
-							ui.Text(c, "AI 笔记已隐藏").FontSize(12.5).TextColor(muted).Padding(6, 2)
+							ui.Text(c, m.ReaderNoteAIHidden()).FontSize(12.5).TextColor(muted).Padding(6, 2)
 						} else {
-							ui.Text(c, "还没有笔记").FontSize(12.5).TextColor(muted).Padding(6, 2)
+							ui.Text(c, m.ReaderNoNotes()).FontSize(12.5).TextColor(muted).Padding(6, 2)
 						}
 					}
 					for _, note := range a.notes {
@@ -501,12 +511,12 @@ func (a *App) readerView(c *ui.Context) {
 						if title == "" {
 							title = n.Text
 						}
-						title = noteSummaryTitle(title, 60)
+						title = noteSummaryTitle(title, 60, m)
 						ui.Row(c).Gap(8).AlignItems(ui.Stretch).Padding(8, 10).Background(bg).Border(1, chromeBorder).Radius(9).Children(func() {
 							ui.Box(c).Width(3).Background(noteUIColor(n.Color)).Radius(2)
 							ui.Column(c).Grow(1).Gap(4).Children(func() {
 								if n.Source == "ai" {
-									ui.Text(c, "AI 摘要").FontSize(10).FontWeight(600).TextColor(t.Accent)
+									ui.Text(c, m.ReaderNoteAIBadge()).FontSize(10).FontWeight(600).TextColor(t.Accent)
 								}
 								jump := ui.ButtonBase(c).Key("note-" + n.ID).Disabled(a.busy).WidthPercent(100).Row()
 								jump.Children(func() {
@@ -516,10 +526,10 @@ func (a *App) readerView(c *ui.Context) {
 									a.moveReader(markIndex(n.Locator))
 								}
 								ui.Row(c).Gap(2).Justify(ui.End).Children(func() {
-									if iconBtn("ednote-"+n.ID, iconEdit, "编辑笔记", false, a.busy) {
+									if iconBtn("ednote-"+n.ID, iconEdit, m.ReaderNoteEdit(), false, a.busy) {
 										a.editNoteID, a.draftNote, a.noteColor = n.ID, n.Note, n.Color
 									}
-									if iconBtn("unnote-"+n.ID, iconTrash, "删除笔记", false, a.busy) {
+									if iconBtn("unnote-"+n.ID, iconTrash, m.ReaderNoteDelete(), false, a.busy) {
 										a.deleteNote(n.ID)
 									}
 								})
@@ -538,11 +548,11 @@ func (a *App) readerView(c *ui.Context) {
 				ui.Column(c).Width(340).FillHeight().Shrink(0).Background(barBg).Children(func() {
 					ui.Row(c).Padding(11, 14).Gap(6).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, iconAI).Size(14, 14).TextColor(t.Accent)
-						ui.Text(c, "AI 阅读助手").FontSize(13).FontWeight(600).TextColor(fg).Grow(1)
-						if iconBtn("ai-new", iconPlus, "新会话", false, a.busy || a.aiBusy) {
+						ui.Text(c, m.ReaderAITitle()).FontSize(13).FontWeight(600).TextColor(fg).Grow(1)
+						if iconBtn("ai-new", iconPlus, m.ReaderAINewChat(), false, a.busy || a.aiBusy) {
 							a.newChat()
 						}
-						if iconBtn("panel-close-ai", iconClose, "关闭助手", false, false) {
+						if iconBtn("panel-close-ai", iconClose, m.ReaderAIClose(), false, false) {
 							a.panel = ""
 						}
 					})
@@ -588,8 +598,8 @@ func (a *App) readerView(c *ui.Context) {
 								onClick()
 							}
 						}
-						quickBtn("ai-summary", "总结本"+unit, a.summarizeSection)
-						quickBtn("ai-note", "摘要成笔记", a.summarizeToNote)
+						quickBtn("ai-summary", m.ReaderAISummarize(unitLong), a.summarizeSection)
+						quickBtn("ai-note", m.ReaderAISaveAsNote(), a.summarizeToNote)
 					})
 
 					ui.Scroll(c).Grow(1).Children(func() {
@@ -597,31 +607,31 @@ func (a *App) readerView(c *ui.Context) {
 							if len(a.chat) == 0 && !a.aiBusy && a.aiLive == "" {
 								ui.Column(c).Padding(16, 8).Gap(6).Center().Children(func() {
 									ui.Icon(c, iconAI).Size(22, 22).TextColor(muted)
-									ui.Text(c, "基于当前章节内容提问").FontSize(12.5).FontWeight(500).TextColor(fg)
-									ui.Text(c, "对话会随云同步保存，支持章节引用跳转。").FontSize(11.5).TextColor(muted)
+									ui.Text(c, m.ReaderAIEmptyTitle()).FontSize(12.5).FontWeight(500).TextColor(fg)
+									ui.Text(c, m.ReaderAIEmptySub()).FontSize(11.5).TextColor(muted)
 								})
 							}
 							for _, msg := range a.chat {
-								m := msg
-								if m.Role == "user" {
+								chatMsg := msg
+								if chatMsg.Role == "user" {
 									ui.Row(c).Justify(ui.End).Children(func() {
 										ui.Box(c).MaxWidth(260).Padding(8, 12).Background(t.Accent.Alpha(0.14)).Radius(12, 12, 3, 12).Children(func() {
-											ui.Text(c, m.Content).FontSize(12.5).TextColor(fg).LineHeight(1.45)
+											ui.Text(c, chatMsg.Content).FontSize(12.5).TextColor(fg).LineHeight(1.45)
 										})
 									})
 									continue
 								}
 								ui.Column(c).Gap(6).Padding(10, 12).Background(bg).Border(1, chromeBorder).Radius(12, 12, 12, 3).Children(func() {
-									ui.Text(c, m.Content).FontSize(12.5).TextColor(fg).LineHeight(1.5)
-									if len(m.Citations) > 0 {
+									ui.Text(c, chatMsg.Content).FontSize(12.5).TextColor(fg).LineHeight(1.5)
+									if len(chatMsg.Citations) > 0 {
 										ui.Row(c).Gap(5).Wrap().Children(func() {
-											for i, cite := range m.Citations {
+											for i, cite := range chatMsg.Citations {
 												ct := cite
 												label := ct.Title
 												if label == "" {
-													label = "节选 " + ct.ChunkID
+													label = m.ReaderAIExcerpt(ct.ChunkID)
 												}
-												if ui.Button(c, "↗ "+truncateLabel(label, 14)).Key(fmt.Sprintf("cite-%s-%d", m.ID, i)).Disabled(a.busy).FontSize(11).Padding(2, 7).Radius(999).Clicked() {
+												if ui.Button(c, "↗ "+truncateLabel(label, 14)).Key(fmt.Sprintf("cite-%s-%d", chatMsg.ID, i)).Disabled(a.busy).FontSize(11).Padding(2, 7).Radius(999).Clicked() {
 													if index, convErr := strconv.Atoi(ct.ChunkID); convErr == nil {
 														a.moveReader(index)
 													}
@@ -636,7 +646,7 @@ func (a *App) readerView(c *ui.Context) {
 									ui.Text(c, a.aiLive).FontSize(12.5).TextColor(fg).LineHeight(1.5)
 								})
 							} else if a.aiBusy {
-								ui.Text(c, "AI 正在思考…").FontSize(12).TextColor(muted).Padding(4, 2)
+								ui.Text(c, m.ReaderAIThinking()).FontSize(12).TextColor(muted).Padding(4, 2)
 							}
 						})
 					})
@@ -644,11 +654,11 @@ func (a *App) readerView(c *ui.Context) {
 					// Pinned bottom prompt composer.
 					ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
 					ui.Row(c).Gap(8).Padding(10, 12).AlignItems(ui.Center).Children(func() {
-						qEl := ui.TextInput(c, &a.aiQuestion).Placeholder("对本" + unit + "提问…").Label("问题").Grow(1)
+						qEl := ui.TextInput(c, &a.aiQuestion).Placeholder(m.ReaderAIPlaceholder(unitLong)).Label(m.ReaderAIAskLabel()).Grow(1)
 						if qEl.Submitted() && !a.busy && !a.aiBusy && strings.TrimSpace(a.aiQuestion) != "" {
 							a.askAI()
 						}
-						if ui.PrimaryButton(c, "提问").Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").FontSize(12.5).Padding(5, 11).Radius(7).Clicked() {
+						if ui.PrimaryButton(c, m.ReaderAIAsk()).Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").FontSize(12.5).Padding(5, 11).Radius(7).Clicked() {
 							a.askAI()
 						}
 					})
@@ -659,7 +669,7 @@ func (a *App) readerView(c *ui.Context) {
 		// Ultra-minimal bottom scrubber bar.
 		ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
 		ui.Row(c).Height(42).Shrink(0).Background(barBg).Padding(0, 16).Gap(12).AlignItems(ui.Center).Children(func() {
-			if textBtn("previous", iconChevronLeft, "上一"+unit, nil, false, a.busy || position == 0) {
+			if textBtn("previous", iconChevronLeft, m.ReaderPrevious(unit), nil, false, a.busy || position == 0) {
 				a.moveReader(position - 1)
 			}
 			ui.Row(c).Grow(1).Center().Gap(12).Children(func() {
@@ -669,12 +679,12 @@ func (a *App) readerView(c *ui.Context) {
 				if session.Count > 1 && ui.Slider(c, &a.sliderPos, 0, float64(session.Count-1)).Width(200).Changed() {
 					a.moveReader(int(a.sliderPos + 0.5))
 				}
-				ui.Text(c, fmt.Sprintf("%d / %d %s", position+1, session.Count, unit)).FontSize(12).TextColor(muted)
+				ui.Text(c, m.ReaderPosition(position+1, session.Count, unit)).FontSize(12).TextColor(muted)
 			})
 			if a.status != "" {
 				ui.Text(c, a.status).FontSize(11.5).TextColor(muted).SingleLine()
 			}
-			if textBtn("next", nil, "下一"+unit, iconChevronRight, false, a.busy || position+1 == session.Count) {
+			if textBtn("next", nil, m.ReaderNext(unit), iconChevronRight, false, a.busy || position+1 == session.Count) {
 				a.moveReader(position + 1)
 			}
 		})
@@ -687,21 +697,21 @@ func (a *App) openBookAt(id string, index int) {
 	if a.busy {
 		return
 	}
-	a.busy, a.status = true, "正在打开书籍…"
+	a.busy, a.status = true, a.bgm().StatusOpeningBook()
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
 		if book, bookErr := a.storage.Book(a.ctx, id); bookErr == nil && book.Path == "" {
 			a.window.Update(func() {
 				if a.ctx.Err() == nil {
-					a.status = "正在从云端下载《" + book.Title + "》…"
+					a.status = a.bgm().StatusDownloadingBook(book.Title)
 				}
 			})
 			if err := a.library.Download(a.ctx, a.syncClient(), id); err != nil {
 				a.window.Update(func() {
 					if a.ctx.Err() == nil {
 						a.busy = false
-						a.status = "下载失败：" + err.Error()
+						a.status = a.bgm().StatusDownloadFailed(err.Error())
 					}
 				})
 				return
@@ -747,7 +757,7 @@ func (a *App) openBookAt(id string, index int) {
 			}
 			a.busy = false
 			if err != nil {
-				a.status = "打开失败：" + err.Error()
+				a.status = a.bgm().StatusOpenFailed(err.Error())
 				return
 			}
 			a.active.Store(session)
@@ -763,7 +773,7 @@ func (a *App) openBookAt(id string, index int) {
 			a.notes = notes
 			a.convID, a.chat, a.convos = convID, chat, convs
 			a.settingsOpen = false
-			a.busy, a.status = false, "阅读视图已加载"
+			a.busy, a.status = false, a.bgm().StatusReaderLoaded()
 		})
 	}()
 }
@@ -773,7 +783,7 @@ func (a *App) moveReader(index int) {
 		return
 	}
 	session := a.reader
-	a.busy, a.status = true, "正在保存进度…"
+	a.busy, a.status = true, a.bgm().StatusSavingProgress()
 	if index < 0 || index >= session.Count {
 		a.busy = false
 		return
@@ -796,11 +806,11 @@ func (a *App) moveReader(index int) {
 			}
 			a.busy = false
 			if moveErr != nil {
-				a.status = "进度保存失败：" + moveErr.Error()
+				a.status = a.bgm().StatusProgressFailed(moveErr.Error())
 				return
 			}
 			if pageErr != nil {
-				a.status = "页面载入失败：" + pageErr.Error()
+				a.status = a.bgm().StatusPageLoadFailed(pageErr.Error())
 				return
 			}
 			img := page.Image
@@ -810,7 +820,7 @@ func (a *App) moveReader(index int) {
 			if img != nil {
 				a.pageImage = ui.NewBitmap(img)
 			}
-			a.status = "阅读视图已加载"
+			a.status = a.bgm().StatusReaderLoaded()
 		})
 	}()
 }
@@ -830,14 +840,24 @@ func markIndex(loc core.Locator) int {
 	return loc.SpineIndex
 }
 
-func unitFor(format string) string {
+func unitFor(format string, m locales.Messages) string {
 	switch format {
 	case "pdf", "cbz", "cbr":
-		return "页"
+		return m.ReaderUnitPage()
 	case "txt", "mobi":
-		return "节"
+		return m.ReaderUnitSection()
 	}
-	return "章"
+	return m.ReaderUnitChapter()
+}
+
+func unitLongFor(format string, m locales.Messages) string {
+	switch format {
+	case "pdf", "cbz", "cbr":
+		return m.ReaderUnitPageLong()
+	case "txt", "mobi":
+		return m.ReaderUnitSectionLong()
+	}
+	return m.ReaderUnitChapterLong()
 }
 
 func (a *App) addBookmark() {
@@ -845,11 +865,12 @@ func (a *App) addBookmark() {
 	if a.busy || session == nil {
 		return
 	}
+	m := a.bgm()
 	position := session.Position()
-	unit := unitFor(session.Book.Format)
-	label := fmt.Sprintf("第 %d %s", position+1, unit)
+	unit := unitFor(session.Book.Format, m)
+	label := m.ReaderBookmarkDefaultLabel(unit, position+1)
 	loc := session.Locator()
-	a.busy, a.status = true, "正在保存书签…"
+	a.busy, a.status = true, m.StatusSavingBookmark()
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
@@ -864,14 +885,14 @@ func (a *App) addBookmark() {
 			}
 			a.busy = false
 			if err != nil {
-				a.status = "书签保存失败：" + err.Error()
+				a.status = a.bgm().StatusBookmarkSaveFailed(err.Error())
 				return
 			}
 			if loadErr == nil {
 				a.marks = marks
 			}
 			a.panel = "marks"
-			a.status = "已收藏" + label
+			a.status = a.bgm().StatusBookmarkSaved(label)
 		})
 	}()
 }
@@ -896,7 +917,7 @@ func (a *App) deleteBookmark(id string) {
 			}
 			a.busy = false
 			if err != nil {
-				a.status = "书签删除失败：" + err.Error()
+				a.status = a.bgm().StatusBookmarkDeleteFailed(err.Error())
 				return
 			}
 			if loadErr == nil {
@@ -929,11 +950,11 @@ func (a *App) searchBook() {
 			}
 			a.busy, a.bookSearch = false, false
 			if err != nil {
-				a.status = "搜索失败：" + err.Error()
+				a.status = a.bgm().StatusSearchFailed(err.Error())
 				return
 			}
 			a.bookHits = filtered
-			a.status = fmt.Sprintf("本书内 %d 处命中", len(filtered))
+			a.status = a.bgm().StatusBookSearchCount(len(filtered))
 		})
 	}()
 }
@@ -956,8 +977,9 @@ func (a *App) summarizeSection() {
 	if session == nil {
 		return
 	}
-	unit := unitFor(session.Book.Format)
-	a.askAIWith("请总结本"+unit+"的主要内容，列出要点和关键术语。", "总结本"+unit, true, false)
+	m := a.bgm()
+	unit := unitLongFor(session.Book.Format, m)
+	a.askAIWith(m.ReaderAISummaryPrompt(unit), m.ReaderAISummaryTitle(unit), true, false)
 }
 
 // summarizeToNote asks the model for a structured section summary and
@@ -970,7 +992,7 @@ func (a *App) summarizeToNote() {
 	cfg := ai.Config{BaseURL: a.aiBase, Model: a.aiModel, SummaryModel: a.aiSummary, APIKey: a.aiKey, EmbedModel: a.aiEmbed}
 	chunkID := strconv.Itoa(session.Position())
 	a.busy, a.aiBusy = true, true
-	a.status = "AI 正在生成摘要笔记…"
+	a.status = a.bgm().StatusAISummarizing()
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
@@ -978,7 +1000,7 @@ func (a *App) summarizeToNote() {
 		var err error
 		var summary ai.SectionSummary
 		if strings.TrimSpace(contextText) == "" {
-			err = fmt.Errorf("当前节没有可总结的文本")
+			err = fmt.Errorf("%s", a.bgm().StatusAINoText())
 		} else {
 			summary, err = cfg.Summarize(a.ctx, contextText)
 		}
@@ -1003,23 +1025,23 @@ func (a *App) summarizeToNote() {
 			}
 			a.busy, a.aiBusy = false, false
 			if err != nil {
-				a.status = "AI 摘要失败：" + err.Error()
+				a.status = a.bgm().StatusAISummaryFailed(err.Error())
 				return
 			}
 			if notes != nil {
 				a.notes = notes
 			}
 			a.panel = "notes"
-			a.status = "AI 摘要已保存为笔记"
+			a.status = a.bgm().StatusAISummarySaved()
 		})
 	}()
 }
 
 // noteSummaryTitle flattens a note into a short single-line label.
-func noteSummaryTitle(text string, limit int) string {
+func noteSummaryTitle(text string, limit int, m locales.Messages) string {
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {
-		return "（无内容）"
+		return m.ReaderNoteEmpty()
 	}
 	runes := []rune(text)
 	if len(runes) <= limit {
@@ -1109,7 +1131,7 @@ func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
 			a.streamText = ""
 			a.streamMu.Unlock()
 			if err != nil {
-				a.status = "AI 提问失败：" + err.Error()
+				a.status = a.bgm().StatusAIFailed(err.Error())
 				return
 			}
 			a.convID, a.chat = convID, chat
@@ -1119,7 +1141,7 @@ func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
 			if clearDraft {
 				a.aiQuestion = ""
 			}
-			a.status = "AI 已回答"
+			a.status = a.bgm().StatusAIAnswered()
 		})
 	}()
 }
@@ -1163,7 +1185,7 @@ func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) (
 	if len(missing) > 0 {
 		a.window.Update(func() {
 			if a.ctx.Err() == nil {
-				a.status = fmt.Sprintf("正在建立向量索引（%d 节）…", len(missing))
+				a.status = a.bgm().StatusEmbeddingIndex(len(missing))
 			}
 		})
 		for start := 0; start < len(missing); start += 32 {
@@ -1209,7 +1231,7 @@ func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) (
 			continue
 		}
 		title := strings.TrimSpace(paths[id])
-		label := fmt.Sprintf("节选 %d", len(citations)+1)
+		label := a.bgm().ReaderAIExcerpt(strconv.Itoa(len(citations) + 1))
 		if title != "" {
 			label += " · " + title
 		}
@@ -1242,7 +1264,7 @@ func (a *App) addNote() {
 			}
 		}
 	}
-	a.busy, a.status = true, "正在保存笔记…"
+	a.busy, a.status = true, a.bgm().StatusSavingNote()
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
@@ -1257,14 +1279,14 @@ func (a *App) addNote() {
 			}
 			a.busy = false
 			if err != nil {
-				a.status = "笔记保存失败：" + err.Error()
+				a.status = a.bgm().StatusNoteSaveFailed(err.Error())
 				return
 			}
 			if loadErr == nil {
 				a.notes = notes
 			}
 			a.draftNote, a.editNoteID = "", ""
-			a.status = "笔记已保存"
+			a.status = a.bgm().StatusNoteSaved()
 		})
 	}()
 }
@@ -1289,7 +1311,7 @@ func (a *App) deleteNote(id string) {
 			}
 			a.busy = false
 			if err != nil {
-				a.status = "笔记删除失败：" + err.Error()
+				a.status = a.bgm().StatusNoteDeleteFailed(err.Error())
 				return
 			}
 			if loadErr == nil {
@@ -1320,10 +1342,10 @@ func (a *App) exportNotes() {
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "导出失败：" + err.Error()
+				a.status = a.bgm().StatusExportFailed(err.Error())
 				return
 			}
-			a.status = "已导出到 " + path
+			a.status = a.bgm().StatusExportedTo(path)
 		})
 	}()
 }
@@ -1339,16 +1361,16 @@ func nextNoteColor(color string) string {
 	return "yellow"
 }
 
-func noteColorName(color string) string {
+func noteColorName(color string, m locales.Messages) string {
 	switch color {
 	case "green":
-		return "绿"
+		return m.ReaderNoteColorGreen()
 	case "blue":
-		return "蓝"
+		return m.ReaderNoteColorBlue()
 	case "pink":
-		return "粉"
+		return m.ReaderNoteColorPink()
 	}
-	return "黄"
+	return m.ReaderNoteColorYellow()
 }
 
 func noteUIColor(color string) ui.Color {
@@ -1365,18 +1387,18 @@ func noteUIColor(color string) ui.Color {
 
 var themeOrder = []string{"", "light", "dark", "sepia", "eink"}
 
-func themeName(theme string) string {
+func themeName(theme string, m locales.Messages) string {
 	switch theme {
 	case "light":
-		return "浅色"
+		return m.ReaderThemeLight()
 	case "dark":
-		return "深色"
+		return m.ReaderThemeDark()
 	case "sepia":
-		return "沙色"
+		return m.ReaderThemeSepia()
 	case "eink":
-		return "墨水屏"
+		return m.ReaderThemeEink()
 	}
-	return "自动"
+	return m.ReaderThemeAuto()
 }
 
 func nextTheme(theme string) string {
@@ -1390,16 +1412,16 @@ func nextTheme(theme string) string {
 
 var fontOrder = []string{"serif", "sans", "kai", "mono"}
 
-func fontName(font string) string {
+func fontName(font string, m locales.Messages) string {
 	switch font {
 	case "sans":
-		return "黑体"
+		return m.ReaderFontSans()
 	case "kai":
-		return "楷体"
+		return m.ReaderFontKai()
 	case "mono":
-		return "等宽"
+		return m.ReaderFontMono()
 	}
-	return "宋体"
+	return m.ReaderFontSerif()
 }
 
 func nextFont(font string) string {
@@ -1413,19 +1435,19 @@ func nextFont(font string) string {
 
 var leadingOrder = []float64{0, 1.5, 2.3}
 
-func leadingName(leading float64) string {
+func leadingKey(leading float64) string {
 	switch {
 	case leading <= 1.6 && leading > 0:
-		return "紧凑"
+		return "tight"
 	case leading >= 2.2:
-		return "宽松"
+		return "relaxed"
 	}
-	return "标准"
+	return "normal"
 }
 
 func nextLeading(leading float64) float64 {
 	for i, value := range leadingOrder {
-		if leadingName(value) == leadingName(leading) {
+		if leadingKey(value) == leadingKey(leading) {
 			return leadingOrder[(i+1)%len(leadingOrder)]
 		}
 	}
@@ -1491,10 +1513,10 @@ func (a *App) releaseSession(session *render.Session) {
 		a.window.Update(func() {
 			a.busy = false
 			if a.status == "" {
-				a.status = "已返回书架"
+				a.status = a.bgm().StatusReturnedToShelf()
 			}
 			if err != nil {
-				a.status = "关闭阅读视图失败：" + err.Error()
+				a.status = a.bgm().StatusCloseReaderFailed(err.Error())
 			}
 		})
 	}()
@@ -1517,7 +1539,7 @@ func (a *App) renameBookmark(id string) {
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "改名失败：" + err.Error()
+				a.status = a.bgm().StatusShelfRenameFailed(err.Error())
 				return
 			}
 			for i := range a.marks {
@@ -1526,7 +1548,7 @@ func (a *App) renameBookmark(id string) {
 				}
 			}
 			a.editMark = ""
-			a.status = "书签已改名。"
+			a.status = a.bgm().StatusBookmarkRenamed()
 		})
 	}()
 }
@@ -1541,12 +1563,12 @@ func (a *App) newChat() {
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		title := "新会话 " + time.Now().Format("15:04")
+		title := a.bgm().ReaderAINewChatTitle(time.Now().Format("15:04"))
 		conv, err := a.storage.CreateConversation(a.ctx, session.Book.ID, title)
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "新会话失败：" + err.Error()
+				a.status = a.bgm().StatusChatCreateFailed(err.Error())
 				return
 			}
 			a.convID, a.chat, a.aiLive = conv.ID, nil, ""
@@ -1554,7 +1576,7 @@ func (a *App) newChat() {
 			a.streamMu.Lock()
 			a.streamText = ""
 			a.streamMu.Unlock()
-			a.status = "已开始新会话。"
+			a.status = a.bgm().StatusChatCreated()
 		})
 	}()
 }
@@ -1576,7 +1598,7 @@ func (a *App) selectChat(id string) {
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "载入会话失败：" + err.Error()
+				a.status = a.bgm().StatusChatLoadFailed(err.Error())
 				return
 			}
 			a.convID, a.chat, a.aiLive = id, msgs, ""
@@ -1641,7 +1663,7 @@ func (a *App) reloadNativePage() {
 			}
 			a.busy = false
 			if err != nil {
-				a.status = "页面载入失败：" + err.Error()
+				a.status = a.bgm().StatusPageLoadFailed(err.Error())
 				return
 			}
 			img := page.Image
@@ -1674,7 +1696,7 @@ func (a *App) deleteChat(id string) {
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "删除会话失败：" + err.Error()
+				a.status = a.bgm().StatusChatDeleteFailed(err.Error())
 				return
 			}
 			a.convos = convs
@@ -1685,7 +1707,7 @@ func (a *App) deleteChat(id string) {
 					a.chat, _ = a.storage.Messages(a.ctx, a.convID)
 				}
 			}
-			a.status = "会话已删除。"
+			a.status = a.bgm().StatusChatDeleted()
 		})
 	}()
 }

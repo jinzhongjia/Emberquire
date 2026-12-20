@@ -12,14 +12,16 @@ import (
 	"time"
 
 	esync "emberquire/internal/sync"
+	"emberquire/locales"
 	"github.com/egoist/mygo/ui"
 )
 
-// accountView renders the sync account and AI configuration screen in a calm
-// macOS System Settings-inspired grouped layout.
+// accountView renders the sync account, language, and AI configuration screen
+// in a calm macOS System Settings-inspired grouped layout.
 func (a *App) accountView(c *ui.Context) {
 	t := c.Theme()
 	p := paletteFor(c)
+	m := a.m(c)
 	bar := c.TitleBar()
 	topBarH := max(float32(52), bar.Height)
 	leftPad := max(float32(16), bar.Left+12)
@@ -35,7 +37,7 @@ func (a *App) accountView(c *ui.Context) {
 	}
 	formRow := func(label string, build func()) {
 		ui.Row(c).Gap(16).AlignItems(ui.Center).Padding(11, 16).Children(func() {
-			ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(t.Text).Width(88).Shrink(0)
+			ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(t.Text).Width(104).Shrink(0)
 			ui.Row(c).Grow(1).AlignItems(ui.Center).Gap(8).Children(build)
 		})
 	}
@@ -48,16 +50,16 @@ func (a *App) accountView(c *ui.Context) {
 	ui.Column(c).Fill().Background(p.SettingsBg).Children(func() {
 		// Unified macOS toolbar header.
 		ui.Row(c).Height(topBarH).Shrink(0).DragWindow().Padding(0, 20, 0, leftPad).Gap(10).AlignItems(ui.Center).Background(p.ElevatedSubtle).Children(func() {
-			if ghostTextButton(c, "back-shelf", iconBack, "书架", false, a.busy) {
+			if ghostTextButton(c, "back-shelf", iconBack, m.CommonBackToShelf(), false, a.busy) {
 				a.screen = "shelf"
 			}
 			ui.Box(c).Width(1).Height(16).Background(p.Hairline).Margin(0, 2)
-			ui.Text(c, "设置与同步").FontSize(15).FontWeight(600).TextColor(t.Text).LetterSpacing(-0.2)
+			ui.Text(c, m.SettingsTitle()).FontSize(15).FontWeight(600).TextColor(t.Text).LetterSpacing(-0.2)
 			ui.Spacer(c)
 			if a.account != "" {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(3, 10).Radius(999).Background(t.Success.Alpha(0.14)).Children(func() {
 					ui.Box(c).Size(6, 6).Radius(999).Background(t.Success)
-					ui.Text(c, "已登录").FontSize(11.5).FontWeight(500).TextColor(successText)
+					ui.Text(c, m.SettingsSignedIn()).FontSize(11.5).FontWeight(500).TextColor(successText)
 				})
 			}
 		})
@@ -66,12 +68,36 @@ func (a *App) accountView(c *ui.Context) {
 		ui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(24, 24, 40, 24).Children(func() {
 				ui.Column(c).WidthPercent(100).MaxWidth(680).Gap(20).Children(func() {
+					// Section 0: Appearance & Language.
+					ui.Column(c).Gap(7).Children(func() {
+						sectionLabel(m.SettingsSectionAppearance())
+						group(func() {
+							ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(11, 16).Children(func() {
+								ui.Text(c, m.SettingsLanguage()).FontSize(13).FontWeight(500).TextColor(t.Text).Grow(1)
+								langBtn := ui.PopoverMenuButton(c, languageDisplayName(a.lang, m), func(menu *ui.Menu) {
+									if menu.Item(m.SettingsLangAuto()).Radio(a.lang == "").Chosen() {
+										a.setLanguage("")
+									}
+									menu.Separator()
+									for _, tag := range locales.Catalog.Languages() {
+										lang := tag
+										if menu.Item(languageDisplayName(lang, m)).Radio(a.lang == lang).Chosen() {
+											a.setLanguage(lang)
+										}
+									}
+								}, appleMenuOpts(p))
+								langBtn.Key("language-picker").FontSize(12.5).Padding(4, 10).Radius(7)
+							})
+						})
+						footnote(m.SettingsLanguageFootnote())
+					})
+
 					// Section 1: Cloud Sync Account & E2EE.
 					ui.Column(c).Gap(7).Children(func() {
-						sectionLabel("云同步账号")
+						sectionLabel(m.SettingsSectionAccount())
 						group(func() {
 							if a.account != "" {
-								initial := "?"
+								initial := m.CommonUnknown()
 								runes := []rune(strings.TrimSpace(a.account))
 								if len(runes) > 0 {
 									initial = strings.ToUpper(string(runes[0]))
@@ -86,33 +112,33 @@ func (a *App) accountView(c *ui.Context) {
 											ui.Text(c, a.syncServer).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 										}
 									})
-									if ui.PrimaryButton(c, "立即同步").Key("sync-now").Disabled(a.busy).FontSize(12.5).Padding(5, 12).Radius(7).Clicked() {
+									if ui.PrimaryButton(c, m.ShelfSyncNow()).Key("sync-now").Disabled(a.busy).FontSize(12.5).Padding(5, 12).Radius(7).Clicked() {
 										a.syncNow()
 									}
-									if ui.Button(c, "退出登录").Key("logout").Disabled(a.busy).FontSize(12.5).Padding(5, 11).Radius(7).Clicked() {
+									if ui.Button(c, m.SettingsSignOut()).Key("logout").Disabled(a.busy).FontSize(12.5).Padding(5, 11).Radius(7).Clicked() {
 										a.logout()
 									}
 								})
 							} else {
-								formRow("服务器", func() {
-									ui.TextInput(c, &a.syncServer).Placeholder("https://sync.example.com/v1").Label("服务器").Grow(1)
+								formRow(m.SettingsServer(), func() {
+									ui.TextInput(c, &a.syncServer).Placeholder("https://sync.example.com/v1").Label(m.SettingsServer()).Grow(1)
 								})
 								ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-								formRow("邮箱", func() {
-									ui.TextInput(c, &a.syncEmail).Placeholder("you@example.com").Label("邮箱").Grow(1)
+								formRow(m.SettingsEmail(), func() {
+									ui.TextInput(c, &a.syncEmail).Placeholder("you@example.com").Label(m.SettingsEmail()).Grow(1)
 								})
 								if a.codeSent {
 									ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-									formRow("验证码", func() {
-										ui.TextInput(c, &a.syncCode).Placeholder("6 位验证码").Label("验证码").Width(160)
+									formRow(m.SettingsCode(), func() {
+										ui.TextInput(c, &a.syncCode).Placeholder(m.SettingsCodePlaceholder()).Label(m.SettingsCode()).Width(160)
 									})
 								}
 								ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
 								ui.Row(c).Gap(8).Padding(11, 16).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-									if ui.Button(c, "发送验证码").Key("send-code").Disabled(a.busy || strings.TrimSpace(a.syncEmail) == "").FontSize(12.5).Padding(5, 12).Radius(7).Clicked() {
+									if ui.Button(c, m.SettingsSendCode()).Key("send-code").Disabled(a.busy || strings.TrimSpace(a.syncEmail) == "").FontSize(12.5).Padding(5, 12).Radius(7).Clicked() {
 										a.sendCode()
 									}
-									if a.codeSent && ui.PrimaryButton(c, "登录").Key("login").Disabled(a.busy || len(strings.TrimSpace(a.syncCode)) != 6).FontSize(12.5).Padding(5, 14).Radius(7).Clicked() {
+									if a.codeSent && ui.PrimaryButton(c, m.SettingsSignIn()).Key("login").Disabled(a.busy || len(strings.TrimSpace(a.syncCode)) != 6).FontSize(12.5).Padding(5, 14).Radius(7).Clicked() {
 										a.verifyCode()
 									}
 								})
@@ -124,19 +150,19 @@ func (a *App) accountView(c *ui.Context) {
 									ui.Icon(c, iconLock).Size(15, 15).TextColor(t.TextMuted)
 									if a.syncKey != nil {
 										ui.Column(c).Gap(1).Grow(1).Children(func() {
-											ui.Text(c, "端到端加密已启用").FontSize(13).FontWeight(500).TextColor(t.Text)
-											ui.Text(c, "元数据与笔记已加密，书籍文件不加密").FontSize(11.5).TextColor(t.TextMuted)
+											ui.Text(c, m.SettingsE2EEEnabled()).FontSize(13).FontWeight(500).TextColor(t.Text)
+											ui.Text(c, m.SettingsE2EEEnabledSub()).FontSize(11.5).TextColor(t.TextMuted)
 										})
 										ui.Row(c).Gap(5).AlignItems(ui.Center).Padding(3, 9).Radius(999).Background(t.Success.Alpha(0.14)).Children(func() {
 											ui.Icon(c, iconCheck).Size(11, 11).TextColor(successText)
-											ui.Text(c, "已解锁").FontSize(11.5).FontWeight(500).TextColor(successText)
+											ui.Text(c, m.SettingsE2EEUnlocked()).FontSize(11.5).FontWeight(500).TextColor(successText)
 										})
 									} else {
-										label := "启用端到端加密"
+										label := m.SettingsE2EEEnable()
 										if a.e2eeEnabled {
-											label = "解锁端到端加密"
+											label = m.SettingsE2EEUnlock()
 										}
-										ui.TextInput(c, &a.passphrase).Placeholder("输入加密口令").Label("口令").Grow(1)
+										ui.TextInput(c, &a.passphrase).Placeholder(m.SettingsPassphrasePlaceholder()).Label(m.SettingsPassphraseLabel()).Grow(1)
 										if ui.Button(c, label).Key("e2ee").Disabled(a.busy || a.passphrase == "").FontSize(12.5).Padding(5, 11).Radius(7).Clicked() {
 											a.e2ee()
 										}
@@ -145,22 +171,22 @@ func (a *App) accountView(c *ui.Context) {
 							}
 						})
 						if a.account != "" && a.e2eeChecked && a.syncKey == nil {
-							footnote("本地优先：所有数据先写入本机。首次启用端到端加密会清空服务端旧明文日志并用本机当前数据重建加密快照；启用前请先在所有设备完成同步。")
+							footnote(m.SettingsAccountFootnoteE2EE())
 						} else {
-							footnote("本地优先：所有阅读进度、书签和笔记先保存于本机，云同步在后台静默进行。")
+							footnote(m.SettingsAccountFootnote())
 						}
 					})
 
 					// Section 2: Devices & Book File Upload.
 					if a.account != "" {
 						ui.Column(c).Gap(7).Children(func() {
-							sectionLabel("设备与书籍文件")
+							sectionLabel(m.SettingsSectionDevices())
 							group(func() {
 								uploadOn := a.uploadBooks
 								ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(12, 16).Children(func() {
 									ui.Column(c).Gap(1).Grow(1).Children(func() {
-										ui.Text(c, "上传书籍文件").FontSize(13).FontWeight(500).TextColor(t.Text)
-										ui.Text(c, "关闭后仅同步元数据、阅读进度与笔记").FontSize(11.5).TextColor(t.TextMuted)
+										ui.Text(c, m.SettingsUploadBooks()).FontSize(13).FontWeight(500).TextColor(t.Text)
+										ui.Text(c, m.SettingsUploadBooksSub()).FontSize(11.5).TextColor(t.TextMuted)
 									})
 									if ui.Switch(c.Key("toggle-upload-books"), &uploadOn).Disabled(a.busy).Changed() {
 										a.toggleBookUpload()
@@ -168,14 +194,14 @@ func (a *App) accountView(c *ui.Context) {
 								})
 								ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
 								ui.Row(c).Padding(11, 16, 8, 16).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, "已登录设备").FontSize(12.5).FontWeight(600).TextColor(t.TextMuted)
+									ui.Text(c, m.SettingsDevicesTitle()).FontSize(12.5).FontWeight(600).TextColor(t.TextMuted)
 									ui.Spacer(c)
-									if ghostTextButton(c, "devices-refresh", iconSync, "刷新", false, a.busy) {
+									if ghostTextButton(c, "devices-refresh", iconSync, m.CommonRefresh(), false, a.busy) {
 										a.loadDevices()
 									}
 								})
 								if len(a.devices) == 0 {
-									ui.Text(c, "暂无设备记录，可点击“刷新”获取。").FontSize(12.5).TextColor(t.TextMuted).Padding(0, 16, 14, 16)
+									ui.Text(c, m.SettingsDevicesEmpty()).FontSize(12.5).TextColor(t.TextMuted).Padding(0, 16, 14, 16)
 								}
 								for i, device := range a.devices {
 									d := device
@@ -186,7 +212,7 @@ func (a *App) accountView(c *ui.Context) {
 									}
 									sub := d.Platform
 									if d.LastSeenAt > 0 {
-										sub += " · 最近活跃 " + time.UnixMilli(d.LastSeenAt).Local().Format("2006-01-02 15:04")
+										sub += " · " + m.SettingsDeviceLastSeen(time.UnixMilli(d.LastSeenAt).Local().Format("2006-01-02 15:04"))
 									}
 									ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(10, 16).Children(func() {
 										ui.Icon(c, iconLaptop).Size(15, 15).TextColor(t.TextMuted)
@@ -194,13 +220,13 @@ func (a *App) accountView(c *ui.Context) {
 											ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 												ui.Text(c, d.Name).FontSize(13).FontWeight(500).TextColor(t.Text).SingleLine()
 												if d.Current {
-													ui.Text(c, "当前设备").FontSize(10.5).FontWeight(500).TextColor(t.Accent).Padding(1, 6).Radius(999).Background(t.Accent.Alpha(0.12))
+													ui.Text(c, m.SettingsDeviceCurrent()).FontSize(10.5).FontWeight(500).TextColor(t.Accent).Padding(1, 6).Radius(999).Background(t.Accent.Alpha(0.12))
 												}
 											})
 											ui.Text(c, sub).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 										})
 										if !d.Current {
-											if ui.Button(c, "吊销").Key("revoke-"+d.ID).Disabled(a.busy).FontSize(12).Padding(3, 10).TextColor(t.Danger).Radius(6).Clicked() {
+											if ui.Button(c, m.SettingsDeviceRevoke()).Key("revoke-"+d.ID).Disabled(a.busy).FontSize(12).Padding(3, 10).TextColor(t.Danger).Radius(6).Clicked() {
 												a.revokeDevice(d.ID)
 											}
 										}
@@ -212,35 +238,35 @@ func (a *App) accountView(c *ui.Context) {
 
 					// Section 3: AI Reading Assistant.
 					ui.Column(c).Gap(7).Children(func() {
-						sectionLabel("AI 阅读助手（可选）")
+						sectionLabel(m.SettingsSectionAI())
 						group(func() {
-							formRow("接口地址", func() {
-								ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label("接口地址").Grow(1)
+							formRow(m.SettingsAIBaseURL(), func() {
+								ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label(m.SettingsAIBaseURL()).Grow(1)
 							})
 							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-							formRow("对话模型", func() {
-								ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label("对话模型").Grow(1)
+							formRow(m.SettingsAIModel(), func() {
+								ui.TextInput(c, &a.aiModel).Placeholder("gpt-4o-mini").Label(m.SettingsAIModel()).Grow(1)
 							})
 							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-							formRow("摘要模型", func() {
-								ui.TextInput(c, &a.aiSummary).Placeholder("留空使用对话模型").Label("摘要模型").Grow(1)
+							formRow(m.SettingsAISummaryModel(), func() {
+								ui.TextInput(c, &a.aiSummary).Placeholder(m.SettingsAISummaryPlaceholder()).Label(m.SettingsAISummaryModel()).Grow(1)
 							})
 							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-							formRow("向量模型", func() {
-								ui.TextInput(c, &a.aiEmbed).Placeholder("text-embedding-3-small（留空仅用当前节）").Label("向量模型").Grow(1)
+							formRow(m.SettingsAIEmbedModel(), func() {
+								ui.TextInput(c, &a.aiEmbed).Placeholder(m.SettingsAIEmbedPlaceholder()).Label(m.SettingsAIEmbedModel()).Grow(1)
 							})
 							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-							formRow("API 密钥", func() {
-								ui.TextInput(c, &a.aiKey).Placeholder("sk-…").Label("API 密钥").Grow(1)
+							formRow(m.SettingsAIKey(), func() {
+								ui.TextInput(c, &a.aiKey).Placeholder("sk-…").Label(m.SettingsAIKey()).Grow(1)
 							})
 							ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
 							ui.Row(c).Padding(11, 16).Justify(ui.End).Children(func() {
-								if ui.PrimaryButton(c, "保存 AI 配置").Key("ai-save").Disabled(a.busy).FontSize(12.5).Padding(5, 14).Radius(7).Clicked() {
+								if ui.PrimaryButton(c, m.SettingsAISave()).Key("ai-save").Disabled(a.busy).FontSize(12.5).Padding(5, 14).Radius(7).Clicked() {
 									a.saveAIConfig()
 								}
 							})
 						})
-						footnote("密钥仅保存在本机，不参与云同步。配置向量模型后将启用全书语义检索与引用跳转。")
+						footnote(m.SettingsAIFootnote())
 					})
 
 					if a.lastSync != "" || a.status != "" {
@@ -250,7 +276,7 @@ func (a *App) accountView(c *ui.Context) {
 							}
 							ui.Spacer(c)
 							if a.lastSync != "" {
-								ui.Text(c, "上次同步 "+a.lastSync).FontSize(11.5).TextColor(p.TextTertiary)
+								ui.Text(c, m.ShelfLastSynced(a.lastSync)).FontSize(11.5).TextColor(p.TextTertiary)
 							}
 						})
 					}
@@ -265,7 +291,7 @@ func (a *App) accountClient() *esync.Client {
 }
 
 func (a *App) sendCode() {
-	a.busy, a.status = true, "正在发送验证码…"
+	a.busy, a.status = true, a.bgm().StatusSendingCode()
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
@@ -274,12 +300,12 @@ func (a *App) sendCode() {
 			a.busy = false
 			switch {
 			case err != nil:
-				a.status = "发送失败：" + err.Error()
+				a.status = a.bgm().StatusCodeSendFailed(err.Error())
 			default:
 				a.codeSent = true
-				a.status = "验证码已发送，10 分钟内有效。"
+				a.status = a.bgm().StatusCodeSent()
 				if resp.DevCode != "" {
-					a.status = "开发模式验证码：" + resp.DevCode
+					a.status = a.bgm().StatusDevCode(resp.DevCode)
 				}
 			}
 		})
@@ -287,14 +313,14 @@ func (a *App) sendCode() {
 }
 
 func (a *App) verifyCode() {
-	a.busy, a.status = true, "正在登录…"
+	a.busy, a.status = true, a.bgm().StatusSigningIn()
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
 		device, err := a.storage.DeviceID(a.ctx)
 		var resp esync.VerifyResponse
 		if err == nil {
-			name := "桌面"
+			name := a.bgm().SettingsDeviceDesktop()
 			platform := runtime.GOOS
 			resp, err = a.accountClient().AuthVerify(a.ctx, strings.TrimSpace(a.syncEmail), strings.TrimSpace(a.syncCode), device, name, platform)
 		}
@@ -315,9 +341,9 @@ func (a *App) verifyCode() {
 			a.busy = false
 			switch {
 			case err != nil:
-				a.status = "登录失败：" + err.Error()
+				a.status = a.bgm().StatusSignInFailed(err.Error())
 			case tokErr != nil:
-				a.status = "保存凭据失败：" + tokErr.Error()
+				a.status = a.bgm().StatusSaveCredsFailed(tokErr.Error())
 			default:
 				a.account = strings.TrimSpace(a.syncEmail)
 				a.accessToken, a.refreshToken = resp.AccessToken, resp.RefreshToken
@@ -326,7 +352,7 @@ func (a *App) verifyCode() {
 				a.devices = nil
 				a.e2eeChecked, a.e2eeEnabled, a.syncKey = false, false, nil
 				a.prepareSync()
-				a.status = "已登录，正在准备同步…"
+				a.status = a.bgm().StatusSignedInPreparing()
 			}
 		})
 	}()
@@ -347,7 +373,7 @@ func (a *App) stopSync() {
 func (a *App) startSync() {
 	if a.e2eeEnabled && a.syncKey == nil {
 		a.stopSync()
-		a.status = "端到端加密已启用，请先在账号页输入口令解锁。"
+		a.status = a.bgm().StatusE2EELocked()
 		return
 	}
 	if a.syncCancel != nil {
@@ -359,7 +385,7 @@ func (a *App) startSync() {
 	}
 	device, err := a.storage.DeviceID(a.ctx)
 	if err != nil {
-		a.status = "读取设备标识失败：" + err.Error()
+		a.status = a.bgm().StatusDeviceIDFailed(err.Error())
 		return
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
@@ -390,13 +416,13 @@ func (a *App) syncNow() {
 	engine := a.engine.Load()
 	if engine == nil {
 		if a.e2eeEnabled && a.syncKey == nil {
-			a.status = "端到端加密已启用，请先在账号页输入口令解锁再同步。"
+			a.status = a.bgm().StatusE2EELockedSyncNow()
 		} else {
-			a.status = "尚未登录同步账号。"
+			a.status = a.bgm().StatusNotSignedIn()
 		}
 		return
 	}
-	a.busy, a.status = true, "正在同步…"
+	a.busy, a.status = true, a.bgm().StatusSyncing()
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
@@ -413,11 +439,11 @@ func (a *App) syncNow() {
 			a.setLastSync()
 			switch {
 			case err != nil:
-				a.status = "同步失败：" + err.Error()
+				a.status = a.bgm().StatusSyncFailed(err.Error())
 			case uploadErr != nil:
-				a.status = "书籍上传失败：" + uploadErr.Error()
+				a.status = a.bgm().StatusUploadFailed(uploadErr.Error())
 			default:
-				a.status = "同步完成。"
+				a.status = a.bgm().StatusSyncDone()
 			}
 		})
 	}()
@@ -452,7 +478,7 @@ func (a *App) uploadPendingBooks() error {
 		if err != nil {
 			var httpErr *esync.HTTPError
 			if errors.As(err, &httpErr) && httpErr.Status == 413 && strings.Contains(httpErr.Body, "quota_exceeded") {
-				return fmt.Errorf("%s：云端空间配额已满，可关闭“上传书籍文件”仅同步笔记与进度", book.Title)
+				return fmt.Errorf("%s", a.bgm().StatusQuotaExceeded(book.Title))
 			}
 			return fmt.Errorf("%s: %w", book.Title, err)
 		}
@@ -528,7 +554,7 @@ func (a *App) logout() {
 			a.account, a.accessToken, a.refreshToken, a.lastSync = "", "", "", ""
 			a.devices = nil
 			a.syncKey, a.e2eeChecked, a.e2eeEnabled, a.passphrase = nil, false, false, ""
-			a.status = "已退出登录。"
+			a.status = a.bgm().StatusSignedOut()
 		})
 	}()
 }
@@ -550,7 +576,7 @@ func (a *App) loadDevices() {
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "读取设备列表失败：" + err.Error()
+				a.status = a.bgm().StatusDevicesLoadFailed(err.Error())
 				return
 			}
 			a.devices = devices
@@ -567,7 +593,7 @@ func (a *App) revokeDevice(id string) {
 	if client == nil {
 		return
 	}
-	a.busy, a.status = true, "正在吊销设备…"
+	a.busy, a.status = true, a.bgm().StatusRevokingDevice()
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
@@ -579,13 +605,13 @@ func (a *App) revokeDevice(id string) {
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "吊销失败：" + err.Error()
+				a.status = a.bgm().StatusRevokeFailed(err.Error())
 				return
 			}
 			if devices != nil {
 				a.devices = devices
 			}
-			a.status = "已吊销该设备的登录会话。"
+			a.status = a.bgm().StatusDeviceRevoked()
 		})
 	}()
 }
@@ -608,14 +634,14 @@ func (a *App) toggleBookUpload() {
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "保存上传设置失败：" + err.Error()
+				a.status = a.bgm().StatusUploadSettingFailed(err.Error())
 				return
 			}
 			a.uploadBooks = next
 			if next {
-				a.status = "已开启书籍文件上传。"
+				a.status = a.bgm().StatusUploadEnabled()
 			} else {
-				a.status = "已关闭书籍文件上传，仅同步元数据、进度与笔记。"
+				a.status = a.bgm().StatusUploadDisabled()
 			}
 		})
 	}()
@@ -641,10 +667,10 @@ func (a *App) saveAIConfig() {
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "保存失败：" + err.Error()
+				a.status = a.bgm().StatusBookMetaFailed(err.Error())
 				return
 			}
-			a.status = "AI 配置已保存。"
+			a.status = a.bgm().StatusAISettingsSaved()
 		})
 	}()
 }
@@ -668,13 +694,13 @@ func (a *App) prepareSync() {
 			a.e2eeChecked = true
 			if err != nil {
 				a.stopSync()
-				a.status = "读取加密状态失败，暂不同步：" + err.Error()
+				a.status = a.bgm().StatusReadE2EEFailed(err.Error())
 				return
 			}
 			if info.E2EE == 0 && a.e2eePinned() {
 				a.e2eeEnabled = false
 				a.stopSync()
-				a.status = "检测到服务端缺少端到端加密记录，已拒绝明文同步。"
+				a.status = a.bgm().StatusE2EEDowngradeBlocked()
 				return
 			}
 			a.e2eeEnabled = info.E2EE != 0
@@ -682,7 +708,7 @@ func (a *App) prepareSync() {
 				a.setE2EEPinned()
 				if a.syncKey == nil {
 					a.stopSync()
-					a.status = "端到端加密已启用，请在账号页输入口令解锁后同步。"
+					a.status = a.bgm().StatusE2EELocked()
 					return
 				}
 			}
@@ -708,23 +734,23 @@ func (a *App) e2ee() {
 		var key *esync.Key
 		existingKey := err == nil && info.E2EE != 0
 		if err == nil && info.E2EE == 0 && a.e2eePinned() {
-			err = fmt.Errorf("服务端加密记录丢失或出现降级，已拒绝重新生成密钥")
+			err = fmt.Errorf("%s", a.bgm().StatusE2EEDowngradeRefused())
 		}
 		if err == nil && info.E2EE != 0 {
 			salt, derr := base64.StdEncoding.DecodeString(info.KDFSalt)
 			if derr != nil {
-				err = fmt.Errorf("损坏的密钥盐")
+				err = fmt.Errorf("%s", a.bgm().StatusCorruptSalt())
 			} else {
 				env, derr := esync.UnmarshalEnvelope(info.WrappedKey)
 				if derr != nil {
-					err = fmt.Errorf("损坏的密钥包")
+					err = fmt.Errorf("%s", a.bgm().StatusCorruptWrappedKey())
 				} else {
 					master, derr := esync.UnwrapKey(esync.DeriveKEK([]byte(passphrase), salt), env)
 					switch {
 					case derr != nil:
-						err = fmt.Errorf("口令错误或密钥包损坏")
+						err = fmt.Errorf("%s", a.bgm().StatusWrongPassphrase())
 					case subtle.ConstantTimeCompare([]byte(esync.KeyCheck(master)), []byte(info.KeyCheck)) != 1:
-						err = fmt.Errorf("口令校验失败")
+						err = fmt.Errorf("%s", a.bgm().StatusPassphraseCheckFailed())
 					default:
 						key, _ = esync.NewKey(master)
 					}
@@ -747,7 +773,7 @@ func (a *App) e2ee() {
 						})
 						if err == nil {
 							if serr := a.storage.EnqueueSnapshot(a.ctx); serr != nil {
-								err = fmt.Errorf("重建加密同步快照失败：%w", serr)
+								err = fmt.Errorf("%s", a.bgm().StatusSnapshotFailed(serr.Error()))
 							} else {
 								key, _ = esync.NewKey(master)
 							}
@@ -762,7 +788,7 @@ func (a *App) e2ee() {
 		a.window.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.status = "加密设置失败：" + err.Error()
+				a.status = a.bgm().StatusE2EESetupFailed(err.Error())
 				return
 			}
 			a.setE2EEPinned()
@@ -771,9 +797,9 @@ func (a *App) e2ee() {
 			a.e2eeChecked, a.e2eeEnabled = true, true
 			a.startSync() // restart the loop with the key
 			if existingKey {
-				a.status = "端到端加密已解锁，同步已恢复（仅元数据与笔记加密，书籍文件不加密）。"
+				a.status = a.bgm().StatusE2EEUnlocked()
 			} else {
-				a.status = "端到端加密已启用：此后同步的元数据与笔记加密，书籍文件不加密。"
+				a.status = a.bgm().StatusE2EEActivated()
 			}
 		})
 	}()

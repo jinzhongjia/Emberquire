@@ -1,0 +1,690 @@
+{
+  "@@locale": "en",
+
+  "commonCancel": "Cancel",
+  "commonConfirm": "Confirm",
+  "commonDelete": "Delete",
+  "commonSave": "Save",
+  "commonClose": "Close",
+  "commonAdd": "Add",
+  "commonCreate": "Create",
+  "commonMore": "More",
+  "commonMoreActions": "More actions",
+  "commonRefresh": "Refresh",
+  "commonBackToShelf": "Library",
+  "commonAll": "All",
+  "commonNone": "None",
+  "commonUntitled": "Untitled",
+  "commonUnknown": "?",
+  "commonLoading": "Loading…",
+  "commonOr": "or",
+  "commonOpen": "Open",
+  "commonRename": "Rename",
+  "commonEdit": "Edit",
+  "commonUpdate": "Update",
+  "commonManage": "Manage",
+  "commonResetFilters": "Reset filters",
+  "commonClearResults": "Clear results",
+
+  "shelfTitleAll": "All Books",
+  "shelfSectionLibrary": "Library",
+  "shelfSectionCollections": "Collections",
+  "shelfSectionTags": "Tags",
+  "shelfFilterAll": "All",
+  "shelfFilterReading": "Reading",
+  "shelfFilterUnread": "Unread",
+  "shelfFilterDone": "Finished",
+  "shelfFilterUnfiled": "Unfiled",
+  "shelfNewCollection": "New Collection",
+  "shelfNewCollectionTitle": "New Collection",
+  "shelfCollectionPlaceholder": "Collection name",
+  "shelfCollectionLabel": "Collection name",
+  "shelfRenameCollection": "Rename collection",
+  "shelfSaveCollectionName": "Save name",
+  "shelfCancelRename": "Cancel",
+  "shelfMoveUp": "Move up",
+  "shelfMoveDown": "Move down",
+  "shelfRenameEllipsis": "Rename…",
+  "shelfDeleteCollection": "Delete collection",
+  "shelfDeleteCollectionConfirm": "Delete collection \"{name}\"?",
+  "shelfDeleteCollectionDetail": "Books in this collection won't be deleted and will become unfiled.",
+  "shelfBookCount": "{count, plural, one {# book} other {# books}}",
+  "@shelfBookCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "shelfSearchPlaceholder": "Search title, author, or tag…",
+  "shelfSearchLabel": "Search",
+  "shelfFullTextSearch": "Full text",
+  "shelfSearchingFullText": "Searching full text…",
+  "shelfSearchResults": "Search results ({count})",
+  "@shelfSearchResults": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "shelfOpenBook": "Open {title}",
+  "@shelfOpenBook": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "shelfOrganize": "Organize",
+  "shelfSort": "Sort by",
+  "shelfSortAdded": "Date Added",
+  "shelfSortRecent": "Recently Read",
+  "shelfSortTitle": "Title",
+  "shelfSortAuthor": "Author",
+  "shelfSortProgress": "Progress",
+  "shelfFormat": "Format",
+  "shelfFormatFilterPill": "Format: {format} ×",
+  "@shelfFormatFilterPill": {
+    "placeholders": { "format": { "type": "String" } }
+  },
+  "shelfImportBooks": "Import Books",
+  "shelfImportFromURL": "Import from URL",
+  "shelfImportFromURLEllipsis": "Import from URL…",
+  "shelfURLLabel": "URL",
+  "shelfURLPlaceholder": "https://…/book.epub",
+  "shelfImport": "Import",
+  "shelfExportMarkdown": "Export Markdown",
+  "shelfExportJSON": "Export JSON",
+  "shelfReadingStats": "Reading Stats",
+  "shelfSyncAccount": "Sync Account",
+  "shelfSyncNow": "Sync now",
+  "shelfLastSynced": "Last synced {time}",
+  "@shelfLastSynced": {
+    "placeholders": { "time": { "type": "String" } }
+  },
+  "shelfContinueReading": "Continue Reading",
+  "shelfEmptyTitle": "Your library is empty. Import your first book to begin.",
+  "shelfEmptySubtitle": "Supports EPUB / PDF / TXT / MD / HTML / MOBI / CBZ / CBR / FB2. Drag and drop files here.",
+  "shelfFilteredEmpty": "No books match the current filters.",
+
+  "bookCloudBadge": "Cloud",
+  "bookCloudClickDownload": "Cloud · Click to download",
+  "bookFinished": "Finished",
+  "bookOpenTooltip": "Open \"{title}\"",
+  "@bookOpenTooltip": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "bookTagsEllipsis": "Tags…",
+  "bookEditInfoEllipsis": "Edit Info…",
+  "bookMoveTo": "Move to {name}",
+  "@bookMoveTo": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "bookMarkFinished": "Mark as Finished",
+  "bookDeleteEllipsis": "Delete…",
+  "bookDeleteConfirmTitle": "Delete \"{title}\"?",
+  "@bookDeleteConfirmTitle": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "bookDeleteConfirmDetail": "The book will be removed from your library. The original local file will be kept.",
+  "bookAddTagHeader": "Add tags to \"{title}\"",
+  "@bookAddTagHeader": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "bookTagPlaceholder": "Tag name",
+  "bookEditInfoHeader": "Edit Info",
+  "bookTitlePlaceholder": "Title",
+  "bookAuthorPlaceholder": "Author",
+  "bookSaveInfo": "Save info",
+  "bookDeletedPlaceholder": "Deleted book",
+
+  "statsTitle": "Reading Stats",
+  "statsClose": "Close stats",
+  "statsLoading": "Loading stats…",
+  "statsTotal": "Total Reading",
+  "statsLast7Days": "Last 7 Days",
+  "statsEmpty": "No reading records yet. Open a book to start tracking.",
+  "statsDays": "{count, plural, one {# day} other {# days}}",
+  "@statsDays": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "statsSeconds": "{n}s",
+  "@statsSeconds": {
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "statsMinutes": "{n} min",
+  "@statsMinutes": {
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "statsHoursMinutes": "{h}h {m}m",
+  "@statsHoursMinutes": {
+    "placeholders": {
+      "h": { "type": "int" },
+      "m": { "type": "int" }
+    }
+  },
+  "statsReadFailed": "Failed to load reading stats.",
+
+  "dialogImportTitle": "Import eBooks",
+  "dialogFilterEbooks": "eBooks",
+
+  "readerUnitPage": "pg",
+  "readerUnitSection": "sec",
+  "readerUnitChapter": "ch",
+  "readerUnitPageLong": "page",
+  "readerUnitSectionLong": "section",
+  "readerUnitChapterLong": "chapter",
+  "readerLoadingPage": "Loading page…",
+  "readerPosition": "{current} / {total} {unit}",
+  "@readerPosition": {
+    "placeholders": {
+      "current": { "type": "int" },
+      "total": { "type": "int" },
+      "unit": { "type": "String" }
+    }
+  },
+  "readerTOC": "Contents",
+  "readerBookmarks": "Bookmarks",
+  "readerNotes": "Notes",
+  "readerFindInBook": "Find in Book",
+  "readerFindPlaceholder": "Search this book",
+  "readerFindGo": "Search Book",
+  "readerFinding": "Searching…",
+  "readerAI": "AI",
+  "readerAITitle": "AI Assistant",
+  "readerAINewChat": "New chat",
+  "readerAIClose": "Close assistant",
+  "readerAISummarize": "Summarize {unit}",
+  "@readerAISummarize": {
+    "placeholders": { "unit": { "type": "String" } }
+  },
+  "readerAISaveAsNote": "Save as Note",
+  "readerAIEmptyTitle": "Ask about this chapter",
+  "readerAIEmptySub": "Conversations sync across devices with chapter citations.",
+  "readerAIThinking": "Thinking…",
+  "readerAIPlaceholder": "Ask about this {unit}…",
+  "@readerAIPlaceholder": {
+    "placeholders": { "unit": { "type": "String" } }
+  },
+  "readerAIAskLabel": "Question",
+  "readerAIAsk": "Ask",
+  "readerAISummaryTitle": "Summarize {unit}",
+  "@readerAISummaryTitle": {
+    "placeholders": { "unit": { "type": "String" } }
+  },
+  "readerAISummaryPrompt": "Please summarize the main points and key terms of this {unit}.",
+  "@readerAISummaryPrompt": {
+    "placeholders": { "unit": { "type": "String" } }
+  },
+  "readerAIExcerpt": "Excerpt {id}",
+  "@readerAIExcerpt": {
+    "placeholders": { "id": { "type": "String" } }
+  },
+  "readerAINewChatTitle": "Chat {time}",
+  "@readerAINewChatTitle": {
+    "placeholders": { "time": { "type": "String" } }
+  },
+  "readerClosePanel": "Close panel",
+  "readerSettings": "Reading Settings",
+  "readerSettingsTooltip": "Font size, theme, and spacing",
+  "readerFontSize": "Font Size",
+  "readerAppearance": "Appearance",
+  "readerThemeLabel": "Theme: {name}",
+  "@readerThemeLabel": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "readerThemeAuto": "Auto",
+  "readerThemeLight": "Light",
+  "readerThemeSepia": "Sepia",
+  "readerThemeDark": "Dark",
+  "readerThemeEink": "E-Ink",
+  "readerFont": "Font",
+  "readerFontSerif": "Serif",
+  "readerFontSans": "Sans",
+  "readerFontKai": "Kai",
+  "readerFontMono": "Mono",
+  "readerLineHeight": "Line Height",
+  "readerLeadingTight": "Tight",
+  "readerLeadingNormal": "Normal",
+  "readerLeadingRelaxed": "Relaxed",
+  "readerExportNotes": "Export Notes",
+  "readerBookmarkThis": "Bookmark {unit}",
+  "@readerBookmarkThis": {
+    "placeholders": { "unit": { "type": "String" } }
+  },
+  "readerBookmarkDefaultLabel": "{unit} {num}",
+  "@readerBookmarkDefaultLabel": {
+    "placeholders": {
+      "unit": { "type": "String" },
+      "num": { "type": "int" }
+    }
+  },
+  "readerNoBookmarks": "No bookmarks yet",
+  "readerBookmarkNamePlaceholder": "Bookmark name",
+  "readerRenameItem": "Rename {label}",
+  "@readerRenameItem": {
+    "placeholders": { "label": { "type": "String" } }
+  },
+  "readerDeleteItem": "Delete {label}",
+  "@readerDeleteItem": {
+    "placeholders": { "label": { "type": "String" } }
+  },
+  "readerNotePlaceholder": "Write a note…",
+  "readerNoteLabel": "Note",
+  "readerNoteColorLabel": "Color: {name}",
+  "@readerNoteColorLabel": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "readerNoteColorYellow": "Yellow",
+  "readerNoteColorGreen": "Green",
+  "readerNoteColorBlue": "Blue",
+  "readerNoteColorPink": "Pink",
+  "readerNoteEdit": "Edit note",
+  "readerNoteDelete": "Delete note",
+  "readerNoteAIBadge": "AI Summary",
+  "readerNoteHideAI": "Hide AI Notes",
+  "readerNoteShowAI": "Show AI Notes ({count} hidden)",
+  "@readerNoteShowAI": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "readerNoteAIHidden": "AI notes are hidden",
+  "readerNoNotes": "No notes yet",
+  "readerNoteEmpty": "(No content)",
+  "readerPrevious": "Prev {unit}",
+  "@readerPrevious": {
+    "placeholders": { "unit": { "type": "String" } }
+  },
+  "readerNext": "Next {unit}",
+  "@readerNext": {
+    "placeholders": { "unit": { "type": "String" } }
+  },
+
+  "settingsTitle": "Settings & Sync",
+  "settingsSignedIn": "Signed in",
+  "settingsSectionAppearance": "Appearance & Language",
+  "settingsLanguage": "Language",
+  "settingsLangAuto": "System Default",
+  "settingsLanguageFootnote": "Changes apply immediately on this device and are not synced.",
+  "settingsSectionAccount": "Cloud Sync Account",
+  "settingsServer": "Server",
+  "settingsEmail": "Email",
+  "settingsCode": "Code",
+  "settingsCodePlaceholder": "6-digit code",
+  "settingsSendCode": "Send Code",
+  "settingsSignIn": "Sign In",
+  "settingsSignOut": "Sign Out",
+  "settingsE2EEEnabled": "End-to-end encryption enabled",
+  "settingsE2EEEnabledSub": "Metadata and notes are encrypted. Book files are not.",
+  "settingsE2EEUnlocked": "Unlocked",
+  "settingsE2EEEnable": "Enable E2EE",
+  "settingsE2EEUnlock": "Unlock E2EE",
+  "settingsPassphrasePlaceholder": "Encryption passphrase",
+  "settingsPassphraseLabel": "Passphrase",
+  "settingsAccountFootnoteE2EE": "Local-first: all data is stored locally first. Enabling E2EE clears old plaintext logs on the server and uploads an encrypted snapshot. Sync all devices before enabling.",
+  "settingsAccountFootnote": "Local-first: reading progress, bookmarks, and notes are stored locally first and synced silently in the background.",
+  "settingsSectionDevices": "Devices & Book Files",
+  "settingsUploadBooks": "Upload book files",
+  "settingsUploadBooksSub": "When off, only metadata, progress, and notes sync.",
+  "settingsDevicesTitle": "Signed-in Devices",
+  "settingsDevicesEmpty": "No devices loaded yet. Click Refresh to fetch.",
+  "settingsDeviceCurrent": "This device",
+  "settingsDeviceLastSeen": "Last active {time}",
+  "@settingsDeviceLastSeen": {
+    "placeholders": { "time": { "type": "String" } }
+  },
+  "settingsDeviceRevoke": "Revoke",
+  "settingsDeviceDesktop": "Desktop",
+  "settingsSectionAI": "AI Reading Assistant (Optional)",
+  "settingsAIBaseURL": "API URL",
+  "settingsAIModel": "Chat Model",
+  "settingsAISummaryModel": "Summary Model",
+  "settingsAISummaryPlaceholder": "Defaults to chat model",
+  "settingsAIEmbedModel": "Embedding Model",
+  "settingsAIEmbedPlaceholder": "text-embedding-3-small (optional)",
+  "settingsAIKey": "API Key",
+  "settingsAISave": "Save AI Settings",
+  "settingsAIFootnote": "API keys are stored only on this device and never synced. Adding an embedding model enables whole-book semantic search with citations.",
+
+  "statusShelfCreated": "Created collection \"{name}\"",
+  "@statusShelfCreated": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "statusShelfCreateFailed": "Failed to create collection: {err}",
+  "@statusShelfCreateFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusShelfRenamed": "Renamed to \"{name}\"",
+  "@statusShelfRenamed": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "statusShelfRenameFailed": "Rename failed: {err}",
+  "@statusShelfRenameFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusShelfDeleted": "Collection deleted.",
+  "statusShelfDeleteFailed": "Failed to delete collection: {err}",
+  "@statusShelfDeleteFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusShelfReorderFailed": "Reorder failed: {err}",
+  "@statusShelfReorderFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusTagAdded": "Added tag #{name}",
+  "@statusTagAdded": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "statusTagAddFailed": "Failed to add tag: {err}",
+  "@statusTagAddFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusTagRemoveFailed": "Failed to remove tag: {err}",
+  "@statusTagRemoveFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusMovedTo": "Moved to {name}",
+  "@statusMovedTo": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "statusMoveFailed": "Move failed: {err}",
+  "@statusMoveFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusSearchFailed": "Search failed: {err}",
+  "@statusSearchFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusSearchEmpty": "No matches for \"{query}\"",
+  "@statusSearchEmpty": {
+    "placeholders": { "query": { "type": "String" } }
+  },
+  "statusBookDeleted": "Deleted \"{title}\".",
+  "@statusBookDeleted": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "statusBookDeleteFailed": "Delete failed: {err}",
+  "@statusBookDeleteFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusImporting": "Importing…",
+  "statusDownloading": "Downloading…",
+  "statusImported": "{count, plural, one {Imported # book. Duplicate content is skipped automatically.} other {Imported # books. Duplicate content is skipped automatically.}}",
+  "@statusImported": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "statusImportedWithErrors": "Imported {added}, {failed} failed: {err}",
+  "@statusImportedWithErrors": {
+    "placeholders": {
+      "added": { "type": "int" },
+      "failed": { "type": "int" },
+      "err": { "type": "String" }
+    }
+  },
+  "statusImportFailed": "Import failed: {err}",
+  "@statusImportFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusMarkedFinished": "Marked as finished.",
+  "statusMarkFailed": "Failed to mark finished: {err}",
+  "@statusMarkFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusBookMetaSaved": "Saved \"{title}\".",
+  "@statusBookMetaSaved": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "statusBookMetaFailed": "Save failed: {err}",
+  "@statusBookMetaFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusNoNotesToExport": "No bookmarks or notes to export yet",
+  "statusExportedTo": "Exported to {path}",
+  "@statusExportedTo": {
+    "placeholders": { "path": { "type": "String" } }
+  },
+  "statusExportFailed": "Export failed: {err}",
+  "@statusExportFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusOpeningBook": "Opening book…",
+  "statusDownloadingBook": "Downloading \"{title}\" from cloud…",
+  "@statusDownloadingBook": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "statusDownloadFailed": "Download failed: {err}",
+  "@statusDownloadFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusOpenFailed": "Failed to open: {err}",
+  "@statusOpenFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusReaderLoaded": "Reader loaded",
+  "statusSavingProgress": "Saving progress…",
+  "statusProgressFailed": "Failed to save progress: {err}",
+  "@statusProgressFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusPageLoadFailed": "Failed to load page: {err}",
+  "@statusPageLoadFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusSavingBookmark": "Saving bookmark…",
+  "statusBookmarkSaved": "Bookmarked {label}",
+  "@statusBookmarkSaved": {
+    "placeholders": { "label": { "type": "String" } }
+  },
+  "statusBookmarkSaveFailed": "Failed to save bookmark: {err}",
+  "@statusBookmarkSaveFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusBookmarkDeleteFailed": "Failed to delete bookmark: {err}",
+  "@statusBookmarkDeleteFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusBookmarkRenamed": "Bookmark renamed.",
+  "statusBookSearchCount": "{count, plural, one {# match in this book} other {# matches in this book}}",
+  "@statusBookSearchCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "statusAISummarizing": "Generating AI summary note…",
+  "statusAINoText": "Current section has no text to summarize",
+  "statusAISummarySaved": "AI summary saved as note",
+  "statusAISummaryFailed": "AI summary failed: {err}",
+  "@statusAISummaryFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusAIAnswered": "AI answered",
+  "statusAIFailed": "AI request failed: {err}",
+  "@statusAIFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusEmbeddingIndex": "{count, plural, one {Indexing # section…} other {Indexing # sections…}}",
+  "@statusEmbeddingIndex": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "statusSavingNote": "Saving note…",
+  "statusNoteSaved": "Note saved",
+  "statusNoteSaveFailed": "Failed to save note: {err}",
+  "@statusNoteSaveFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusNoteDeleteFailed": "Failed to delete note: {err}",
+  "@statusNoteDeleteFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusReturnedToShelf": "Returned to library",
+  "statusCloseReaderFailed": "Failed to close reader: {err}",
+  "@statusCloseReaderFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusChatCreated": "Started a new chat.",
+  "statusChatCreateFailed": "Failed to start new chat: {err}",
+  "@statusChatCreateFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusChatLoadFailed": "Failed to load chat: {err}",
+  "@statusChatLoadFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusChatDeleted": "Chat deleted.",
+  "statusChatDeleteFailed": "Failed to delete chat: {err}",
+  "@statusChatDeleteFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusSendingCode": "Sending code…",
+  "statusCodeSendFailed": "Failed to send code: {err}",
+  "@statusCodeSendFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusCodeSent": "Code sent. Valid for 10 minutes.",
+  "statusDevCode": "Dev code: {code}",
+  "@statusDevCode": {
+    "placeholders": { "code": { "type": "String" } }
+  },
+  "statusSigningIn": "Signing in…",
+  "statusSignInFailed": "Sign-in failed: {err}",
+  "@statusSignInFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusSaveCredsFailed": "Failed to save credentials: {err}",
+  "@statusSaveCredsFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusSignedInPreparing": "Signed in, preparing sync…",
+  "statusE2EELocked": "E2EE is enabled. Unlock with your passphrase in Settings before syncing.",
+  "statusE2EELockedSyncNow": "E2EE is enabled. Unlock with your passphrase in Settings to sync.",
+  "statusDeviceIDFailed": "Failed to read device ID: {err}",
+  "@statusDeviceIDFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusNotSignedIn": "Not signed in to a sync account.",
+  "statusSyncing": "Syncing…",
+  "statusSyncFailed": "Sync failed: {err}",
+  "@statusSyncFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusUploadFailed": "Book upload failed: {err}",
+  "@statusUploadFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusSyncDone": "Sync complete.",
+  "statusQuotaExceeded": "{title}: cloud storage quota exceeded. Disable book uploads to sync only notes and progress.",
+  "@statusQuotaExceeded": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "statusSignedOut": "Signed out.",
+  "statusDevicesLoadFailed": "Failed to load devices: {err}",
+  "@statusDevicesLoadFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusRevokingDevice": "Revoking device…",
+  "statusRevokeFailed": "Failed to revoke device: {err}",
+  "@statusRevokeFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusDeviceRevoked": "Device session revoked.",
+  "statusUploadSettingFailed": "Failed to save upload setting: {err}",
+  "@statusUploadSettingFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusUploadEnabled": "Book file uploads enabled.",
+  "statusUploadDisabled": "Book file uploads disabled. Only metadata, progress, and notes sync.",
+  "statusAISettingsSaved": "AI settings saved.",
+  "statusReadE2EEFailed": "Failed to check encryption status; sync paused: {err}",
+  "@statusReadE2EEFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusE2EEDowngradeBlocked": "Server is missing the E2EE key record; plaintext sync refused.",
+  "statusE2EEDowngradeRefused": "Server encryption record is missing or downgraded; refusing to regenerate key.",
+  "statusCorruptSalt": "Corrupted key salt",
+  "statusCorruptWrappedKey": "Corrupted key envelope",
+  "statusWrongPassphrase": "Wrong passphrase or corrupted key envelope",
+  "statusPassphraseCheckFailed": "Passphrase verification failed",
+  "statusSnapshotFailed": "Failed to build encrypted snapshot: {err}",
+  "@statusSnapshotFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusE2EESetupFailed": "Encryption setup failed: {err}",
+  "@statusE2EESetupFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "statusE2EEUnlocked": "E2EE unlocked and sync resumed (metadata & notes encrypted; book files are not).",
+  "statusE2EEActivated": "E2EE enabled: metadata & notes will sync encrypted; book files are not.",
+
+  "webPageTitle": "Emberquire Cloud Shelf",
+  "webSubtitle": "Cloud Shelf",
+  "webUploadBooks": "Upload Books",
+  "webRefreshShelf": "Refresh",
+  "webSignOut": "Sign Out",
+  "webBackToShelf": "Library",
+  "webPrevChapter": "Prev",
+  "webNextChapter": "Next",
+  "webDarkMode": "Dark",
+  "webBookmarkPage": "Bookmark",
+  "webAddNote": "Add Note",
+  "webPulling": "Syncing…",
+  "webEncryptedBook": "(End-to-end encrypted book)",
+  "webNoTitle": "(Untitled)",
+  "webReadProgress": " · {pct}% read",
+  "@webReadProgress": {
+    "placeholders": { "pct": { "type": "int" } }
+  },
+  "webMarksCount": "{count, plural, one {# bookmark/note} other {# bookmarks/notes}}",
+  "@webMarksCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "webDownload": "Download",
+  "webReadOnline": "Read",
+  "webSyncFailed": "Sync failed: {err}",
+  "@webSyncFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "webHTTPSRequired": "Server URL must use HTTPS (localhost excepted).",
+  "webSendFailed": "Send failed: {status}",
+  "@webSendFailed": {
+    "placeholders": { "status": { "type": "int" } }
+  },
+  "webLoginFailed": "Sign-in failed: {status}",
+  "@webLoginFailed": {
+    "placeholders": { "status": { "type": "int" } }
+  },
+  "webDownloadFailed": "Download failed: {status}",
+  "@webDownloadFailed": {
+    "placeholders": { "status": { "type": "int" } }
+  },
+  "webLoadingBook": "Loading \"{title}\"…",
+  "@webLoadingBook": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "webNoImagesInArchive": "No image pages found in archive",
+  "webOpenFailed": "Unable to open: {err}",
+  "@webOpenFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "webBookmarked": "Bookmarked",
+  "webBookmarkFailed": "Bookmark failed",
+  "webNotePrompt": "Note content",
+  "webNoteSaved": "Note saved",
+  "webNoteFailed": "Failed to save note",
+  "webDeleteConfirm": "Delete \"{title}\"?",
+  "@webDeleteConfirm": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "webDeleteFailed": "Delete failed: {err}",
+  "@webDeleteFailed": {
+    "placeholders": { "err": { "type": "String" } }
+  },
+  "webUnsupportedFormat": "Unsupported format: {name}",
+  "@webUnsupportedFormat": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "webFileSizeLimit": "File size out of limits: {name}",
+  "@webFileSizeLimit": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "webUploading": "Uploading {name}…",
+  "@webUploading": {
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "webUploadFailed": "Upload failed {name}: {status}",
+  "@webUploadFailed": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "status": { "type": "int" }
+    }
+  },
+  "webUploaded": "Uploaded {name}",
+  "@webUploaded": {
+    "placeholders": { "name": { "type": "String" } }
+  }
+}
