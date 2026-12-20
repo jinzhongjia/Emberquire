@@ -29,8 +29,8 @@
 - A2 密码学原语：Argon2id、XChaCha20-Poly1305、SHA-256、系统 CSPRNG 满足标准安全假设；nonce 192 bit 随机且不重复。
 - A3 设备诚实：已登录设备不会主动绕过客户端协议（例如故意把明文伪装成密文）。
 - A4 口令强度与保管：用户选择足够高熵的 E2EE 口令，且攻击者不掌握本机内存中的明文密钥。
-- A5 服务端密钥登记诚实：Worker 正确保存 `users.e2ee` 标志与 wrapped key；完全恶意且能篡改服务端代码/数据库的服务器可以拒绝服务、回滚、扣留操作，见第 7 节关于“降级 E2EE 标志”的残余风险。
-- A6 E2EE 激活范围：E2EE 只保护激活之后通过 op 日志同步的载荷；激活前已同步到服务端的历史明文 op/entity 不会被追溯加密。
+- A5 服务端密钥登记诚实：Worker 正确保存 `users.e2ee` 标志与 wrapped key，且不会在 E2EE 首次启用成功后再次覆盖密钥；完全恶意且能篡改服务端代码/数据库的服务器可以拒绝服务、回滚、扣留操作，见第 7 节。
+- A6 E2EE 激活流程：首次启用 E2EE 时 Worker 删除历史明文 ops/entities，桌面端随后生成并上传本机全部已同步实体的加密快照；E2EE 保护这份快照及之后的载荷。
 - A7 书籍文件不在 E2EE 范围内：R2 中上传的书籍文件是原始字节，服务端可见。
 - A8 设备 ULID 唯一：每台设备本地生成随机 ULID，HLC 的 `@device` 后缀在设备间不碰撞的概率可忽略。
 
@@ -57,7 +57,7 @@
 - 客户端 `Key.Seal` 每次生成新 192-bit nonce（`crypto/rand`），密文与 nonce 都 base64 编码进入信封；`Key.Open` 先校验 `v==1` 与 nonce 长度 24，再调用 AEAD Open，AAD 固定为 `op_id`。因此修改 `v`、截断/翻转 `n` 或 `c`、把信封移到另一个 `op_id` 都会以压倒性概率使 Open 失败，除非伪造 AEAD tag。回归测试 `TestEnvelopeAuthenticity` 覆盖了错 AAD、错 key、篡改密文/nonce/version。
 - `WrapKey` 用随机 16 字节盐（`ui.e2ee` 生成并上传 base64）和 Argon2id 派生 KEK，再以 XChaCha20-Poly1305 加密 32 字节随机 master key，AAD 固定为 `emberquire/master-key`；`UnwrapKey` 错误口令无法通过 AEAD。
 - 服务端 `WireOp.payload` 为 `Envelope`，`sync.ts` 只解析 `v/n/c` 字段并原样存储/转发，不解析业务 JSON；E2EE 账号下服务端拒绝 `n==""` 的明文 push（409 `e2ee_required`）。客户端 `ui.prepareSync` 在启动同步引擎前先读取 `/account/key`：若 `e2ee=1` 而本地无解锁密钥则停止引擎并提示解锁；`startSync` 另设 `e2eeEnabled && syncKey==nil` 的防御性拒绝。登录成功与启动恢复都走 `prepareSync`，不再先启动明文引擎（修复了审计发现的严重问题，见第 5 节）。
-- 范围限制：A6 规定历史明文与 A7 规定书籍文件不在定理 1 的密文集合内。
+- 范围限制：A7 规定书籍文件不在定理 1 的密文集合内；A6 规定快照只覆盖启用设备当时本机已有的数据，启用前尚未同步到该设备的其他设备离线改动不会自动进入快照。
 
 ### 定理 2（认证、会话与设备隔离不变量）
 
@@ -111,6 +111,12 @@
 | F6 | 中 | cleanup 取所有用户/含吊销设备的全局 `MIN(last_seq)`，一个僵尸设备可让所有用户墓碑日志永不清理。 | 改为按用户、仅统计 `revoked=0` 设备的子查询；无活跃设备时清理该用户过期 op；补 `auth_requests` 清理。 | `server/test/cleanup.test.ts` |
 | F7 | 中 | refresh 请求自身遇到 401 可能递归刷新；`UploadBook`/`DownloadBook` 401 不会自动续期。 | `Refresh` 改为单次 `doOnce`；上传（可 seek）与下载遇 401 用 refresh 续期后重试一次。 | `internal/sync/client_test.go` |
 | F8 | 加固 | 需要验证密文认证、AAD 绑定、nonce 新鲜度与包裹格式。 | 新增 `internal/sync/crypto_test.go` 覆盖错 AAD/错 key/篡改密文/nonce/version、nonce 不复用、错误口令与 envelope 编解码。 | `go test ./internal/sync` |
+| F9 | 高 | 启用 E2EE 后服务端仍保留历史明文 ops/entities；且任意已认证设备可覆盖 wrapped key。 | 首次 `PUT /account/key` 仅在 `e2ee=0` 时原子条件更新成功，随后删除该用户历史 ops/entities；已启用后再次 PUT 返回 409 `key_exists`。桌面端 `EnqueueSnapshot` 在一个事务内清空旧 outbox、为全部本机已同步实体生成新 HLC 的加密快照并重标 `entities`，由带密钥的引擎推送。 | `TestEnqueueSnapshotRoundTrip`；`server/test/sync.test.ts` key purge/overwrite |
+| F10 | 中 | 单个损坏/不可解密 op 或坏 JSON 会让整批 pull 失败且游标永久卡住。 | `openSeq`/`openWire` 跳过不可解密信封并记录；`ApplyRemote`/`FinishPush` 用 SQLite SAVEPOINT 隔离每个 op，失败回滚该 op、写入本地 `sync_skips` 后继续推进游标。新增迁移 `0012_sync_skips.sql`。 | `TestApplyRemoteSkipsMalformedOp`、`TestOpenSeqSkipsUndecryptableOps` |
+| F11 | 高 | push 批次用读取 `sync_seqs` 再自增，多个设备并发 push 会 seq 冲突/500；D1 失败后可能回退 `sync_seqs`；op 插入与实体更新非原子。 | 使用 `INSERT ... ON CONFLICT DO UPDATE SET seq = seq + 1 RETURNING seq` 原子分配 seq；以 `MAX(sync_seqs.seq, MAX(ops.seq))` 修复历史落后；`ops` 插入与 `entities` upsert 用 `db.batch` 原子提交；`INSERT OR IGNORE` 处理并发重复 op_id。 | `server/test/sync.test.ts` 并发 push |
+| F12 | 中 | 验证码校验非原子单次消费、验证接口无 RATE 限制、验证码取模偏差、邮箱大小写不统一；E2EE `KeyCheck` 非常量时间比较。 | 验证码消费改为带条件 `DELETE` 并检查 `meta.changes`；verify 加可选 RATE 限流；拒绝采样生成 6 位码；请求体验证统一 trim+lowercase；`KeyCheck` 改 `subtle.ConstantTimeCompare`。 | 服务器测试与 `npm run check` |
+| F13 | 中 | 客户端允许用户输入任意 `http://` 服务器；CORS 默认 `*`；Web 退出未吊销服务端会话；本机数据库文件权限依赖 umask；`KeyCheck` 比较非常量时间（见 F12）。 | Go `sync.Client` 与 Web 登录都要求 HTTPS（仅 localhost/127.0.0.1 例外）；CORS 仅在显式配置 `WEB_ORIGIN` 时启用、本地 dev 脚本传入 `*`；Web 退出调用 `/auth/logout`；`store.Open` chmod 数据库 0600。 | `TestClientRequiresHTTPSForRemoteServers`、CORS 测试 |
+| F14 | 中 | 服务端可谎报 `e2ee=0` 对已知设备降级；启用 E2EE 的客户端本地无固定标记。 | 本地按 `server|account` 持久化 `sync.e2ee.<scope>` pin：首次解锁/启用写入；`prepareSync` 发现服务端 `e2ee=0` 但本地 pin 为 1 时拒绝明文同步并停止引擎；`e2ee()` 同样拒绝重新生成密钥。 | `TestE2EEPinningScopedByAccount` |
 
 ## 6. 回归验证命令
 
@@ -121,17 +127,17 @@
 
 ## 7. 残余风险与上线前建议
 
-以下问题不会在现有威胁模型下破坏定理 1–5，但需要明确接受或后续处理：
+二次审计后仍存在以下**设计边界/无法仅靠当前代码彻底消除**的事项，需要明确接受或后续立项：
 
-1. **E2EE 不追溯历史**：在启用 E2EE 之前已经 push 的明文 ops/entities 仍留在服务端日志/当前实体表中；启用后只保护新 op。建议在 UI 明确提示，并为敏感账号提供“启用 E2EE 前清空/重传”流程。
+1. **E2EE 快照的覆盖范围**：首次启用 E2EE 时服务端删除旧明文日志，并由启用设备上传当前本机所有已同步实体的加密快照；如果另一台设备有尚未同步到启用设备的离线修改，这些修改不会出现在快照中，只保留在该设备本地（其后续新操作仍会加密同步）。建议在 UI 提示用户启用前先在所有设备同步一次，未来可增加多设备密钥审批/在线迁移协议。
 2. **书籍文件不加密**：R2 中的原始书籍文件不受 E2EE 保护（设计如此）；如只需要保护笔记，可关闭“上传书籍文件”。封面目前未上传共享，风险仅限本地。
 3. **服务端可见元数据**：实体类型与 ID（书籍哈希、进度 key 等）、HLC、op 数量、载荷长度、请求时间、设备平台/名称对服务端可见；标题/作者在 book payload 内受 E2EE 保护，但书籍文件哈希本身可被用来识别已知文件。
-4. **服务端信任边界**：Worker 仍是可用性与密钥分发的信任根；完全恶意服务端可以扣留/重排/回滚 op、拒绝服务，或在客户端首次询问 `/account/key` 时谎报 `e2ee=0` 诱导新设备明文同步（本机尚未持久化 E2EE pin）。建议后续在本地固定 `server|account -> e2ee_required` 且拒绝降级，并为 E2EE 增加恢复码/多设备密钥审批。恶意服务端无法在没有 K 的情况下解密已有密文或伪造可通过 AEAD 的 op（除非用户界面上当输入口令到伪造端）。
-5. **口令与本地密钥**：没有恢复码；遗忘口令即无法解密。同步 access/refresh token 与 AI API Key 存在本机 SQLite，而不是系统钥匙串/MyBook secrets，本机磁盘泄露/恶意软件可窃取；Web 端 refresh token 存在 `localStorage`，CORS 默认 `WEB_ORIGIN="*"`，部署时必须设置为具体域名。建议实现密钥链存储与恢复码。
-6. **验证码/密码学工程细节**：`crypto.getRandomValues` 取模 1,000,000 有极小偏差（<0.01%，不影响实际安全）；`/auth/verify` 的并发单次使用依赖 D1 写入串行化与当前流程，理想上应改为条件删除/事务；E2EE `KeyCheck` 的字符串比较不是常量时间（值本身是公开指纹，风险低，建议改 `subtle.ConstantTimeCompare`）。日志脱敏、连接超时和 TLS 强制（客户端目前允许用户输入 http URL）应在生产加固。
-7. **同步引擎可用性**：单个无法解密的 op/JSON 解析错误会让当前 pull 批次失败且游标不前进（设计文档要求“跳过并记录”尚未实现）；并发 push 同一 `op_id`、push 循环中途 D1 失败也没有显式事务补偿。建议后续补坏 op 跳过表、批量事务化和并发压测。
-8. **形式化验证深度**：本文给出的是人工证明草图 + 单元/集成测试，不是模型检查器产出的证明。若需要更强保证，建议下一步用 ProVerif/Tamarin 建模 token 轮换/E2EE 密钥分发协议，用 TLA+ 建模 push/pull/conflict 并发与清理不变量，并把关键不变量接入 CI。
+4. **完全恶意服务端与首次设备信任**：本地 pin 阻止同一 `server|account` 的后续降级；但全新设备首次登录时如果恶意服务端直接谎报 `e2ee=0`，客户端没有任何本地信息可验证账户原本启用了 E2EE，仍可能进入明文模式。要缓解需在登录界面要求用户显式选择“此账号应启用端到端加密/先解锁口令”或通过外部指纹/二维码验证密钥。恶意服务端还可以扣留/重排/回滚 op、拒绝服务，但无法在没有 K 的情况下解密已有密文或伪造可通过 AEAD 的 op（除非用户被钓鱼输入口令）。
+5. **口令与本地密钥**：没有恢复码，也没有密钥轮换；遗忘口令即无法解密，且服务端拒绝覆盖已有 wrapped key（409 `key_exists`），重置需要清空账号数据。同步 access/refresh token 与 AI API Key 存在本机 SQLite（数据库文件已限制为 0600），而不是系统钥匙串/MyBook secrets，本机磁盘泄露/恶意软件仍可窃取。Web 端 refresh token 存在 `localStorage`，持久化登录场景下无法完全避免 XSS 窃取；生产建议缩短会话并结合 HttpOnly Cookie 方案。
+6. **同步可用性边界**：坏 op 已隔离并记录到 `sync_skips`，但记录表目前没有 UI 查看/清理入口；push 已改为原子 seq 分配与 `ops`/`entities` 批处理，但 D1 级崩溃仍可能留下未使用的 seq 空洞（安全且被 `MAX(ops.seq)` 处理），跨请求的完整业务事务仍受 D1 无交互事务限制。
+7. **部署配置**：必须保持 `DEV_CODES` 未设置（仅本地 `npm run dev:server` 传 1）、配置 `RESEND_API_KEY`、按实际 Web 域名配置 `WEB_ORIGIN`（留空即禁用 CORS）、配置 `RATE` 绑定；Worker 未部署前，`wrangler.jsonc` 中的 `database_id` 等仍为占位符。日志脱敏和请求超时仍需在部署层复核。
+8. **形式化验证深度**：本文给出的是人工证明草图 + 单元/集成/并发测试，不是模型检查器产出的证明。若需要更强保证，建议下一步用 ProVerif/Tamarin 建模 token 轮换/E2EE 密钥分发协议，用 TLA+ 建模 push/pull/conflict 并发与清理不变量，并把关键不变量接入 CI。
 
 ## 8. 结论
 
-在假设 A1–A8 下，修复 F1–F7 后，当前实现满足 P1–P6 的证明目标；本次审计发现的 2 个严重问题（E2EE 明文泄漏路径与默认开发验证码登录绕过）、2 个高危问题、3 个中危问题及若干加固项均已修复并新增回归测试。**不能声称“绝对没有任何问题”**：上述 AI 人工证明与测试仍受限于模型假设、实现细节和未覆盖的并发/部署场景；上线前必须按第 7 节处理配置（禁用 `DEV_CODES`、配置 `RESEND_API_KEY`、收窄 `WEB_ORIGIN`、设置 RATE 绑定）并评估残余风险。
+在假设 A1–A8 下，修复 F1–F14 后，当前实现满足 P1–P6 的证明目标；二次审计发现的 2 个严重问题、4 个高危问题、若干中危问题及残余加固项（E2EE pin、历史明文清理与快照、坏 op 隔离、并发 push 序列化、验证码原子消费、TLS/CORS/本地权限等）均已修复并新增回归测试。**不能声称“绝对没有任何问题”**：上述证明仍受限于模型假设、实现细节与部署配置；第 7 节列出的是设计边界与仍需运维/后续立项解决的事项，上线前务必逐条确认。

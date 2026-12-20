@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -52,7 +53,10 @@ var migration0010 string
 //go:embed migrations/0011_annotation_source.sql
 var migration0011 string
 
-var migrations = []string{migration0001, migration0002, migration0003, migration0004, migration0005, migration0006, migration0007, migration0008, migration0009, migration0010, migration0011}
+//go:embed migrations/0012_sync_skips.sql
+var migration0012 string
+
+var migrations = []string{migration0001, migration0002, migration0003, migration0004, migration0005, migration0006, migration0007, migration0008, migration0009, migration0010, migration0011, migration0012}
 
 type Store struct{ db *sql.DB }
 
@@ -67,6 +71,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	_ = os.Chmod(absolute, 0o600)
 	s := &Store{db: db}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()

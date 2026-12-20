@@ -123,6 +123,11 @@ export function createEnv(overrides: Partial<Env> = {}): Env & { db: DatabaseSyn
       db.exec(query);
       return { count: 0, duration: 0 };
     },
+    batch: async (stmts: FakePrepared[]) => {
+      const results = [];
+      for (const stmt of stmts) results.push(await stmt.run());
+      return results;
+    },
   } as unknown as D1Database;
   return { DB: d1, BUCKET: new FakeR2() as R2Bucket, DEV_CODES: "1", ...overrides, db } as Env & { db: DatabaseSync };
 }

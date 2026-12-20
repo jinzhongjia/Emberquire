@@ -120,7 +120,7 @@ func (s *Store) FinishPush(ctx context.Context, maxSeq, cursor int64, conflicts 
 		return err
 	}
 	for _, op := range conflicts {
-		if err := applyOp(ctx, tx, op); err != nil {
+		if err := applyOpIsolated(ctx, tx, op); err != nil {
 			return err
 		}
 	}
@@ -135,7 +135,7 @@ func (s *Store) ApplyRemote(ctx context.Context, ops []RemoteOp, nextSeq int64) 
 	}
 	defer tx.Rollback()
 	for _, op := range ops {
-		if err := applyOp(ctx, tx, op); err != nil {
+		if err := applyOpIsolated(ctx, tx, op); err != nil {
 			return err
 		}
 	}
@@ -143,6 +143,38 @@ func (s *Store) ApplyRemote(ctx context.Context, ops []RemoteOp, nextSeq int64) 
 		return err
 	}
 	return tx.Commit()
+}
+
+// RecordSkip logs a remote op that could not be opened before reaching the
+// store (for example a corrupt E2EE envelope) without blocking the batch.
+func (s *Store) RecordSkip(ctx context.Context, opID, entity, entityID, message string) {
+	_, _ = s.db.ExecContext(ctx,
+		"INSERT INTO sync_skips (op_id, entity, entity_id, error, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(op_id) DO NOTHING",
+		opID, entity, entityID, message, time.Now().UnixMilli())
+}
+
+// applyOpIsolated runs applyOp under a savepoint. Malformed remote payloads
+// roll back only that op, are recorded in sync_skips, and let the rest of
+// the batch and cursor advance so a bad op cannot wedge sync forever.
+func applyOpIsolated(ctx context.Context, tx *sql.Tx, op RemoteOp) error {
+	if _, err := tx.ExecContext(ctx, "SAVEPOINT apply_op"); err != nil {
+		return err
+	}
+	err := applyOp(ctx, tx, op)
+	if err != nil {
+		if _, rerr := tx.ExecContext(ctx, "ROLLBACK TO apply_op"); rerr != nil {
+			return rerr
+		}
+		if _, rerr := tx.ExecContext(ctx, "RELEASE apply_op"); rerr != nil {
+			return rerr
+		}
+		_, _ = tx.ExecContext(ctx,
+			"INSERT INTO sync_skips (op_id, entity, entity_id, error, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(op_id) DO NOTHING",
+			op.OpID, op.Entity, op.EntityID, err.Error(), time.Now().UnixMilli())
+		return nil
+	}
+	_, err = tx.ExecContext(ctx, "RELEASE apply_op")
+	return err
 }
 
 func setCursor(ctx context.Context, tx *sql.Tx, seq int64) error {

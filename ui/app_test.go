@@ -1,10 +1,13 @@
 package ui
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"emberquire/internal/core"
+	"emberquire/internal/store"
 	"emberquire/internal/testutil"
 	"github.com/egoist/mygo/ui"
 )
@@ -116,5 +119,25 @@ func TestE2EELockedAccountDoesNotStartPlaintextSync(t *testing.T) {
 	}
 	if !strings.Contains(a.status, "解锁") {
 		t.Fatalf("status: %q", a.status)
+	}
+}
+
+func TestE2EEPinningScopedByAccount(t *testing.T) {
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a := &App{storage: st, ctx: context.Background(), syncServer: "https://sync.example.com/v1", account: "a@example.com"}
+	if a.e2eePinned() {
+		t.Fatal("fresh account unexpectedly pinned")
+	}
+	a.setE2EEPinned()
+	if !a.e2eePinned() {
+		t.Fatal("pin not persisted")
+	}
+	b := &App{storage: st, ctx: context.Background(), syncServer: "https://sync.example.com/v1", account: "b@example.com"}
+	if b.e2eePinned() {
+		t.Fatal("E2EE pin leaked across accounts")
 	}
 }

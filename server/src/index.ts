@@ -23,9 +23,11 @@ export interface Vars {
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 app.use("*", secureHeaders());
-// The standalone web app calls the API cross-origin; restrict via WEB_ORIGIN.
+// The standalone web app calls the API cross-origin; only enable CORS when
+// WEB_ORIGIN is configured (a blank value disables cross-origin browser calls).
 app.use("/v1/*", async (c, next) => {
-  const origin = c.env.WEB_ORIGIN ?? "*";
+  const origin = c.env.WEB_ORIGIN;
+  if (!origin) return next();
   return cors({
     origin,
     allowHeaders: ["Authorization", "Content-Type"],

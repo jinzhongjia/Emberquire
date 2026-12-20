@@ -20,6 +20,17 @@ function randomToken(bytes = 32): string {
   return [...buf].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function randomCode(): string {
+  const limit = Math.floor(0x100000000 / 1000000) * 1000000;
+  const buf = new Uint32Array(1);
+  let value = 0;
+  do {
+    crypto.getRandomValues(buf);
+    value = buf[0];
+  } while (value >= limit);
+  return String(value % 1000000).padStart(6, "0");
+}
+
 const CODE_REQUESTS_PER_HOUR = 5;
 const CODE_WINDOW_MS = 60 * 60 * 1000;
 
@@ -47,9 +58,10 @@ async function allowCodeRequest(db: D1Database, email: string, now: number): Pro
 
 const platforms = ["macos", "windows", "linux", "ios", "android", "web", "eink"] as const;
 
-const CodeBody = z.object({ email: z.string().email().max(320) });
+const Email = z.string().trim().email().max(320).transform((value) => value.toLowerCase());
+const CodeBody = z.object({ email: Email });
 const VerifyBody = z.object({
-  email: z.string().email().max(320),
+  email: Email,
   code: z.string().regex(/^[0-9]{6}$/),
   device: z.object({
     id: z.string().min(10).max(40),
@@ -112,7 +124,7 @@ authRoutes.post("/code", zValidator("json", CodeBody), async (c) => {
   if (!(await allowCodeRequest(db, email, now))) {
     return c.json({ error: "rate_limited" }, 429);
   }
-  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+  const code = randomCode();
   await db
     .prepare("INSERT OR REPLACE INTO auth_codes (email, code_hash, expires_at, attempts) VALUES (?, ?, ?, 0)")
     .bind(email, await sha256Hex(code + email), now + CODE_TTL_MS)
@@ -132,6 +144,9 @@ authRoutes.post("/code", zValidator("json", CodeBody), async (c) => {
 authRoutes.post("/verify", zValidator("json", VerifyBody), async (c) => {
   const { email, code, device } = c.req.valid("json");
   const db = c.env.DB;
+  if (c.env.RATE && (await c.env.RATE.limit({ key: `verify:${email}` })).success === false) {
+    return c.json({ error: "rate_limited" }, 429);
+  }
   const now = Date.now();
   const codeHash = await sha256Hex(code + email);
   const row = await db
@@ -148,7 +163,12 @@ authRoutes.post("/verify", zValidator("json", VerifyBody), async (c) => {
   if (row.expires_at < now || row.attempts >= CODE_MAX_ATTEMPTS) {
     return c.json({ error: "code_expired" }, 401);
   }
-  await db.prepare("DELETE FROM auth_codes WHERE email = ?").bind(email).run();
+  // Claim the code atomically; concurrent verifies cannot both succeed.
+  const claimed = await db
+    .prepare("DELETE FROM auth_codes WHERE email = ? AND code_hash = ? AND expires_at >= ? AND attempts < ?")
+    .bind(email, codeHash, now, CODE_MAX_ATTEMPTS)
+    .run();
+  if ((claimed.meta?.changes ?? 0) !== 1) return c.json({ error: "code_expired" }, 401);
 
   let user = await db
     .prepare("SELECT id FROM users WHERE email = ?")
@@ -303,10 +323,16 @@ export const keyRoutes = new Hono<{ Bindings: Env; Variables: Vars }>();
 keyRoutes.put("/key", zValidator("json", KeyBody), async (c) => {
   const user = c.get("user");
   const body = c.req.valid("json");
-  await c.env.DB
-    .prepare("UPDATE users SET e2ee = 1, kdf_salt = ?, wrapped_key = ?, key_check = ? WHERE id = ?")
+  const db = c.env.DB;
+  const result = await db
+    .prepare("UPDATE users SET e2ee = 1, kdf_salt = ?, wrapped_key = ?, key_check = ? WHERE id = ? AND e2ee = 0")
     .bind(body.kdf_salt, body.wrapped_key, body.key_check, user.id)
     .run();
+  if ((result.meta?.changes ?? 0) === 0) return c.json({ error: "key_exists" }, 409);
+  // First-time E2EE activation drops historical plaintext ops/entities;
+  // the enabling client immediately uploads an encrypted snapshot.
+  await db.prepare("DELETE FROM ops WHERE user_id = ?").bind(user.id).run();
+  await db.prepare("DELETE FROM entities WHERE user_id = ?").bind(user.id).run();
   return c.json({ ok: true });
 });
 keyRoutes.get("/key", async (c) => {

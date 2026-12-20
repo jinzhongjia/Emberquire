@@ -527,3 +527,150 @@ func TestDeleteConversationCascades(t *testing.T) {
 		t.Fatalf("ops missing deletes")
 	}
 }
+
+func TestEnqueueSnapshotRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	src, err := Open(ctx, filepath.Join(t.TempDir(), "src.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	book := core.Book{ID: "b1", Hash: "h1", Format: "epub", Path: "books/b1.epub", Size: 10, Title: "书", Author: "作者", AddedAt: time.Now().UTC()}
+	if _, err := src.AddBook(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SaveProgress(ctx, book.ID, core.Locator{Kind: "epub", SpineIndex: 2, Percent: 0.5}); err != nil {
+		t.Fatal(err)
+	}
+	mark, err := src.AddBookmark(ctx, book.ID, core.Locator{Kind: "epub", SpineIndex: 1, Percent: 0.3}, "书签")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ann, err := src.UpsertAnnotation(ctx, core.Annotation{BookID: book.ID, Locator: core.Locator{Kind: "epub", SpineIndex: 1}, Color: "blue", Text: "原文", Note: "笔记", Source: "ai"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, err := src.CreateConversation(ctx, book.ID, "讨论")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := src.AddMessage(ctx, core.Message{ConversationID: conv.ID, Role: "assistant", Content: "回答", Citations: []core.Citation{{ChunkID: "1", Title: "章"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shelf, err := src.CreateShelf(ctx, "分组")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := src.AddToShelf(ctx, shelf.ID, book.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.TagBook(ctx, book.ID, "标签"); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.SetSyncedSetting(ctx, "reader.theme", "dark"); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.EnqueueSnapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ops, err := src.Outbox(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, op := range ops {
+		if op.Kind != "upsert" {
+			t.Fatalf("non-upsert snapshot op: %+v", op)
+		}
+		seen[op.Entity] = true
+	}
+	for _, entity := range []string{"book", "progress", "annotation", "bookmark", "conversation", "message", "shelf", "shelf_item", "tag", "setting"} {
+		if !seen[entity] {
+			t.Fatalf("snapshot missing %s: %+v", entity, ops)
+		}
+	}
+
+	dst, err := Open(ctx, filepath.Join(t.TempDir(), "dst.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	remote := make([]RemoteOp, 0, len(ops))
+	for i, op := range ops {
+		remote = append(remote, RemoteOp{Seq: int64(i + 1), OpID: op.OpID, DeviceID: "dev", Entity: op.Entity, EntityID: op.EntityID, HLC: op.HLC, Kind: op.Kind, Payload: op.Payload})
+	}
+	if err := dst.ApplyRemote(ctx, remote, int64(len(remote))); err != nil {
+		t.Fatal(err)
+	}
+	gotBook, err := dst.Book(ctx, book.ID)
+	if err != nil || gotBook.Title != "书" {
+		t.Fatalf("book: %+v %v", gotBook, err)
+	}
+	loc, err := dst.Progress(ctx, book.ID)
+	if err != nil || loc.SpineIndex != 2 {
+		t.Fatalf("progress: %+v %v", loc, err)
+	}
+	marks, _ := dst.Bookmarks(ctx, book.ID)
+	if len(marks) != 1 || marks[0].ID != mark.ID || marks[0].Label != "书签" {
+		t.Fatalf("marks: %+v", marks)
+	}
+	anns, _ := dst.Annotations(ctx, book.ID)
+	if len(anns) != 1 || anns[0].ID != ann.ID || anns[0].Source != "ai" || anns[0].Text != "原文" {
+		t.Fatalf("anns: %+v", anns)
+	}
+	convs, _ := dst.Conversations(ctx, book.ID)
+	if len(convs) != 1 || convs[0].ID != conv.ID {
+		t.Fatalf("convs: %+v", convs)
+	}
+	msgs, _ := dst.Messages(ctx, conv.ID)
+	if len(msgs) != 1 || msgs[0].ID != msg.ID || len(msgs[0].Citations) != 1 {
+		t.Fatalf("msgs: %+v", msgs)
+	}
+	shelves, _ := dst.Shelves(ctx)
+	if len(shelves) != 1 || shelves[0].ID != shelf.ID {
+		t.Fatalf("shelves: %+v", shelves)
+	}
+	if in, _ := dst.BooksInShelf(ctx, shelf.ID); !in[book.ID] {
+		t.Fatal("shelf membership missing")
+	}
+	tags, _ := dst.TagsFor(ctx, book.ID)
+	if len(tags[book.ID]) != 1 || tags[book.ID][0] != "标签" {
+		t.Fatalf("tags: %+v", tags)
+	}
+	if theme, _ := dst.Setting(ctx, "reader.theme"); theme != "dark" {
+		t.Fatalf("theme: %q", theme)
+	}
+}
+
+func TestApplyRemoteSkipsMalformedOp(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	validBook, _ := json.Marshal(core.Book{ID: "b1", Hash: "h1", Format: "epub", Title: "好", AddedAt: time.Now().UTC()})
+	validSetting, _ := json.Marshal(map[string]string{"key": "reader.theme", "value": "dark"})
+	ops := []RemoteOp{
+		{Seq: 1, OpID: "op-1", Entity: "book", EntityID: "b1", HLC: "0000000000000001-00000000@0123456789ABCDEFGHJKMNPQRS", Kind: "upsert", Payload: validBook},
+		{Seq: 2, OpID: "op-2", Entity: "annotation", EntityID: "a1", HLC: "0000000000000002-00000000@0123456789ABCDEFGHJKMNPQRS", Kind: "upsert", Payload: json.RawMessage(`{broken`)},
+		{Seq: 3, OpID: "op-3", Entity: "setting", EntityID: "reader.theme", HLC: "0000000000000003-00000000@0123456789ABCDEFGHJKMNPQRS", Kind: "upsert", Payload: validSetting},
+	}
+	if err := s.ApplyRemote(ctx, ops, 3); err != nil {
+		t.Fatal(err)
+	}
+	if cursor, _ := s.Cursor(ctx); cursor != 3 {
+		t.Fatalf("cursor: %d", cursor)
+	}
+	if book, err := s.Book(ctx, "b1"); err != nil || book.Title != "好" {
+		t.Fatalf("valid book not applied: %+v %v", book, err)
+	}
+	if theme, _ := s.Setting(ctx, "reader.theme"); theme != "dark" {
+		t.Fatalf("valid setting after bad op not applied: %q", theme)
+	}
+	var skips int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sync_skips WHERE op_id = 'op-2'").Scan(&skips); err != nil || skips != 1 {
+		t.Fatalf("sync skip not recorded: %d %v", skips, err)
+	}
+}

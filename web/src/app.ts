@@ -201,10 +201,24 @@ async function refresh() {
   }
 }
 
+function validServerBase(base: string): boolean {
+  try {
+    const u = new URL(base);
+    if (u.protocol === "https:") return true;
+    return u.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
 async function sendCode() {
   const base = input("server").value.trim().replace(/\/$/, "");
   const email = input("email").value.trim();
   if (!base || !email) return;
+  if (!validServerBase(base)) {
+    note("服务器地址必须使用 HTTPS（本地 localhost 除外）");
+    return;
+  }
   note("正在发送验证码…");
   const resp = await fetch(`${base}/auth/code`, {
     method: "POST",
@@ -225,6 +239,10 @@ async function login() {
   const base = input("server").value.trim().replace(/\/$/, "");
   const email = input("email").value.trim();
   const code = input("code").value.trim();
+  if (!validServerBase(base)) {
+    note("服务器地址必须使用 HTTPS（本地 localhost 除外）");
+    return;
+  }
   const device = ulid();
   const resp = await fetch(`${base}/auth/verify`, {
     method: "POST",
@@ -552,7 +570,18 @@ function showShelf() {
   void refresh();
 }
 
-function logout() {
+async function logout() {
+  const s = state.session;
+  if (s) {
+    try {
+      await fetch(`${s.base}/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${s.access}` },
+      });
+    } catch {
+      // best effort: clear local session even if the server is unreachable
+    }
+  }
   localStorage.removeItem("eq.session");
   state.session = null;
   location.reload();

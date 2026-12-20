@@ -77,10 +77,7 @@ func (e *Engine) Sync(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		conflicts, err := e.openWire(resp.Conflicts)
-		if err != nil {
-			return err
-		}
+		conflicts := e.openWire(ctx, resp.Conflicts)
 		if err := e.store.FinishPush(ctx, ops[len(ops)-1].Seq, resp.Cursor, conflicts); err != nil {
 			return err
 		}
@@ -95,10 +92,7 @@ func (e *Engine) Sync(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		plain, err := e.openSeq(resp.Ops)
-		if err != nil {
-			return err
-		}
+		plain := e.openSeq(ctx, resp.Ops)
 		if err := e.store.ApplyRemote(ctx, plain, resp.NextSeq); err != nil {
 			return err
 		}
@@ -147,19 +141,20 @@ func (e *Engine) seal(ops []store.OutboxOp) ([]WireOp, error) {
 	return out, nil
 }
 
-func (e *Engine) openWire(ops []WireOp) ([]store.RemoteOp, error) {
+func (e *Engine) openWire(ctx context.Context, ops []WireOp) []store.RemoteOp {
 	out := make([]store.RemoteOp, 0, len(ops))
 	for _, w := range ops {
 		plain, err := e.openPayload(w.OpID, w.Payload)
 		if err != nil {
-			return nil, err
+			e.store.RecordSkip(ctx, w.OpID, w.Entity, w.EntityID, "解密失败："+err.Error())
+			continue
 		}
 		out = append(out, store.RemoteOp{
 			OpID: w.OpID, DeviceID: w.DeviceID, Entity: w.Entity,
 			EntityID: w.EntityID, HLC: w.HLC, Kind: w.Kind, Payload: json.RawMessage(plain),
 		})
 	}
-	return out, nil
+	return out
 }
 
 func encodePlain(plain []byte) string {
@@ -170,17 +165,18 @@ func decodePlain(c string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(c)
 }
 
-func (e *Engine) openSeq(ops []SeqWireOp) ([]store.RemoteOp, error) {
+func (e *Engine) openSeq(ctx context.Context, ops []SeqWireOp) []store.RemoteOp {
 	out := make([]store.RemoteOp, 0, len(ops))
 	for _, w := range ops {
 		plain, err := e.openPayload(w.OpID, w.Payload)
 		if err != nil {
-			return nil, err
+			e.store.RecordSkip(ctx, w.OpID, w.Entity, w.EntityID, "解密失败："+err.Error())
+			continue
 		}
 		out = append(out, store.RemoteOp{
 			Seq: w.Seq, OpID: w.OpID, DeviceID: w.DeviceID, Entity: w.Entity,
 			EntityID: w.EntityID, HLC: w.HLC, Kind: w.Kind, Payload: json.RawMessage(plain),
 		})
 	}
-	return out, nil
+	return out
 }

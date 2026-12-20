@@ -106,3 +106,23 @@ func TestClientRefreshDoesNotLoop(t *testing.T) {
 		t.Fatalf("refresh looped: %d calls", calls)
 	}
 }
+
+func TestClientRequiresHTTPSForRemoteServers(t *testing.T) {
+	cases := []struct {
+		url     string
+		wantErr bool
+	}{
+		{"https://sync.example.com/v1", false},
+		{"http://localhost:8787/v1", false},
+		{"http://127.0.0.1:8787/v1", false},
+		{"http://example.com/v1", true},
+		{"ftp://example.com/v1", true},
+		{"", true},
+	}
+	for _, tc := range cases {
+		err := (&Client{BaseURL: tc.url}).checkBaseURL()
+		if (err != nil) != tc.wantErr {
+			t.Fatalf("%q: err=%v wantErr=%v", tc.url, err, tc.wantErr)
+		}
+	}
+}

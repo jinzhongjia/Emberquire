@@ -9,6 +9,18 @@ describe("Worker skeleton", () => {
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
+  it("does not send CORS headers unless WEB_ORIGIN is configured", async () => {
+    const preflight = (env: ReturnType<typeof createEnv>) =>
+      call(env, "/v1/sync/pull", {
+        method: "OPTIONS",
+        headers: { Origin: "https://web.example", "Access-Control-Request-Method": "GET" },
+      });
+    const closed = await preflight(createEnv());
+    expect(closed.headers.get("access-control-allow-origin")).toBeNull();
+    const open = await preflight(createEnv({ WEB_ORIGIN: "https://web.example" }));
+    expect(open.headers.get("access-control-allow-origin")).toBe("https://web.example");
+  });
+
   it("requires auth on sync and book routes", async () => {
     const env = createEnv();
     for (const path of ["/v1/sync/pull", "/v1/books/" + "a".repeat(64)]) {

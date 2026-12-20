@@ -16,6 +16,7 @@
     { "binding": "BUCKET", "bucket_name": "emberquire-books" }
   ],
   "triggers": { "crons": ["17 3 * * *"] },
-  // WEB_ORIGIN：web 应用部署域名；缺省 "*" 允许任意来源，部署时应收窄。
-  "vars": { "WEB_ORIGIN": "*" }
+  // 部署时必须显式设置 WEB_ORIGIN 为 web 应用的具体域名；留空则不发送
+  // CORS 头（仅允许同源/非浏览器客户端）。本地 dev 脚本会传入 WEB_ORIGIN:*。
+  "vars": {}
 }

@@ -31,6 +31,25 @@ func (c *Client) httpClient() *http.Client {
 	return &http.Client{Timeout: 30 * time.Second}
 }
 
+// checkBaseURL requires HTTPS for remote servers; plaintext HTTP is only
+// allowed on loopback for local development and tests.
+func (c *Client) checkBaseURL() error {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return errors.New("无效的同步服务器地址")
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	if u.Scheme == "http" {
+		switch u.Hostname() {
+		case "localhost", "127.0.0.1", "::1":
+			return nil
+		}
+	}
+	return errors.New("同步服务器必须使用 HTTPS（本地 localhost 除外）")
+}
+
 type HTTPError struct {
 	Status int
 	Body   string
@@ -65,6 +84,9 @@ func (c *Client) renew(ctx context.Context) error {
 }
 
 func (c *Client) doOnce(ctx context.Context, method, path string, body any, out any) error {
+	if err := c.checkBaseURL(); err != nil {
+		return err
+	}
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -230,6 +252,9 @@ func (c *Client) PutKey(ctx context.Context, info KeyInfo) error {
 // UploadBook stores the raw book file in R2 under its content hash. The
 // body must be seekable so a 401 can refresh the token and retry once.
 func (c *Client) UploadBook(ctx context.Context, hash, format string, size int64, body io.ReadSeeker) error {
+	if err := c.checkBaseURL(); err != nil {
+		return err
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
 			if _, err := body.Seek(0, io.SeekStart); err != nil {
@@ -263,6 +288,9 @@ func (c *Client) UploadBook(ctx context.Context, hash, format string, size int64
 // DownloadBook fetches the stored bytes for a content hash, refreshing the
 // access token once on a 401.
 func (c *Client) DownloadBook(ctx context.Context, hash string) (io.ReadCloser, error) {
+	if err := c.checkBaseURL(); err != nil {
+		return nil, err
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/books/"+hash, nil)
 		if err != nil {

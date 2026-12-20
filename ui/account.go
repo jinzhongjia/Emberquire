@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -61,7 +62,7 @@ func (a *App) accountView(c *ui.Context) {
 				}
 			}
 			if a.syncKey != nil {
-				ui.Text(c, "端到端加密已启用").TextColor(c.Theme().Accent)
+				ui.Text(c, "端到端加密已启用（书籍文件不加密）").TextColor(c.Theme().Accent)
 			}
 		})
 		if a.account != "" {
@@ -98,6 +99,9 @@ func (a *App) accountView(c *ui.Context) {
 					}
 				})
 			}
+		}
+		if a.account != "" && a.e2eeChecked && a.syncKey == nil {
+			ui.Text(c, "首次启用端到端加密会清空服务端旧明文日志并用本机当前数据重建加密快照；启用前请先在所有设备完成同步。").TextColor(c.Theme().TextMuted)
 		}
 		ui.Text(c, "AI 阅读助手（可选，密钥只保存在本机，不参与同步）").Bold()
 		ui.TextInput(c, &a.aiBase).Placeholder("https://api.openai.com/v1").Label("接口地址")
@@ -351,6 +355,19 @@ func (a *App) markBookUploaded(hash string) {
 	_ = a.storage.SetSetting(a.ctx, "sync.uploaded."+a.uploadScope()+"."+hash, "1")
 }
 
+// e2eePinKey scopes the local "this account uses E2EE" pin so a server
+// cannot silently downgrade the account back to plaintext sync.
+func (a *App) e2eePinKey() string { return "sync.e2ee." + a.uploadScope() }
+
+func (a *App) e2eePinned() bool {
+	v, _ := a.storage.Setting(a.ctx, a.e2eePinKey())
+	return v == "1"
+}
+
+func (a *App) setE2EEPinned() {
+	_ = a.storage.SetSetting(a.ctx, a.e2eePinKey(), "1")
+}
+
 func (a *App) logout() {
 	a.busy = true
 	a.jobs.Add(1)
@@ -516,11 +533,20 @@ func (a *App) prepareSync() {
 				a.status = "读取加密状态失败，暂不同步：" + err.Error()
 				return
 			}
-			a.e2eeEnabled = info.E2EE != 0
-			if a.e2eeEnabled && a.syncKey == nil {
+			if info.E2EE == 0 && a.e2eePinned() {
+				a.e2eeEnabled = false
 				a.stopSync()
-				a.status = "端到端加密已启用，请在账号页输入口令解锁后同步。"
+				a.status = "检测到服务端缺少端到端加密记录，已拒绝明文同步。"
 				return
+			}
+			a.e2eeEnabled = info.E2EE != 0
+			if a.e2eeEnabled {
+				a.setE2EEPinned()
+				if a.syncKey == nil {
+					a.stopSync()
+					a.status = "端到端加密已启用，请在账号页输入口令解锁后同步。"
+					return
+				}
 			}
 			a.startSync()
 		})
@@ -535,6 +561,7 @@ func (a *App) e2ee() {
 	if client == nil || passphrase == "" {
 		return
 	}
+	a.stopSync()
 	a.busy = true
 	a.jobs.Add(1)
 	go func() {
@@ -542,6 +569,9 @@ func (a *App) e2ee() {
 		info, err := client.GetKey(a.ctx)
 		var key *esync.Key
 		existingKey := err == nil && info.E2EE != 0
+		if err == nil && info.E2EE == 0 && a.e2eePinned() {
+			err = fmt.Errorf("服务端加密记录丢失或出现降级，已拒绝重新生成密钥")
+		}
 		if err == nil && info.E2EE != 0 {
 			salt, derr := base64.StdEncoding.DecodeString(info.KDFSalt)
 			if derr != nil {
@@ -555,7 +585,7 @@ func (a *App) e2ee() {
 					switch {
 					case derr != nil:
 						err = fmt.Errorf("口令错误或密钥包损坏")
-					case esync.KeyCheck(master) != info.KeyCheck:
+					case subtle.ConstantTimeCompare([]byte(esync.KeyCheck(master)), []byte(info.KeyCheck)) != 1:
 						err = fmt.Errorf("口令校验失败")
 					default:
 						key, _ = esync.NewKey(master)
@@ -578,7 +608,11 @@ func (a *App) e2ee() {
 							KeyCheck:   esync.KeyCheck(master),
 						})
 						if err == nil {
-							key, _ = esync.NewKey(master)
+							if serr := a.storage.EnqueueSnapshot(a.ctx); serr != nil {
+								err = fmt.Errorf("重建加密同步快照失败：%w", serr)
+							} else {
+								key, _ = esync.NewKey(master)
+							}
 						}
 					}
 				}
@@ -593,6 +627,7 @@ func (a *App) e2ee() {
 				a.status = "加密设置失败：" + err.Error()
 				return
 			}
+			a.setE2EEPinned()
 			a.syncKey = key
 			a.passphrase = ""
 			a.e2eeChecked, a.e2eeEnabled = true, true

@@ -53,6 +53,21 @@ describe("sync", () => {
     expect(body.accepted).toBe(2);
   });
 
+  it("concurrent pushes allocate distinct sequence numbers", async () => {
+    const env = createEnv();
+    const token = await login(env, "a@t.dev", DEVICE);
+    const [first, second] = await Promise.all([
+      push(env, token, [op(10)]),
+      push(env, token, [op(11)]),
+    ]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    const pull = await call(env, "/v1/sync/pull?since=0", bearer(token));
+    const out = (await pull.json()) as { ops: { seq: number; op_id: string }[] };
+    expect(out.ops).toHaveLength(2);
+    expect(new Set(out.ops.map((o) => o.seq)).size).toBe(2);
+  });
+
   it("deduplicates by op_id", async () => {
     const env = createEnv();
     const token = await login(env, "a@t.dev", DEVICE);
@@ -129,23 +144,34 @@ describe("e2ee and device isolation", () => {
   it("requires encrypted envelopes once e2ee is enabled", async () => {
     const env = createEnv();
     const token = await login(env, "e@t.dev", DEVICE);
+    const before = await push(env, token, [op(1)]);
+    expect(before.status).toBe(200);
+    const keyBody = { kdf_salt: "c2FsdHNhbHRzYWx0", wrapped_key: "d3JhcHBlZC1rZXk=", key_check: "Y2hlY2tzdW0xMjM0" };
     const putKey = await call(env, "/v1/account/key", {
       method: "PUT",
       headers: { "content-type": "application/json", ...bearer(token).headers },
-      body: JSON.stringify({ kdf_salt: "c2FsdHNhbHRzYWx0", wrapped_key: "d3JhcHBlZC1rZXk=", key_check: "Y2hlY2tzdW0xMjM0" }),
+      body: JSON.stringify(keyBody),
     });
     expect(putKey.status).toBe(200);
+    const history = await call(env, "/v1/sync/pull?since=0", bearer(token));
+    expect(((await history.json()) as { ops: unknown[] }).ops).toEqual([]);
+    const overwrite = await call(env, "/v1/account/key", {
+      method: "PUT",
+      headers: { "content-type": "application/json", ...bearer(token).headers },
+      body: JSON.stringify(keyBody),
+    });
+    expect(overwrite.status).toBe(409);
 
-    const rejected = await push(env, token, [op(1, { payload: { v: 1, n: "", c: "cGxhaW50ZXh0" } })]);
+    const rejected = await push(env, token, [op(2, { payload: { v: 1, n: "", c: "cGxhaW50ZXh0" } })]);
     expect(rejected.status).toBe(409);
     expect(rejected.body.error).toBe("e2ee_required");
     const pull = await call(env, "/v1/sync/pull?since=0", bearer(token));
     const out = (await pull.json()) as { ops: unknown[] };
     expect(out.ops).toEqual([]);
 
-    const accepted = await push(env, token, [op(2)]);
+    const accepted = await push(env, token, [op(3)]);
     expect(accepted.status).toBe(200);
-    expect(accepted.body.next_seq).toBe(1);
+    expect(accepted.body.next_seq).toBe(2);
   });
 
   it("keeps device rows and revocations isolated per account", async () => {

@@ -271,3 +271,22 @@ func TestKeyEnvelopeEncoding(t *testing.T) {
 		t.Fatal("wrong passphrase accepted")
 	}
 }
+
+func TestOpenSeqSkipsUndecryptableOps(t *testing.T) {
+	ctx := context.Background()
+	key, _ := NewKey([]byte("0123456789abcdef0123456789abcdef"))
+	storeA := openStore(t, t.TempDir())
+	eng := engine(t, storeA, "https://sync.example.com/v1", key)
+	valid, err := key.Seal([]byte("op-good"), []byte(`{"id":"b1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := []SeqWireOp{
+		{Seq: 1, WireOp: WireOp{OpID: "op-bad", Entity: "book", EntityID: "b1", Kind: "upsert", Payload: Envelope{V: 1, N: "!!!", C: "!!!"}}},
+		{Seq: 2, WireOp: WireOp{OpID: "op-good", Entity: "book", EntityID: "b1", Kind: "upsert", Payload: valid}},
+	}
+	out := eng.openSeq(ctx, ops)
+	if len(out) != 1 || out[0].OpID != "op-good" || out[0].Seq != 2 {
+		t.Fatalf("openSeq: %+v", out)
+	}
+}

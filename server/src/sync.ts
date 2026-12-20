@@ -62,8 +62,21 @@ syncRoutes.post("/push", zValidator("json", PushBody), async (c) => {
     .prepare("SELECT seq FROM sync_seqs WHERE user_id = ?")
     .bind(user.id)
     .first<{ seq: number }>();
-  let seq = row?.seq ?? 0;
-  const cursor = seq;
+  const maxOp = await db
+    .prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM ops WHERE user_id = ?")
+    .bind(user.id)
+    .first<{ seq: number }>();
+  const cursor = Math.max(row?.seq ?? 0, maxOp?.seq ?? 0);
+  if (cursor > (row?.seq ?? 0)) {
+    await db
+      .prepare(
+        `INSERT INTO sync_seqs (user_id, seq) VALUES (?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET seq = MAX(sync_seqs.seq, excluded.seq)`,
+      )
+      .bind(user.id, cursor)
+      .run();
+  }
+  let lastSeq = cursor;
   const conflicts: unknown[] = [];
   let accepted = 0;
   const now = Date.now();
@@ -75,62 +88,67 @@ syncRoutes.post("/push", zValidator("json", PushBody), async (c) => {
       .first();
     if (dup) continue;
 
-    seq += 1;
-    await db
+    // Allocate the next sequence atomically so concurrent pushes from
+    // different devices cannot collide on the same seq.
+    const allocated = await db
       .prepare(
-        `INSERT INTO ops (user_id, seq, op_id, device_id, entity_type, entity_id, hlc, kind, payload, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sync_seqs (user_id, seq) VALUES (?, 1)
+         ON CONFLICT(user_id) DO UPDATE SET seq = sync_seqs.seq + 1
+         RETURNING seq`,
       )
-      .bind(user.id, seq, op.op_id, op.device_id, op.entity, op.entity_id,
-        op.hlc, op.kind, JSON.stringify(op.payload), now)
-      .run();
-
+      .bind(user.id)
+      .first<{ seq: number }>();
+    if (!allocated) throw new Error("seq allocation failed");
+    const seq = allocated.seq;
+    const payload = JSON.stringify(op.payload);
+    const [inserted] = await db.batch([
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO ops (user_id, seq, op_id, device_id, entity_type, entity_id, hlc, kind, payload, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(user.id, seq, op.op_id, op.device_id, op.entity, op.entity_id,
+          op.hlc, op.kind, payload, now),
+      db
+        .prepare(
+          `INSERT INTO entities (user_id, entity_type, entity_id, hlc, deleted, payload, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, entity_type, entity_id)
+           DO UPDATE SET hlc = excluded.hlc, deleted = excluded.deleted,
+                         payload = excluded.payload, updated_at = excluded.updated_at
+           WHERE excluded.hlc > entities.hlc`,
+        )
+        .bind(user.id, op.entity, op.entity_id, op.hlc,
+          op.kind === "delete" ? 1 : 0, payload, now),
+    ]);
+    if ((inserted.meta?.changes ?? 1) === 0) continue;
+    lastSeq = Math.max(lastSeq, seq);
     const cur = await db
       .prepare(
         "SELECT hlc, payload FROM entities WHERE user_id = ? AND entity_type = ? AND entity_id = ?",
       )
       .bind(user.id, op.entity, op.entity_id)
       .first<{ hlc: string; payload: string }>();
-
-    if (!cur || op.hlc > cur.hlc) {
-      await db
-        .prepare(
-          `INSERT INTO entities (user_id, entity_type, entity_id, hlc, deleted, payload, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(user_id, entity_type, entity_id)
-           DO UPDATE SET hlc = excluded.hlc, deleted = excluded.deleted,
-                         payload = excluded.payload, updated_at = excluded.updated_at`,
-        )
-        .bind(user.id, op.entity, op.entity_id, op.hlc,
-          op.kind === "delete" ? 1 : 0, JSON.stringify(op.payload), now)
-        .run();
-    } else {
-      conflicts.push({ ...op, hlc: cur.hlc, payload: JSON.parse(cur.payload) });
+    if (!cur || cur.hlc !== op.hlc || cur.payload !== payload) {
+      if (cur) conflicts.push({ ...op, hlc: cur.hlc, payload: JSON.parse(cur.payload) });
     }
     accepted += 1;
   }
 
   await db
-    .prepare(
-      "INSERT INTO sync_seqs (user_id, seq) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET seq = excluded.seq",
-    )
-    .bind(user.id, seq)
-    .run();
-
-  await db
     .prepare("UPDATE devices SET last_seq = MAX(last_seq, ?), last_seen_at = ? WHERE id = ? AND user_id = ?")
-    .bind(seq, now, body.device_id, user.id)
+    .bind(lastSeq, now, body.device_id, user.id)
     .run();
 
   if (c.env.LIVE) {
     const hub = c.env.LIVE.get(c.env.LIVE.idFromName(user.id));
     c.executionCtx.waitUntil(hub.fetch("https://hub/notify", {
       method: "POST",
-      body: JSON.stringify({ seq }),
+      body: JSON.stringify({ seq: lastSeq }),
     }));
   }
 
-  return c.json({ cursor, next_seq: seq, accepted, conflicts });
+  return c.json({ cursor, next_seq: lastSeq, accepted, conflicts });
 });
 
 syncRoutes.get("/pull", async (c) => {
