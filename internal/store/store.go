@@ -231,6 +231,25 @@ func (s *Store) ProgressByBook(ctx context.Context) (map[string]float64, error) 
 	return progress, rows.Err()
 }
 
+// ProgressTimes returns last-read timestamp (unix ms) per book.
+func (s *Store) ProgressTimes(ctx context.Context) (map[string]int64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT book_id, updated_at FROM reading_state")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	times := map[string]int64{}
+	for rows.Next() {
+		var id string
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		times[id] = at
+	}
+	return times, rows.Err()
+}
+
 func (s *Store) SaveProgress(ctx context.Context, bookID string, loc core.Locator) error {
 	if math.IsNaN(loc.Percent) || math.IsInf(loc.Percent, 0) || loc.Percent < 0 || loc.Percent > 1 || loc.Page < 0 {
 		return errors.New("invalid reading progress")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +38,8 @@ type App struct {
 	shelfByBook  map[string]string // bookID → shelfID (first membership)
 	shelfFilter  string            // ""=all, "-"=unshelved, "reading"=在读, else shelfID
 	progressBy   map[string]float64
+	progressAt   map[string]int64
+	sortBy       string // ""=added, "recent"=last read, "title"
 	statsOpen    bool
 	statsLoading bool
 	stats        []core.ReadingStat
@@ -101,6 +104,9 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 	if theme, err := storage.Setting(ctx, "reader.theme"); err == nil {
 		a.theme = theme
 	}
+	if sort, err := storage.Setting(ctx, "shelf.sort"); err == nil {
+		a.sortBy = sort
+	}
 	a.loadSyncState()
 	a.refreshShelfData()
 	return a, nil
@@ -117,6 +123,7 @@ func (a *App) refreshShelfData() {
 		}
 	}
 	a.progressBy, _ = a.storage.ProgressByBook(a.ctx)
+	a.progressAt, _ = a.storage.ProgressTimes(a.ctx)
 	ids := make([]string, len(a.books))
 	for i, book := range a.books {
 		ids[i] = book.ID
@@ -243,6 +250,9 @@ func (a *App) view(c *ui.Context) {
 			if ui.Button(c, "统计").Key("stats").Clicked() {
 				a.toggleStats()
 			}
+			if ui.Button(c, "排序："+a.sortLabel()).Key("sort").Clicked() {
+				a.cycleSort()
+			}
 			for _, shelf := range a.shelves {
 				s := shelf
 				if ui.Button(c, s.Name).Key("shelf-" + s.ID).Clicked() {
@@ -304,6 +314,16 @@ func (a *App) view(c *ui.Context) {
 			if strings.Contains(strings.ToLower(book.Title), strings.ToLower(a.query)) {
 				filtered = append(filtered, book)
 			}
+		}
+		switch a.sortBy {
+		case "recent":
+			sort.SliceStable(filtered, func(i, j int) bool {
+				return a.progressAt[filtered[i].ID] > a.progressAt[filtered[j].ID]
+			})
+		case "title":
+			sort.SliceStable(filtered, func(i, j int) bool {
+				return strings.ToLower(filtered[i].Title) < strings.ToLower(filtered[j].Title)
+			})
 		}
 		ui.GridView(c, &a.grid, len(filtered), 220, 290, func(i int) {
 			book := filtered[i]
@@ -645,4 +665,29 @@ func (a *App) toggleStats() {
 			a.stats, a.statsTotal = stats, total
 		})
 	}()
+}
+
+func (a *App) sortLabel() string {
+	switch a.sortBy {
+	case "recent":
+		return "最近阅读"
+	case "title":
+		return "标题"
+	}
+	return "导入时间"
+}
+
+// cycleSort rotates shelf ordering and persists it as a synced setting.
+func (a *App) cycleSort() {
+	switch a.sortBy {
+	case "":
+		a.sortBy = "recent"
+	case "recent":
+		a.sortBy = "title"
+	default:
+		a.sortBy = ""
+	}
+	if err := a.storage.SetSyncedSetting(a.ctx, "shelf.sort", a.sortBy); err == nil {
+		a.kickSync()
+	}
 }
