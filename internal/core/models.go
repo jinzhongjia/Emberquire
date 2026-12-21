@@ -30,6 +30,7 @@ type SearchHit struct {
 	Book    Book   `json:"book"`
 	ChunkID string `json:"chunkId"`
 	Snippet string `json:"snippet"`
+	CFI     string `json:"cfi,omitempty"`
 }
 
 // Index returns the navigation index carried by the chunk: the spine
@@ -85,6 +86,7 @@ type Conversation struct {
 type Citation struct {
 	ChunkID string `json:"chunkId"`
 	Title   string `json:"title,omitempty"`
+	CFI     string `json:"cfi,omitempty"`
 }
 
 // Message is one turn in a conversation.
@@ -139,6 +141,36 @@ type QuoteSel struct {
 	Exact  string `json:"exact"`
 	Prefix string `json:"prefix"`
 	Suffix string `json:"suffix"`
+}
+
+// AccessibilityInfo is the EPUB accessibility metadata exposed in book info.
+type AccessibilityInfo struct {
+	AccessModes           []string `json:"accessModes,omitempty"`
+	AccessModeSufficient  []string `json:"accessModeSufficient,omitempty"`
+	AccessibilityFeatures []string `json:"accessibilityFeatures,omitempty"`
+	AccessibilityHazards  []string `json:"accessibilityHazards,omitempty"`
+	AccessibilitySummary  string   `json:"accessibilitySummary,omitempty"`
+	ConformsTo            []string `json:"conformsTo,omitempty"`
+	CertifiedBy           []string `json:"certifiedBy,omitempty"`
+	CertifierCredential   []string `json:"certifierCredential,omitempty"`
+	CertifierReport       []string `json:"certifierReport,omitempty"`
+	AccessibilityAPI      []string `json:"accessibilityAPI,omitempty"`
+	AccessibilityControl  []string `json:"accessibilityControl,omitempty"`
+}
+
+// BookInfo is the book-details payload shown in the info dialog.
+type BookInfo struct {
+	Book          Book              `json:"book"`
+	Language      string            `json:"language,omitempty"`
+	Identifier    string            `json:"identifier,omitempty"`
+	Publisher     string            `json:"publisher,omitempty"`
+	Description   string            `json:"description,omitempty"`
+	Series        string            `json:"series,omitempty"`
+	SeriesIndex   string            `json:"seriesIndex,omitempty"`
+	Subjects      []string          `json:"subjects,omitempty"`
+	Date          string            `json:"date,omitempty"`
+	Chapters      int               `json:"chapters,omitempty"`
+	Accessibility AccessibilityInfo `json:"accessibility"`
 }
 
 // ReadingStat is accumulated local-only reading time for a book.

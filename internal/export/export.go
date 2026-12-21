@@ -57,6 +57,9 @@ func deepLink(bookID string, loc core.Locator) string {
 	} else {
 		query.Set("spine", strconv.Itoa(loc.SpineIndex))
 	}
+	if loc.CFI != "" {
+		query.Set("cfi", loc.CFI)
+	}
 	return "reader://open?" + query.Encode()
 }
 
@@ -75,6 +78,7 @@ type BookmarkJSON struct {
 	Label     string    `json:"label"`
 	Section   string    `json:"section,omitempty"`
 	Location  string    `json:"location"`
+	CFI       string    `json:"cfi,omitempty"`
 	Percent   float64   `json:"percent"`
 	Link      string    `json:"link"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -84,6 +88,7 @@ type NoteJSON struct {
 	ID        string    `json:"id"`
 	Section   string    `json:"section,omitempty"`
 	Location  string    `json:"location"`
+	CFI       string    `json:"cfi,omitempty"`
 	Link      string    `json:"link"`
 	Color     string    `json:"color,omitempty"`
 	Text      string    `json:"text,omitempty"`
@@ -206,14 +211,14 @@ func bookJSON(ctx context.Context, s *store.Store, book core.Book) (BookJSON, er
 		}
 		out.Bookmarks = append(out.Bookmarks, BookmarkJSON{
 			ID: m.ID, Label: label, Section: section, Location: positionText(m.Locator),
-			Percent: m.Locator.Percent, Link: deepLink(book.ID, m.Locator), CreatedAt: m.CreatedAt,
+			CFI: m.Locator.CFI, Percent: m.Locator.Percent, Link: deepLink(book.ID, m.Locator), CreatedAt: m.CreatedAt,
 		})
 	}
 	for _, a := range anns {
 		section := sectionTitle(paths, a.Locator)
 		out.Notes = append(out.Notes, NoteJSON{
 			ID: a.ID, Section: section, Location: positionText(a.Locator),
-			Link: deepLink(book.ID, a.Locator), Color: a.Color, Text: a.Text, Note: a.Note, Source: a.Source,
+			CFI: a.Locator.CFI, Link: deepLink(book.ID, a.Locator), Color: a.Color, Text: a.Text, Note: a.Note, Source: a.Source,
 			CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 		})
 	}

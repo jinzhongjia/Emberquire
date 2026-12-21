@@ -91,10 +91,16 @@ func (l *Library) Import(ctx context.Context, path string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if publication.Title != "" {
+		metadata := publication.Metadata
+		if metadata.Title != "" {
+			title = metadata.Title
+		} else if publication.Title != "" {
 			title = publication.Title
 		}
-		author = publication.Author
+		author = metadata.Author
+		if author == "" {
+			author = publication.Author
+		}
 		if data, media, err := publication.Cover(); err == nil {
 			cover, coverExt = data, coverExtensions[media]
 		}

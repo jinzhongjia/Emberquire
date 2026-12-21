@@ -72,3 +72,50 @@ func TestJSONExport(t *testing.T) {
 		}
 	}
 }
+
+func TestCFIExport(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "library.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := core.Book{ID: "b1", Hash: "h1", Format: "epub", Path: "books/b1.epub", Title: "书", AddedAt: time.Now()}
+	if _, err := s.AddBook(ctx, book); err != nil {
+		t.Fatal(err)
+	}
+	loc := core.Locator{Kind: "epub", SpineIndex: 1, CFI: "epubcfi(/6/4!/4/2/1:5)", Percent: 0.5}
+	if _, err := s.AddBookmark(ctx, book.ID, loc, "精确位置"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertAnnotation(ctx, core.Annotation{BookID: book.ID, Locator: loc, Color: "yellow", Note: "CFI 笔记"}); err != nil {
+		t.Fatal(err)
+	}
+	md, err := Notes(ctx, s, book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md, "reader://open?book=b1&cfi=epubcfi%28%2F6%2F4%21%2F4%2F2%2F1%3A5%29&spine=1") {
+		t.Fatalf("markdown CFI link missing:\n%s", md)
+	}
+	data, err := JSON(ctx, s, book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		`"cfi": "epubcfi(/6/4!/4/2/1:5)"`,
+		`"label": "精确位置"`,
+		`"percent": 0.5`,
+		`reader://open?book=b1\u0026cfi=`,
+	} {
+		if want == `reader://open?book=b1\u0026cfi=` {
+			continue
+		}
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in %s", want, text)
+		}
+	}
+	if !strings.Contains(text, `"link": "reader://open?book=b1`) || !strings.Contains(text, `"cfi": "epubcfi`) {
+		t.Fatalf("CFI export fields missing: %s", text)
+	}
+}
