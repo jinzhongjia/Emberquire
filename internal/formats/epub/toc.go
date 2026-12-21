@@ -1,6 +1,7 @@
 package epub
 
 import (
+	"bytes"
 	"encoding/xml"
 	"net/url"
 	"path"
@@ -18,14 +19,14 @@ func (p *Publication) buildTOC(doc *packageDocument, ids map[string]string) {
 		index[name] = i
 	}
 	var nav, ncx, ncxID string
-	for _, item := range doc.Manifest {
-		for _, property := range strings.Fields(item.Properties) {
+	for _, item := range p.Manifest {
+		for _, property := range item.Properties {
 			if property == "nav" {
-				nav = ids[item.ID]
+				nav = item.Path
 			}
 		}
-		if item.MediaType == "application/x-dtbncx+xml" {
-			ncxID = item.ID
+		if item.MediaType == "application/x-dtbncx+xml" && ncxID == "" {
+			ncxID = item.Path
 		}
 	}
 	if doc.Spine.TOC != "" {
@@ -34,100 +35,165 @@ func (p *Publication) buildTOC(doc *packageDocument, ids map[string]string) {
 		}
 	}
 	if ncx == "" {
-		ncx = ids[ncxID]
+		ncx = ncxID
 	}
-	switch {
-	case nav != "":
-		p.TOC = p.navTOC(nav, index)
-	case ncx != "":
-		p.TOC = p.ncxTOC(ncx, index)
+	if nav != "" {
+		toc, landmarks, pageList := p.parseNav(nav, index)
+		p.TOC = toc
+		p.Landmarks = landmarks
+		p.PageList = pageList
 	}
-	if len(p.TOC) > maxTOCEntries {
-		p.TOC = p.TOC[:maxTOCEntries]
+	if len(p.TOC) == 0 && ncx != "" {
+		toc, landmarks, pageList := p.parseNCX(ncx, index)
+		p.TOC = toc
+		if len(p.Landmarks) == 0 {
+			p.Landmarks = landmarks
+		}
+		if len(p.PageList) == 0 {
+			p.PageList = pageList
+		}
 	}
+	if len(p.Landmarks) == 0 && len(doc.Guide) > 0 {
+		p.Landmarks = p.guideLandmarks(doc.Guide, index)
+	}
+	p.TOC = capEntries(p.TOC)
+	p.Landmarks = capEntries(p.Landmarks)
+	p.PageList = capEntries(p.PageList)
 }
 
-func (p *Publication) resolveSpine(base, href string, index map[string]int) (int, bool) {
+func capEntries(entries []TOCEntry) []TOCEntry {
+	if len(entries) > maxTOCEntries {
+		return entries[:maxTOCEntries]
+	}
+	return entries
+}
+
+func (p *Publication) resolveSpine(base, href string, index map[string]int) (int, string, bool) {
 	ref, err := url.Parse(href)
-	if err != nil || ref.IsAbs() || ref.Host != "" {
-		return 0, false
+	if err != nil || ref.IsAbs() || ref.Host != "" || strings.ContainsAny(ref.Path, "\\\x00") {
+		return 0, "", false
 	}
 	name := path.Join(path.Dir(base), ref.Path)
 	i, ok := index[name]
-	return i, ok
+	if !ok {
+		return 0, "", false
+	}
+	return i, ref.Fragment, true
 }
 
-func (p *Publication) navTOC(nav string, index map[string]int) []TOCEntry {
+func navKind(value string) string {
+	for _, field := range strings.Fields(value) {
+		switch field {
+		case "toc", "landmarks", "page-list":
+			return field
+		}
+	}
+	return ""
+}
+
+type navLink struct {
+	active bool
+	target *[]TOCEntry
+	entry  int
+	label  strings.Builder
+}
+
+func (p *Publication) parseNav(nav string, index map[string]int) (toc, landmarks, pageList []TOCEntry) {
 	data, err := p.read(nav)
 	if err != nil {
-		return nil
+		return nil, nil, nil
 	}
-	var entries []TOCEntry
-	decoder := xml.NewDecoder(strings.NewReader(string(data)))
-	var inNav, inLink bool
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	var inNav bool
+	var kind string
 	var depth int
-	var label strings.Builder
-	for {
+	var xmlDepth int
+	var tokens int
+	var link navLink
+	finishLink := func() {
+		if !link.active {
+			return
+		}
+		(*link.target)[link.entry].Label = strings.TrimSpace(link.label.String())
+		link = navLink{}
+	}
+	stop := false
+	for !stop {
 		token, err := decoder.Token()
 		if err != nil {
 			break
 		}
+		tokens++
+		if tokens > maxXMLTokens {
+			break
+		}
 		switch t := token.(type) {
 		case xml.StartElement:
+			xmlDepth++
+			if xmlDepth > maxXMLDepth {
+				stop = true
+				break
+			}
 			switch t.Name.Local {
 			case "nav":
-				for _, attr := range t.Attr {
-					if attr.Name.Local == "type" && strings.Contains(attr.Value, "toc") {
-						inNav = true
-					}
-				}
+				finishLink()
+				kind = navKind(attrValue(t, "type"))
+				inNav = kind != ""
+				depth = 0
 			case "ol", "ul":
 				if inNav {
 					depth++
 				}
 			case "a":
-				if inNav {
-					var href string
-					for _, attr := range t.Attr {
-						if attr.Name.Local == "href" {
-							href = attr.Value
+				if inNav && !link.active {
+					href := attrValue(t, "href")
+					if i, fragment, ok := p.resolveSpine(nav, href, index); ok {
+						var target *[]TOCEntry
+						switch kind {
+						case "toc":
+							target = &toc
+						case "landmarks":
+							target = &landmarks
+						case "page-list":
+							target = &pageList
 						}
-					}
-					if i, ok := p.resolveSpine(nav, href, index); ok {
-						inLink = true
-						label.Reset()
-						entries = append(entries, TOCEntry{Index: i, Depth: max(0, depth-1)})
+						if target != nil {
+							*target = append(*target, TOCEntry{
+								Index:    i,
+								Depth:    max(0, depth-1),
+								Fragment: fragment,
+								Type:     strings.TrimSpace(attrValue(t, "type")),
+							})
+							link = navLink{active: true, target: target, entry: len(*target) - 1}
+						}
 					}
 				}
 			}
 		case xml.CharData:
-			if inLink {
-				label.Write(t)
+			if link.active {
+				link.label.Write(t)
 			}
 		case xml.EndElement:
+			xmlDepth--
 			switch t.Name.Local {
-			case "nav":
-				if inNav {
-					return finishTOC(entries)
-				}
+			case "a":
+				finishLink()
 			case "ol", "ul":
 				if inNav {
 					depth--
 				}
-			case "a":
-				if inLink {
-					if text := strings.TrimSpace(label.String()); text != "" {
-						entries[len(entries)-1].Label = text
-					}
-					inLink = false
-				}
+			case "nav":
+				finishLink()
+				inNav = false
+				kind = ""
+				depth = 0
 			}
 		}
-		if len(entries) > maxTOCEntries {
+		if len(toc) > maxTOCEntries || len(landmarks) > maxTOCEntries || len(pageList) > maxTOCEntries {
 			break
 		}
 	}
-	return finishTOC(entries)
+	return finishTOC(toc), finishTOC(landmarks), finishTOC(pageList)
 }
 
 func finishTOC(entries []TOCEntry) []TOCEntry {
@@ -137,11 +203,13 @@ func finishTOC(entries []TOCEntry) []TOCEntry {
 			out = append(out, entry)
 		}
 	}
-	return out
+	return capEntries(out)
 }
 
 type ncxDocument struct {
-	Points []ncxPoint `xml:"navMap>navPoint"`
+	Points      []ncxPoint      `xml:"navMap>navPoint"`
+	PageTargets []ncxPageTarget `xml:"pageList>pageTarget"`
+	NavTargets  []ncxNavTarget  `xml:"navList>navTarget"`
 }
 
 type ncxPoint struct {
@@ -152,30 +220,98 @@ type ncxPoint struct {
 	Points []ncxPoint `xml:"navPoint"`
 }
 
-func (p *Publication) ncxTOC(ncx string, index map[string]int) []TOCEntry {
+type ncxPageTarget struct {
+	Label   string `xml:"navLabel>text"`
+	Type    string `xml:"type,attr"`
+	Content struct {
+		Source string `xml:"src,attr"`
+	} `xml:"content"`
+}
+
+type ncxNavTarget struct {
+	Label   string `xml:"navLabel>text"`
+	Class   string `xml:"class,attr"`
+	Content struct {
+		Source string `xml:"src,attr"`
+	} `xml:"content"`
+}
+
+func (p *Publication) parseNCX(ncx string, index map[string]int) (toc, landmarks, pageList []TOCEntry) {
 	data, err := p.read(ncx)
 	if err != nil {
-		return nil
+		return nil, nil, nil
 	}
 	var doc ncxDocument
-	if err := xml.Unmarshal(data, &doc); err != nil {
-		return nil
+	if err := decodeXML(data, &doc); err != nil {
+		return nil, nil, nil
 	}
-	var entries []TOCEntry
 	var walk func(points []ncxPoint, depth int)
 	walk = func(points []ncxPoint, depth int) {
 		for _, point := range points {
-			if len(entries) >= maxTOCEntries {
+			if len(toc) >= maxTOCEntries {
 				return
 			}
-			if i, ok := p.resolveSpine(ncx, point.Content.Source, index); ok {
+			if i, fragment, ok := p.resolveSpine(ncx, point.Content.Source, index); ok {
 				if text := strings.TrimSpace(point.Label); text != "" {
-					entries = append(entries, TOCEntry{Label: text, Index: i, Depth: depth})
+					toc = append(toc, TOCEntry{Label: text, Index: i, Depth: depth, Fragment: fragment})
 				}
 			}
 			walk(point.Points, depth+1)
 		}
 	}
 	walk(doc.Points, 0)
+	for _, target := range doc.PageTargets {
+		if len(pageList) >= maxTOCEntries {
+			break
+		}
+		if i, fragment, ok := p.resolveSpine(ncx, target.Content.Source, index); ok {
+			if text := strings.TrimSpace(target.Label); text != "" {
+				pageList = append(pageList, TOCEntry{
+					Label:    text,
+					Index:    i,
+					Fragment: fragment,
+					Type:     strings.TrimSpace(target.Type),
+				})
+			}
+		}
+	}
+	for _, target := range doc.NavTargets {
+		if len(landmarks) >= maxTOCEntries {
+			break
+		}
+		if i, fragment, ok := p.resolveSpine(ncx, target.Content.Source, index); ok {
+			if text := strings.TrimSpace(target.Label); text != "" {
+				landmarks = append(landmarks, TOCEntry{
+					Label:    text,
+					Index:    i,
+					Fragment: fragment,
+					Type:     strings.TrimSpace(target.Class),
+				})
+			}
+		}
+	}
+	return toc, landmarks, pageList
+}
+
+func (p *Publication) guideLandmarks(guide []rawGuideRef, index map[string]int) []TOCEntry {
+	var entries []TOCEntry
+	for _, ref := range guide {
+		if len(entries) >= maxTOCEntries {
+			break
+		}
+		i, fragment, ok := p.resolveSpine(p.root, ref.Href, index)
+		if !ok {
+			continue
+		}
+		typ := strings.TrimSpace(ref.Type)
+		label := strings.TrimSpace(ref.Title)
+		if label == "" {
+			label = typ
+		}
+		if label == "" {
+			continue
+		}
+		entries = append(entries, TOCEntry{Label: label, Index: i, Fragment: fragment, Type: typ})
+	}
 	return entries
 }
