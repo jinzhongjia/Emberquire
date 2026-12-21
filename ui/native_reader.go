@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"emberquire/internal/render"
@@ -108,16 +109,47 @@ func (a *App) readerCanvasSize(c *ui.Context) (viewW, viewH float32) {
 	return
 }
 
+func clampFontSize(px float64) float64 {
+	if math.IsNaN(px) || px <= 0 {
+		return 18
+	}
+	if px < 12 {
+		return 12
+	}
+	if px > 36 {
+		return 36
+	}
+	return math.Round(px*2) / 2
+}
+
+func clampFontScale(s float64) float64 {
+	if math.IsNaN(s) || s < 0.6 || s > 2 {
+		return 1
+	}
+	return s
+}
+
+func formatFontSize(px float64) string {
+	return strconv.FormatFloat(clampFontSize(px), 'f', -1, 64)
+}
+
+func (a *App) resolvedFontSize() float64 {
+	if a.fontSize >= 12 && a.fontSize <= 36 {
+		return clampFontSize(a.fontSize)
+	}
+	if a.scale >= 0.6 && a.scale <= 2 {
+		return clampFontSize(a.scale * 18)
+	}
+	return 18
+}
+
 func (a *App) readerStyleParams(c *ui.Context) (bg, fg, muted ui.Color, isDarkPaper bool, scale, base float32, family string, leading float32) {
 	t := c.Theme()
 	bg, fg, muted = readerPageColors(t, a.theme)
 	isDarkPaper = a.theme == "dark" || (a.theme == "" && t.Dark)
-	s := a.scale
-	if s < 0.6 || s > 2 {
-		s = 1
-	}
-	scale = float32(s)
-	base = float32(17.5 * s)
+	px := a.resolvedFontSize()
+	scale = float32(clampFontScale(px / 18.0))
+	base = float32(px)
 	family = nativeFontFamily(a.font)
 	leading = float32(a.leading)
 	if leading < 1.2 || leading > 3 {
@@ -226,15 +258,7 @@ func renderNativeBlock(c *ui.Context, frag pageFragment, base float32, family st
 			}
 			return
 		}
-		imgW, imgH := ui.ImageSize(src)
-		drawW, drawH := imgW, imgH
-		if imgW > 0 && imgH > 0 {
-			fit := min(float32(1), min(colW/imgW, maxImgH/imgH))
-			if fit <= 0 {
-				fit = 1
-			}
-			drawW, drawH = imgW*fit, imgH*fit
-		}
+		drawW, drawH := resolveImageDrawSize(block, src, colW, maxImgH, base)
 		align := textAlignFor(block.Align)
 		if block.Align == "" {
 			align = ui.Center
@@ -243,12 +267,7 @@ func renderNativeBlock(c *ui.Context, frag pageFragment, base float32, family st
 		padBot := max(float32(6), block.MarginBottom)
 		ui.Row(c).FillWidth().Justify(align).Padding(padTop, 0, padBot, 0).Children(func() {
 			renderImg := func() {
-				el := ui.Image(c, src).Fit(ui.Contain)
-				if drawW > 0 && drawH > 0 {
-					el.Size(drawW, drawH)
-				} else {
-					el.MaxWidth(colW).MaxHeight(maxImgH)
-				}
+				el := ui.Image(c, src).Fit(ui.Contain).Size(drawW, drawH)
 				if block.Alt != "" {
 					el.Tooltip(block.Alt)
 				}
@@ -357,14 +376,14 @@ func renderNativeBlock(c *ui.Context, frag pageFragment, base float32, family st
 
 func (a *App) ensurePagination(c *ui.Context, viewW, viewH float32, effCols int) []pageColumn {
 	t := c.Theme()
-	_, fg, _, isDarkPaper, scale, base, family, leading := a.readerStyleParams(c)
+	_, fg, _, isDarkPaper, _, base, family, leading := a.readerStyleParams(c)
 	_, _, _, _, _, colW, colH := spreadGeometry(viewW, viewH, effCols)
 	key := pageCacheKey{
 		pageGen:    a.pageGen,
 		blockCount: len(a.page.Blocks),
 		colW:       int(math.Round(float64(colW))),
 		colH:       int(math.Round(float64(colH))),
-		scale:      int(math.Round(float64(scale * 100))),
+		baseSize:   int(math.Round(float64(base * 10))),
 		leading:    int(math.Round(float64(leading * 100))),
 		font:       family,
 		dark:       isDarkPaper,

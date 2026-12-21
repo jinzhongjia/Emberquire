@@ -1492,6 +1492,16 @@ func (msgs Messages) ReaderFontSize() string {
 	return Catalog.Format(msgs.locale, "readerFontSize", nil)
 }
 
+// ReaderZoom says "Zoom"
+// in the language the app shows.
+func ReaderZoom() string { return In(i18n.Locale()).ReaderZoom() }
+
+// ReaderZoom says "Zoom"
+// in the language of msgs.
+func (msgs Messages) ReaderZoom() string {
+	return Catalog.Format(msgs.locale, "readerZoom", nil)
+}
+
 // ReaderAppearance says "Appearance"
 // in the language the app shows.
 func ReaderAppearance() string { return In(i18n.Locale()).ReaderAppearance() }

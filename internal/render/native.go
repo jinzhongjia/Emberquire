@@ -51,8 +51,21 @@ type NativeBlock struct {
 	MarginBottom float32
 	Image        image.Image
 	HasAlpha     bool
+	IsSVG        bool
 	SVG          []byte
 	Alt          string
+	WidthPx      float32
+	WidthEm      float32
+	WidthPct     float32
+	MaxWidthPx   float32
+	MaxWidthEm   float32
+	MaxWidthPct  float32
+	HeightPx     float32
+	HeightEm     float32
+	HeightPct    float32
+	MaxHeightPx  float32
+	MaxHeightEm  float32
+	MaxHeightPct float32
 	Rows         [][]string
 	HeaderRows   int
 }
@@ -622,16 +635,62 @@ func extractBlocksWith(data []byte, chapter string, session *Session) []NativeBl
 		if align == "" {
 			align = "center"
 		}
-		blocks = append(blocks, NativeBlock{
+		b := NativeBlock{
 			Kind:         "image",
 			Image:        img,
 			HasAlpha:     hasAlpha,
+			IsSVG:        len(svg) > 0,
 			SVG:          svg,
 			Alt:          strings.TrimSpace(alt),
 			Align:        align,
 			MarginTop:    st.marginTop,
 			MarginBottom: st.marginBottom,
-		})
+		}
+		// Combine container width constraints with the image's own width / max-width.
+		w := st.width
+		if w.set() && st.boxWidth.set() {
+			w = combineContainerWidth(st.boxWidth, w)
+		}
+		mw := st.maxWidth
+		if st.boxMaxWidth.set() {
+			mw = combineContainerWidth(st.boxMaxWidth, mw)
+		}
+		if !w.set() && st.boxWidth.set() {
+			mw = combineContainerWidth(mw, st.boxWidth)
+		}
+		switch w.unit {
+		case "px":
+			b.WidthPx = w.val
+		case "em":
+			b.WidthEm = w.val
+		case "%":
+			b.WidthPct = w.val
+		}
+		switch mw.unit {
+		case "px":
+			b.MaxWidthPx = mw.val
+		case "em":
+			b.MaxWidthEm = mw.val
+		case "%":
+			b.MaxWidthPct = mw.val
+		}
+		switch st.height.unit {
+		case "px":
+			b.HeightPx = st.height.val
+		case "em":
+			b.HeightEm = st.height.val
+		case "%":
+			b.HeightPct = st.height.val
+		}
+		switch st.maxHeight.unit {
+		case "px":
+			b.MaxHeightPx = st.maxHeight.val
+		case "em":
+			b.MaxHeightEm = st.maxHeight.val
+		case "%":
+			b.MaxHeightPct = st.maxHeight.val
+		}
+		blocks = append(blocks, b)
 	}
 
 	var collectInline func(n *html.Node, ancestors []*html.Node, curStyle cssStyle, curSpan NativeSpan, emitFlush func([]NativeSpan), out *[]NativeSpan)
@@ -657,25 +716,33 @@ func extractBlocksWith(data []byte, chapter string, session *Session) []NativeBl
 			*out = appendSpan(*out, sp)
 			return
 		case "img":
+			imgStyle := sheet.compute(n, ancestors, curStyle)
+			if imgStyle.hidden {
+				return
+			}
 			if img, hasAlpha, svg, ok := session.loadNativeImage(chapter, nodeAttr(n, "src")); ok {
 				emitFlush(*out)
 				*out = nil
-				emitImage(img, hasAlpha, svg, nodeAttr(n, "alt"), curStyle)
+				emitImage(img, hasAlpha, svg, nodeAttr(n, "alt"), imgStyle)
 			}
 			return
 		case "svg":
+			svgStyle := sheet.compute(n, ancestors, curStyle)
+			if svgStyle.hidden {
+				return
+			}
 			if href, alt := findSVGImageHref(n); href != "" {
 				if img, hasAlpha, svg, ok := session.loadNativeImage(chapter, href); ok {
 					emitFlush(*out)
 					*out = nil
-					emitImage(img, hasAlpha, svg, alt, curStyle)
+					emitImage(img, hasAlpha, svg, alt, svgStyle)
 				}
 				return
 			}
 			if svg := serializeSanitizedSVG(n); len(svg) > 0 {
 				emitFlush(*out)
 				*out = nil
-				emitImage(nil, true, svg, nodeAttr(n, "aria-label"), curStyle)
+				emitImage(nil, true, svg, nodeAttr(n, "aria-label"), svgStyle)
 			}
 			return
 		}

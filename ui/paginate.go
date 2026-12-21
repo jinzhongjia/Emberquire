@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"runtime"
 	"strings"
 
 	"emberquire/internal/render"
@@ -55,7 +56,7 @@ type pageCacheKey struct {
 	blockCount int
 	colW       int
 	colH       int
-	scale      int
+	baseSize   int
 	leading    int
 	font       string
 	dark       bool
@@ -310,21 +311,95 @@ func sliceBlockUTF16(block render.NativeBlock, cont bool, headEndU16, tailStartU
 	return head, tail, true
 }
 
-func measureImageBlock(block render.NativeBlock, src ui.ImageSource, colW, maxImgH float32, isDarkPaper bool) (drawW, drawH, totalH float32) {
+func resolveCSSDim(px, em, pct, ref, base float32) (float32, bool) {
+	if px > 0 {
+		return px, true
+	}
+	if em > 0 {
+		return em * base, true
+	}
+	if pct > 0 {
+		return ref * pct / 100, true
+	}
+	return 0, false
+}
+
+// resolveImageDrawSize computes the exact DIP dimensions for an inline book
+// image, respecting CSS/HTML width/height constraints and native Retina pixel
+// density so raster diagrams render crisp instead of stretched 2x wide.
+func resolveImageDrawSize(block render.NativeBlock, src ui.ImageSource, colW, maxImgH, base float32) (drawW, drawH float32) {
+	rawW, rawH := ui.ImageSize(src)
+	if rawW <= 0 || rawH <= 0 {
+		return min(colW, 240), min(maxImgH, 160)
+	}
+	density := float32(1)
+	if !block.IsSVG && runtime.GOOS == "darwin" {
+		density = 2
+	}
+	natW, natH := rawW/density, rawH/density
+	drawW, drawH = natW, natH
+
+	cssW, hasW := resolveCSSDim(block.WidthPx, block.WidthEm, block.WidthPct, colW, base)
+	cssH, hasH := resolveCSSDim(block.HeightPx, block.HeightEm, block.HeightPct, maxImgH, base)
+
+	// Treat generic `img { width: 100% }` on raster bitmaps as max-width so
+	// small ornaments and diagrams stay crisp at their natural Retina size.
+	genericFullWidth := !block.IsSVG && block.WidthPx == 0 && block.WidthEm == 0 && block.WidthPct >= 99
+	if genericFullWidth {
+		hasW = false
+	}
+
+	switch {
+	case hasW && hasH:
+		if !block.IsSVG {
+			cssW = min(cssW, rawW)
+			cssH = min(cssH, rawH)
+		}
+		fit := min(cssW/rawW, cssH/rawH)
+		if fit > 0 {
+			drawW, drawH = rawW*fit, rawH*fit
+		}
+	case hasW:
+		if !block.IsSVG {
+			cssW = min(cssW, rawW)
+		}
+		fit := cssW / rawW
+		if fit > 0 {
+			drawW, drawH = rawW*fit, rawH*fit
+		}
+	case hasH:
+		if !block.IsSVG {
+			cssH = min(cssH, rawH)
+		}
+		fit := cssH / rawH
+		if fit > 0 {
+			drawW, drawH = rawW*fit, rawH*fit
+		}
+	}
+
+	if mw, ok := resolveCSSDim(block.MaxWidthPx, block.MaxWidthEm, block.MaxWidthPct, colW, base); ok && drawW > mw {
+		fit := mw / drawW
+		drawW, drawH = drawW*fit, drawH*fit
+	}
+	if mh, ok := resolveCSSDim(block.MaxHeightPx, block.MaxHeightEm, block.MaxHeightPct, maxImgH, base); ok && drawH > mh {
+		fit := mh / drawH
+		drawW, drawH = drawW*fit, drawH*fit
+	}
+
+	if drawW > colW || drawH > maxImgH {
+		fit := min(colW/drawW, maxImgH/drawH)
+		if fit > 0 {
+			drawW, drawH = drawW*fit, drawH*fit
+		}
+	}
+	return drawW, drawH
+}
+
+func measureImageBlock(block render.NativeBlock, src ui.ImageSource, colW, maxImgH, base float32, isDarkPaper bool) (drawW, drawH, totalH float32) {
 	if src == nil {
 		return 0, 0, 0
 	}
-	imgW, imgH := ui.ImageSize(src)
-	drawW, drawH = imgW, imgH
-	if imgW > 0 && imgH > 0 {
-		fit := min(float32(1), min(colW/imgW, maxImgH/imgH))
-		if fit <= 0 {
-			fit = 1
-		}
-		drawW, drawH = imgW*fit, imgH*fit
-	} else {
-		drawW, drawH = min(colW, 240), min(maxImgH, 160)
-	}
+	drawW, drawH = resolveImageDrawSize(block, src, colW, maxImgH, base)
 	padTop := max(float32(8), block.MarginTop)
 	padBot := max(float32(6), block.MarginBottom)
 	plate := float32(0)
@@ -423,7 +498,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 				}
 				continue
 			}
-			_, _, totalH := measureImageBlock(orig, src, colW, maxImgH, isDarkPaper)
+			_, _, totalH := measureImageBlock(orig, src, colW, maxImgH, base, isDarkPaper)
 			needH := totalH
 			if i+1 < len(blocks) && blocks[i+1].Kind == "caption" {
 				capLayout, capTop, capBot, _ := shapeBlock(blocks[i+1], false, family, base, leading, colW, fg, accent)

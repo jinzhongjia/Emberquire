@@ -151,6 +151,7 @@
   "readerSettings": "阅读设置",
   "readerSettingsTooltip": "字号、主题与排版",
   "readerFontSize": "字号",
+  "readerZoom": "缩放",
   "readerAppearance": "外观",
   "readerThemeLabel": "主题:{name}",
   "readerThemeAuto": "自动",

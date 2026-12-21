@@ -218,6 +218,7 @@
   "readerSettings": "Reading Settings",
   "readerSettingsTooltip": "Font size, theme, and spacing",
   "readerFontSize": "Font Size",
+  "readerZoom": "Zoom",
   "readerAppearance": "Appearance",
   "readerThemeLabel": "Theme: {name}",
   "@readerThemeLabel": {

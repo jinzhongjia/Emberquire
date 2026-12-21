@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -234,32 +235,90 @@ func (a *App) readerView(c *ui.Context) {
 			styleApplePopover(panel, p)
 			panel.AttachTo(settingsAnchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).MarginTop(8).Width(280).Gap(14)
 			panel.Children(func() {
-				ui.Column(c).Gap(6).Children(func() {
-					ui.Text(c, m.ReaderFontSize()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-					ui.Row(c).Background(t.Surface).Radius(10).Padding(3).AlignItems(ui.Center).Children(func() {
-						dec := ui.ButtonBase(c).Key("font-down").Disabled(a.busy || a.scale <= 0.6).Grow(1).Center().Padding(6, 0).Radius(7)
-						if dec.Hovered() && !a.busy && a.scale > 0.6 {
-							dec.Background(t.SurfaceHover)
+				if reflowable {
+					curSize := a.resolvedFontSize()
+					if a.fontSizeDraftFor != curSize {
+						a.fontSizeDraft = formatFontSize(curSize)
+						a.fontSizeDraftFor = curSize
+						a.fontSlider = curSize
+					}
+					applyDraft := func() {
+						raw := strings.TrimSpace(a.fontSizeDraft)
+						raw = strings.TrimSpace(strings.TrimSuffix(strings.ToLower(raw), "px"))
+						if v, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(v) && v > 0 {
+							a.setFontSize(v)
+							return
 						}
-						dec.Children(func() {
-							ui.Text(c, "A−").FontSize(13).FontWeight(600).TextColor(t.Text)
+						a.fontSizeDraft = formatFontSize(curSize)
+						a.fontSizeDraftFor = curSize
+					}
+					ui.Column(c).Gap(6).Children(func() {
+						ui.Row(c).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, m.ReaderFontSize()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+							ui.Spacer(c)
+							ui.Text(c, formatFontSize(curSize)+" px").FontSize(11.5).TextColor(t.TextMuted)
 						})
-						if dec.Clicked() {
-							a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading, a.vertical)
-						}
-						ui.Textf(c, "%.0f%%", a.scale*100).FontSize(12).TextColor(t.TextMuted).Width(46).TextAlign(ui.Center)
-						inc := ui.ButtonBase(c).Key("font-up").Disabled(a.busy || a.scale >= 2).Grow(1).Center().Padding(6, 0).Radius(7)
-						if inc.Hovered() && !a.busy && a.scale < 2 {
-							inc.Background(t.SurfaceHover)
-						}
-						inc.Children(func() {
-							ui.Text(c, "A+").FontSize(15).FontWeight(600).TextColor(t.Text)
+						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+							dec := ui.ButtonBase(c).Key("font-down").Disabled(a.busy || curSize <= 12).Width(44).Height(30).Center().Background(t.Surface).Radius(8)
+							if dec.Hovered() && !a.busy && curSize > 12 {
+								dec.Background(t.SurfaceHover)
+							}
+							dec.Children(func() {
+								ui.Text(c, "A−").FontSize(13).FontWeight(600).TextColor(t.Text)
+							})
+							if dec.Clicked() {
+								a.setFontSize(math.Floor(curSize - 0.01))
+							}
+							ui.Row(c).Grow(1).Height(30).Gap(5).AlignItems(ui.Center).Children(func() {
+								in := ui.TextInput(c.Key("font-size-input"), &a.fontSizeDraft).Label(m.ReaderFontSize()).Grow(1).Height(30).FontSize(12.5).TextAlign(ui.Center)
+								if in.Submitted() || in.FocusLeft() {
+									applyDraft()
+								}
+								ui.Text(c, "px").FontSize(11.5).TextColor(t.TextMuted).Shrink(0)
+							})
+							inc := ui.ButtonBase(c).Key("font-up").Disabled(a.busy || curSize >= 36).Width(44).Height(30).Center().Background(t.Surface).Radius(8)
+							if inc.Hovered() && !a.busy && curSize < 36 {
+								inc.Background(t.SurfaceHover)
+							}
+							inc.Children(func() {
+								ui.Text(c, "A+").FontSize(15).FontWeight(600).TextColor(t.Text)
+							})
+							if inc.Clicked() {
+								a.setFontSize(math.Ceil(curSize + 0.01))
+							}
 						})
-						if inc.Clicked() {
-							a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading, a.vertical)
+						if ui.Slider(c, &a.fontSlider, 12, 36).FillWidth().Changed() {
+							a.setFontSize(math.Round(a.fontSlider))
 						}
 					})
-				})
+				} else {
+					ui.Column(c).Gap(6).Children(func() {
+						ui.Text(c, m.ReaderZoom()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+						ui.Row(c).Background(t.Surface).Radius(10).Padding(3).AlignItems(ui.Center).Children(func() {
+							dec := ui.ButtonBase(c).Key("font-down").Disabled(a.busy || a.scale <= 0.6).Grow(1).Center().Padding(6, 0).Radius(7)
+							if dec.Hovered() && !a.busy && a.scale > 0.6 {
+								dec.Background(t.SurfaceHover)
+							}
+							dec.Children(func() {
+								ui.Text(c, "A−").FontSize(13).FontWeight(600).TextColor(t.Text)
+							})
+							if dec.Clicked() {
+								a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading, a.vertical)
+							}
+							ui.Textf(c, "%.0f%%", a.scale*100).FontSize(12).TextColor(t.TextMuted).Width(46).TextAlign(ui.Center)
+							inc := ui.ButtonBase(c).Key("font-up").Disabled(a.busy || a.scale >= 2).Grow(1).Center().Padding(6, 0).Radius(7)
+							if inc.Hovered() && !a.busy && a.scale < 2 {
+								inc.Background(t.SurfaceHover)
+							}
+							inc.Children(func() {
+								ui.Text(c, "A+").FontSize(15).FontWeight(600).TextColor(t.Text)
+							})
+							if inc.Clicked() {
+								a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading, a.vertical)
+							}
+						})
+					})
+				}
 
 				ui.Column(c).Gap(6).Children(func() {
 					ui.Text(c, m.ReaderPageLayout()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
@@ -1581,8 +1640,42 @@ func nextLeading(leading float64) float64 {
 	return 0
 }
 
+func (a *App) setFontSize(px float64) {
+	px = clampFontSize(px)
+	a.fontSize = px
+	a.scale = clampFontScale(px / 18.0)
+	a.fontSizeDraft = formatFontSize(px)
+	a.fontSizeDraftFor = px
+	a.fontSlider = px
+	a.styleN++
+	css := render.ReaderCSS(a.scale, a.theme, a.font, a.leading, a.vertical)
+	if a.reader != nil {
+		a.reader.SetCSS(css)
+		a.reader.SetZoom(a.scale)
+	}
+	if a.storage != nil {
+		scale := a.scale
+		a.jobs.Add(1)
+		go func() {
+			defer a.jobs.Done()
+			_ = a.storage.SetSyncedSetting(a.ctx, "reader.font_size", formatFontSize(px))
+			_ = a.storage.SetSyncedSetting(a.ctx, "reader.font_scale", strconv.FormatFloat(scale, 'g', -1, 64))
+			a.kickSync()
+		}()
+	}
+}
+
 func (a *App) changeStyle(scale float64, theme, font string, leading float64, vertical bool) {
-	a.scale = max(0.6, min(scale, 2))
+	prevScale := a.scale
+	a.scale = clampFontScale(scale)
+	if a.scale != prevScale && a.reader != nil && isBitmapFormat(a.reader.Book.Format) {
+		// PDF/comic zoom changes should not overwrite custom reflowable font size.
+	} else if a.scale != prevScale {
+		a.fontSize = clampFontSize(math.Round(a.scale * 18))
+		a.fontSizeDraft = formatFontSize(a.fontSize)
+		a.fontSizeDraftFor = a.fontSize
+		a.fontSlider = a.fontSize
+	}
 	a.theme = theme
 	a.font = font
 	a.leading = leading
@@ -1595,10 +1688,16 @@ func (a *App) changeStyle(scale float64, theme, font string, leading float64, ve
 	}
 	a.reloadNativePage()
 	scale, theme, font, leading = a.scale, a.theme, a.font, a.leading
+	if a.storage == nil {
+		return
+	}
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font_scale", strconv.FormatFloat(scale, 'g', -1, 64))
+		if a.fontSize >= 12 && a.fontSize <= 36 {
+			_ = a.storage.SetSyncedSetting(a.ctx, "reader.font_size", formatFontSize(a.fontSize))
+		}
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.theme", theme)
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font", font)
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.line_height", strconv.FormatFloat(leading, 'g', -1, 64))
@@ -1774,10 +1873,16 @@ func (a *App) applySyncedStyle() {
 	if a.reader == nil {
 		return
 	}
-	scale, theme, font, leading, vertical, columns := a.scale, a.theme, a.font, a.leading, a.vertical, clampColumns(a.columns)
-	if v, err := a.storage.Setting(a.ctx, "reader.font_scale"); err == nil {
+	scale, fontSize, theme, font, leading, vertical, columns := a.scale, a.resolvedFontSize(), a.theme, a.font, a.leading, a.vertical, clampColumns(a.columns)
+	if v, err := a.storage.Setting(a.ctx, "reader.font_size"); err == nil {
+		if px, perr := strconv.ParseFloat(v, 64); perr == nil && px >= 12 && px <= 36 {
+			fontSize = clampFontSize(px)
+			scale = clampFontScale(fontSize / 18.0)
+		}
+	} else if v, err := a.storage.Setting(a.ctx, "reader.font_scale"); err == nil {
 		if f, perr := strconv.ParseFloat(v, 64); perr == nil {
-			scale = f
+			scale = clampFontScale(f)
+			fontSize = clampFontSize(math.Round(scale * 18))
 		}
 	}
 	if v, err := a.storage.Setting(a.ctx, "reader.theme"); err == nil {
@@ -1799,10 +1904,13 @@ func (a *App) applySyncedStyle() {
 			columns = clampColumns(c)
 		}
 	}
-	if scale == a.scale && theme == a.theme && font == a.font && leading == a.leading && vertical == a.vertical && columns == clampColumns(a.columns) {
+	if scale == a.scale && fontSize == a.resolvedFontSize() && theme == a.theme && font == a.font && leading == a.leading && vertical == a.vertical && columns == clampColumns(a.columns) {
 		return
 	}
-	a.scale, a.theme, a.font, a.leading, a.vertical, a.columns = scale, theme, font, leading, vertical, columns
+	a.scale, a.fontSize, a.theme, a.font, a.leading, a.vertical, a.columns = scale, fontSize, theme, font, leading, vertical, columns
+	a.fontSizeDraft = formatFontSize(fontSize)
+	a.fontSizeDraftFor = fontSize
+	a.fontSlider = fontSize
 	a.styleN++
 	css := render.ReaderCSS(scale, theme, font, leading, vertical)
 	a.reader.SetCSS(css)

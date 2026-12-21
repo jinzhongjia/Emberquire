@@ -3,6 +3,8 @@ package ui
 import (
 	"image"
 	"image/color"
+	"math"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,7 +19,7 @@ func longSampleChapter() []render.NativeBlock {
 
 	return []render.NativeBlock{
 		{Kind: "heading", Level: 1, Align: "center", Text: "第一章\n机器学习革命", Spans: []render.NativeSpan{{Text: "第一章\n机器学习革命"}}},
-		{Kind: "image", Align: "center", SVG: ornamentSVG, HasAlpha: true, Alt: "章节插图"},
+		{Kind: "image", Align: "center", IsSVG: true, SVG: ornamentSVG, HasAlpha: true, Alt: "章节插图"},
 		{
 			Kind:   "paragraph",
 			Indent: 2,
@@ -38,7 +40,7 @@ func longSampleChapter() []render.NativeBlock {
 				{Text: "运算，简单的算法就可以用图表来表示，例如发烧可由感冒或者疟疾引起，那么你应该用泰诺来治疗发烧和头疼，如图1-1所示。"},
 			},
 		},
-		{Kind: "image", Align: "center", SVG: diagramSVG, HasAlpha: true, Alt: "逻辑门图"},
+		{Kind: "image", Align: "center", IsSVG: true, SVG: diagramSVG, HasAlpha: true, Alt: "逻辑门图"},
 		{Kind: "caption", Align: "center", Text: "图1-1"},
 		{
 			Kind:   "paragraph",
@@ -249,9 +251,109 @@ func TestReaderMultiPageNavigation(t *testing.T) {
 	}, 0)
 	pdfTT := ui.NewTester(pdfApp.view, 1280, 780)
 	pdfTT.Frame()
-	for _, want := range []string{"页面布局", "单页", "双页", "三页", "1–2 / 10 页"} {
+	for _, want := range []string{"页面布局", "单页", "双页", "三页", "缩放", "100%", "1–2 / 10 页"} {
 		if !pdfTT.HasText(want) {
 			t.Fatalf("PDF 2-page reader missing %q in %v", want, pdfTT.Texts())
 		}
+	}
+}
+
+func TestResolveImageDrawSize(t *testing.T) {
+	raster := image.NewRGBA(image.Rect(0, 0, 400, 200))
+	bmp := ui.NewBitmap(raster)
+	svg, err := ui.ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="80" viewBox="0 0 160 80"><rect width="160" height="80"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	approx := func(got, want float32) bool {
+		return math.Abs(float64(got-want)) < 0.5
+	}
+
+	// Natural Retina density on macOS halves raw bitmap pixels to crisp 1:1 physical pixels.
+	wantNatW := float32(400)
+	if runtime.GOOS == "darwin" {
+		wantNatW = 200
+	}
+	w, h := resolveImageDrawSize(render.NativeBlock{Kind: "image"}, bmp, 600, 500, 18)
+	if !approx(w, wantNatW) || !approx(h, wantNatW/2) {
+		t.Fatalf("natural raster size = %.1fx%.1f, want %.1fx%.1f", w, h, wantNatW, wantNatW/2)
+	}
+
+	// Generic width: 100% on raster must NOT upscale beyond natural Retina size.
+	w, h = resolveImageDrawSize(render.NativeBlock{Kind: "image", WidthPct: 100}, bmp, 600, 500, 18)
+	if !approx(w, wantNatW) || !approx(h, wantNatW/2) {
+		t.Fatalf("generic 100%% raster = %.1fx%.1f, want %.1fx%.1f", w, h, wantNatW, wantNatW/2)
+	}
+
+	// Explicit width: 35% scales proportionally to column width (capped at rawW).
+	w, h = resolveImageDrawSize(render.NativeBlock{Kind: "image", WidthPct: 35}, bmp, 500, 500, 18)
+	if !approx(w, 175) || !approx(h, 87.5) {
+		t.Fatalf("width 35%% = %.1fx%.1f, want 175x87.5", w, h)
+	}
+
+	// Explicit width: 180px.
+	w, h = resolveImageDrawSize(render.NativeBlock{Kind: "image", WidthPx: 180}, bmp, 500, 500, 18)
+	if !approx(w, 180) || !approx(h, 90) {
+		t.Fatalf("width 180px = %.1fx%.1f, want 180x90", w, h)
+	}
+
+	// max-height clamping preserves aspect ratio.
+	w, h = resolveImageDrawSize(render.NativeBlock{Kind: "image", WidthPx: 300, MaxHeightPx: 100}, bmp, 500, 500, 18)
+	if !approx(w, 200) || !approx(h, 100) {
+		t.Fatalf("maxHeight 100 = %.1fx%.1f, want 200x100", w, h)
+	}
+
+	// Vector SVG always keeps logical DIP size (density=1).
+	w, h = resolveImageDrawSize(render.NativeBlock{Kind: "image", IsSVG: true}, svg, 500, 500, 18)
+	if !approx(w, 160) || !approx(h, 80) {
+		t.Fatalf("svg natural = %.1fx%.1f, want 160x80", w, h)
+	}
+}
+
+func TestCustomFontSize(t *testing.T) {
+	session := &render.Session{
+		Book:  core.Book{ID: "algo", Title: "终极算法", Format: "epub"},
+		Count: 6,
+	}
+	a := &App{
+		reader:       session,
+		theme:        "light",
+		font:         "serif",
+		fontSize:     18,
+		scale:        1.0,
+		columns:      2,
+		settingsOpen: true,
+	}
+	a.setNativePage(&render.NativePage{Blocks: longSampleChapter()})
+
+	tt := ui.NewTester(a.view, 1280, 780)
+	if !tt.HasText("18 px") {
+		t.Fatalf("expected '18 px' in Aa popover, got %v", tt.Texts())
+	}
+	if tt.HasText("100%") {
+		t.Fatalf("reflowable Aa popover should show pixel size, not percentage: %v", tt.Texts())
+	}
+
+	if err := tt.Click("A+"); err != nil {
+		t.Fatalf("click A+ failed: %v", err)
+	}
+	tt.Frame()
+	if a.resolvedFontSize() != 19 || !tt.HasText("19 px") {
+		t.Fatalf("expected fontSize 19 after A+, got %.1f texts=%v", a.resolvedFontSize(), tt.Texts())
+	}
+
+	a.setFontSize(24)
+	tt.Frame()
+	if a.resolvedFontSize() != 24 || !tt.HasText("24 px") {
+		t.Fatalf("expected fontSize 24, got %.1f texts=%v", a.resolvedFontSize(), tt.Texts())
+	}
+
+	a.setFontSize(6)
+	if a.resolvedFontSize() != 12 {
+		t.Fatalf("expected lower clamp 12, got %.1f", a.resolvedFontSize())
+	}
+	a.setFontSize(60)
+	if a.resolvedFontSize() != 36 {
+		t.Fatalf("expected upper clamp 36, got %.1f", a.resolvedFontSize())
 	}
 }

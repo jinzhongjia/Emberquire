@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image"
 	"image/color"
 	"image/png"
 	"os"
@@ -276,14 +277,14 @@ func TestVisualViews(t *testing.T) {
 		richApp.setNativePage(&render.NativePage{
 			Blocks: []render.NativeBlock{
 				{Kind: "heading", Level: 1, Align: "center", Text: "第一章\n机器学习革命", Spans: []render.NativeSpan{{Text: "第一章\n机器学习革命"}}},
-				{Kind: "image", Align: "center", SVG: ornamentSVG, HasAlpha: true, Alt: "章节插图"},
+				{Kind: "image", Align: "center", IsSVG: true, SVG: ornamentSVG, HasAlpha: true, Alt: "章节插图"},
 				{Kind: "paragraph", Indent: 2, Text: "我们生活在算法的时代。一两代人以前，提到“算法”这个词，可能多数人会脑中一片空白。如今，文明社会的每个角落都存在算法，日常生活的每分每秒也都和算法有关。", Spans: []render.NativeSpan{
 					{Text: "我们生活在"}, {Text: "算法", Bold: true}, {Text: "的时代。一两代人以前，提到“算法”这个词，可能多数人会脑中一片空白。如今，文明社会的每个角落都存在算法，日常生活的每分每秒也都和算法有关。"},
 				}},
 				{Kind: "paragraph", Indent: 2, Text: "算法就是一系列指令，告诉计算机该做什么。利用不同的符号来代替且、或、非运算，简单的算法就可以用图表来表示，如图1-1所示。", Spans: []render.NativeSpan{
 					{Text: "算法就是一系列指令，告诉计算机该做什么。利用不同的符号来代替"}, {Text: "“且”“或”“非”", Italic: true}, {Text: "运算，简单的算法就可以用图表来表示，如图1-1所示。"},
 				}},
-				{Kind: "image", Align: "center", SVG: diagramSVG, HasAlpha: true, Alt: "逻辑门图"},
+				{Kind: "image", Align: "center", IsSVG: true, SVG: diagramSVG, HasAlpha: true, Alt: "逻辑门图"},
 				{Kind: "caption", Align: "center", Text: "图1-1"},
 			},
 		})
@@ -345,4 +346,34 @@ func TestVisualViews(t *testing.T) {
 	tt.SetScale(2)
 	tt.Frame()
 	saveTestPNG(t, outDir, "reader-pdf-2p.png", tt)
+
+	// Raster EPUB ornament + diagram crisp Retina scaling check
+	ornamentPNG := image.NewNRGBA(image.Rect(0, 0, 320, 140))
+	for y := 0; y < 140; y++ {
+		for x := 0; x < 320; x++ {
+			if y == 68 || y == 70 || (x > 100 && x < 220 && (y == 30 || y == 110)) || ((x == 100 || x == 220) && y >= 30 && y <= 110) {
+				ornamentPNG.SetNRGBA(x, y, color.NRGBA{R: 30, G: 30, B: 34, A: 255})
+			}
+		}
+	}
+	rasterApp := &App{
+		reader: &render.Session{
+			Book:  core.Book{ID: "raster", Title: "终极算法", Format: "epub"},
+			Count: 6,
+		},
+		theme:   "light",
+		font:    "serif",
+		scale:   1.0,
+		columns: 2,
+		status:  "阅读视图已加载",
+	}
+	rasterBlocks := append([]render.NativeBlock{
+		{Kind: "heading", Level: 1, Align: "center", Text: "第一章\n机器学习革命", Spans: []render.NativeSpan{{Text: "第一章\n机器学习革命"}}},
+		{Kind: "image", Align: "center", Image: ornamentPNG, HasAlpha: true, Alt: "PNG插图"},
+	}, longSampleChapter()[2:]...)
+	rasterApp.setNativePage(&render.NativePage{Blocks: rasterBlocks})
+	tt = ui.NewTester(rasterApp.view, 1280, 780)
+	tt.SetScale(2)
+	tt.Frame()
+	saveTestPNG(t, outDir, "reader-spread-raster.png", tt)
 }

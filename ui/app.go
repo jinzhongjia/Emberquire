@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -119,9 +120,13 @@ type App struct {
 	syncKey      *esync.Key
 	e2eeChecked  bool
 	e2eeEnabled  bool
-	passphrase   string
-	scale        float64
-	font         string
+	passphrase       string
+	scale            float64
+	fontSize         float64
+	fontSizeDraft    string
+	fontSizeDraftFor float64
+	fontSlider       float64
+	font             string
 	leading      float64
 	vertical     bool
 	sliderFor    int
@@ -143,10 +148,16 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, columns: 1}
-	if value, err := storage.Setting(ctx, "reader.font_scale"); err == nil {
+	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, fontSize: 18, columns: 1}
+	if value, err := storage.Setting(ctx, "reader.font_size"); err == nil {
+		if px, perr := strconv.ParseFloat(value, 64); perr == nil && px >= 12 && px <= 36 {
+			a.fontSize = clampFontSize(px)
+			a.scale = clampFontScale(a.fontSize / 18.0)
+		}
+	} else if value, err := storage.Setting(ctx, "reader.font_scale"); err == nil {
 		if scale, perr := strconv.ParseFloat(value, 64); perr == nil {
-			a.scale = scale
+			a.scale = clampFontScale(scale)
+			a.fontSize = clampFontSize(math.Round(a.scale * 18))
 		}
 	}
 	if value, err := storage.Setting(ctx, "reader.columns"); err == nil {

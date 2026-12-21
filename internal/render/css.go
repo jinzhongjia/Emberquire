@@ -7,6 +7,14 @@ import (
 	"golang.org/x/net/html"
 )
 
+// cssLength holds a CSS or HTML dimension value with unit ("px", "em", or "%").
+type cssLength struct {
+	val  float32
+	unit string
+}
+
+func (l cssLength) set() bool { return l.unit != "" && l.val > 0 }
+
 // cssStyle holds the subset of CSS typography properties translated to native
 // reader blocks and spans.
 type cssStyle struct {
@@ -23,6 +31,12 @@ type cssStyle struct {
 	hasMarginTop bool
 	marginBottom float32
 	hasMarginBot bool
+	width        cssLength
+	maxWidth     cssLength
+	height       cssLength
+	maxHeight    cssLength
+	boxWidth     cssLength
+	boxMaxWidth  cssLength
 	hidden       bool
 }
 
@@ -225,7 +239,9 @@ func parseSelectorPart(tok string) (cssPart, int, bool) {
 
 func (s cssStyle) empty() bool {
 	return s.align == "" && !s.hasIndent && !s.hasBold && !s.hasItalic &&
-		!s.hasFontScale && !s.hasMarginTop && !s.hasMarginBot && !s.hidden
+		!s.hasFontScale && !s.hasMarginTop && !s.hasMarginBot &&
+		!s.width.set() && !s.maxWidth.set() && !s.height.set() && !s.maxHeight.set() &&
+		!s.hidden
 }
 
 func (s *cssStyle) apply(src cssStyle) {
@@ -249,6 +265,18 @@ func (s *cssStyle) apply(src cssStyle) {
 	}
 	if src.hasMarginBot {
 		s.marginBottom, s.hasMarginBot = src.marginBottom, true
+	}
+	if src.width.set() {
+		s.width = src.width
+	}
+	if src.maxWidth.set() {
+		s.maxWidth = src.maxWidth
+	}
+	if src.height.set() {
+		s.height = src.height
+	}
+	if src.maxHeight.set() {
+		s.maxHeight = src.maxHeight
 	}
 	if src.hidden {
 		s.hidden = true
@@ -335,6 +363,22 @@ func parseCSSDecls(raw string) cssStyle {
 					st.marginBottom, st.hasMarginBot = clampF32(px, 0, 48), true
 				}
 			}
+		case "width":
+			if l, ok := parseCSSLength(val); ok {
+				st.width = l
+			}
+		case "max-width":
+			if l, ok := parseCSSLength(val); ok {
+				st.maxWidth = l
+			}
+		case "height":
+			if l, ok := parseCSSLength(val); ok {
+				st.height = l
+			}
+		case "max-height":
+			if l, ok := parseCSSLength(val); ok {
+				st.maxHeight = l
+			}
 		case "display":
 			if val == "none" {
 				st.hidden = true
@@ -369,6 +413,107 @@ func parseCSSEm(val string) (float32, bool) {
 		return float32(f / 12), err == nil
 	}
 	return 0, false
+}
+
+func parseCSSLength(val string) (cssLength, bool) {
+	val = strings.ToLower(strings.TrimSpace(val))
+	switch val {
+	case "", "0", "auto", "none", "initial", "inherit", "unset", "fit-content", "max-content", "min-content":
+		return cssLength{}, false
+	}
+	if s, ok := strings.CutSuffix(val, "%"); ok {
+		f, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
+		if err != nil || f <= 0 {
+			return cssLength{}, false
+		}
+		return cssLength{val: clampF32(float32(f), 1, 100), unit: "%"}, true
+	}
+	if s, ok := strings.CutSuffix(val, "vw"); ok {
+		f, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
+		if err != nil || f <= 0 {
+			return cssLength{}, false
+		}
+		return cssLength{val: clampF32(float32(f), 1, 100), unit: "%"}, true
+	}
+	if s, ok := strings.CutSuffix(val, "vh"); ok {
+		f, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
+		if err != nil || f <= 0 {
+			return cssLength{}, false
+		}
+		return cssLength{val: clampF32(float32(f), 1, 100), unit: "%"}, true
+	}
+	if s, ok := strings.CutSuffix(val, "px"); ok {
+		f, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
+		if err != nil || f <= 0 {
+			return cssLength{}, false
+		}
+		return cssLength{val: float32(f), unit: "px"}, true
+	}
+	if s, ok := strings.CutSuffix(val, "pt"); ok {
+		f, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
+		if err != nil || f <= 0 {
+			return cssLength{}, false
+		}
+		return cssLength{val: float32(f * 1.333), unit: "px"}, true
+	}
+	if s, ok := strings.CutSuffix(val, "rem"); ok {
+		f, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
+		if err != nil || f <= 0 {
+			return cssLength{}, false
+		}
+		return cssLength{val: float32(f), unit: "em"}, true
+	}
+	if s, ok := strings.CutSuffix(val, "em"); ok {
+		f, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
+		if err != nil || f <= 0 {
+			return cssLength{}, false
+		}
+		return cssLength{val: float32(f), unit: "em"}, true
+	}
+	return cssLength{}, false
+}
+
+func parseHTMLDimension(val string) (cssLength, bool) {
+	val = strings.ToLower(strings.TrimSpace(val))
+	if val == "" || val == "0" || val == "auto" {
+		return cssLength{}, false
+	}
+	if l, ok := parseCSSLength(val); ok {
+		return l, true
+	}
+	f, err := strconv.ParseFloat(val, 32)
+	if err != nil || f <= 0 {
+		return cssLength{}, false
+	}
+	return cssLength{val: float32(f), unit: "px"}, true
+}
+
+func combineContainerWidth(outer, inner cssLength) cssLength {
+	if !inner.set() {
+		return outer
+	}
+	if !outer.set() {
+		return inner
+	}
+	if outer.unit == "%" && inner.unit == "%" {
+		return cssLength{val: clampF32(outer.val*inner.val/100, 1, 100), unit: "%"}
+	}
+	if inner.unit == "%" {
+		if inner.val >= 99 {
+			return outer
+		}
+		return cssLength{val: outer.val * inner.val / 100, unit: outer.unit}
+	}
+	if outer.unit == "%" {
+		return inner
+	}
+	if outer.unit == inner.unit {
+		if inner.val < outer.val {
+			return inner
+		}
+		return outer
+	}
+	return inner
 }
 
 func parseCSSPx(val string) (float32, bool) {
@@ -504,7 +649,7 @@ func matchSelector(sel cssSelector, n *html.Node, ancestors []*html.Node) bool {
 }
 
 func (s *cssSheet) compute(n *html.Node, ancestors []*html.Node, parent cssStyle) cssStyle {
-	// Inherit inheritable properties only.
+	// Inherit inheritable properties only, plus container width constraints for images.
 	st := cssStyle{
 		align:        parent.align,
 		indent:       parent.indent,
@@ -515,6 +660,8 @@ func (s *cssSheet) compute(n *html.Node, ancestors []*html.Node, parent cssStyle
 		hasItalic:    parent.hasItalic,
 		fontScale:    parent.fontScale,
 		hasFontScale: parent.hasFontScale,
+		boxWidth:     combineContainerWidth(parent.boxWidth, parent.width),
+		boxMaxWidth:  combineContainerWidth(parent.boxMaxWidth, parent.maxWidth),
 		hidden:       parent.hidden,
 	}
 	// Reset first-line indent on headings, quotes, figures, captions, code, and tables.
@@ -545,6 +692,15 @@ func (s *cssSheet) compute(n *html.Node, ancestors []*html.Node, parent cssStyle
 			j--
 		}
 		matches[j+1] = cur
+	}
+	// Legacy HTML align / image dimension attributes sit below CSS rules and inline style.
+	if n.Type == html.ElementNode && (n.Data == "img" || n.Data == "svg") {
+		if w, ok := parseHTMLDimension(nodeAttr(n, "width")); ok {
+			st.width = w
+		}
+		if h, ok := parseHTMLDimension(nodeAttr(n, "height")); ok {
+			st.height = h
+		}
 	}
 	for _, m := range matches {
 		st.apply(m.style)
