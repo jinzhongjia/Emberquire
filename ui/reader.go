@@ -19,63 +19,116 @@ import (
 
 func (a *App) readerView(c *ui.Context) {
 	session := a.reader
+	a.tickReadAloud(c)
 	m := a.m(c)
 	position := session.Position()
 	unit := unitFor(session.Book.Format, m)
 	unitLong := unitLongFor(session.Book.Format, m)
 	reflowable := !isBitmapFormat(session.Book.Format)
+	fixed := a.page.Fixed != nil
+	flowable := reflowable && !fixed
 	viewW, viewH := a.readerCanvasSize(c)
 	effCols := effectiveColumns(a.columns, viewW)
-	if a.lastEffCols >= 2 && effCols >= 2 && a.lastEffCols != effCols {
+	_, _, _, _, _, layoutBase, layoutFamily, layoutLeading := a.readerStyleParams(c)
+	a.layoutChangePreservesAnchor(
+		makeLayoutKey(effCols, viewW, viewH, layoutBase, layoutLeading, layoutFamily, flowable && a.effectiveVertical(), fixed, a.fixedFitMode()),
+		flowable,
+	)
+	if fixed {
+		a.fixedLandscape = viewW >= viewH
+		a.fixedPlan = a.computeFixedPlan(viewW, viewH)
+	} else {
+		a.fixedPlan = newFixedSpreadPlan()
+	}
+	if flowable && a.lastEffCols >= 2 && effCols >= 2 && a.lastEffCols != effCols {
 		a.spreadIdx = (a.spreadIdx * a.lastEffCols) / effCols
 	}
 	a.lastEffCols = effCols
-	if reflowable && effCols >= 2 {
-		a.ensurePagination(c, viewW, viewH, effCols)
+	if flowable && a.effectiveVertical() {
+		layout := a.ensureVertical(c, viewW, viewH, effCols)
+		block, off := a.anchorFromVertical(layout, effCols)
+		a.setAnchor(block, off)
+		a.scheduleProgress(false)
+	} else if flowable && effCols >= 2 {
+		cols := a.ensurePagination(c, viewW, viewH, effCols)
+		block, off := a.anchorFromPagination(cols, effCols)
+		a.setAnchor(block, off)
+		a.scheduleProgress(false)
 	} else {
 		a.spreadTotal = 1
 		a.spreadIdx = 0
 	}
-	canPrev := position > 0 || (reflowable && effCols >= 2 && a.spreadIdx > 0)
-	canNext := position+1 < session.Count || (reflowable && effCols >= 2 && a.spreadIdx+1 < a.spreadTotal)
-	if !reflowable && effCols >= 2 {
-		canNext = position+effCols < session.Count
+	var canPrev, canNext bool
+	if fixed {
+		landscape := viewW >= viewH
+		canPrev = a.fixedPrevIndex(session, position, a.pageRTL(), landscape) >= 0
+		canNext = a.fixedNextIndex(session, position, a.fixedPlan) >= 0
+	} else {
+		canPrev = a.canStepPrev(session, effCols, reflowable)
+		canNext = a.canStepNext(session, effCols, reflowable)
+	}
+	prevKey, nextKey := ui.KeyLeft, ui.KeyRight
+	if a.pageRTL() {
+		// Right-to-left page progression: the left key advances to the next
+		// page and the right key goes back.
+		prevKey, nextKey = ui.KeyRight, ui.KeyLeft
 	}
 	if !c.FocusTakesText() {
-		c.OnShortcut(0, ui.KeyLeft, func() {
+		c.OnShortcut(0, prevKey, func() {
 			if !a.busy && canPrev {
 				a.stepPrev(effCols)
 			}
 		})
-		c.OnShortcut(0, ui.KeyRight, func() {
+		c.OnShortcut(0, nextKey, func() {
 			if !a.busy && canNext {
 				a.stepNext(effCols)
+			}
+		})
+		c.OnShortcut(ui.Alt, ui.KeyLeft, func() {
+			if !a.busy && len(a.readerHistory) > 0 {
+				a.readerBack()
 			}
 		})
 		c.OnShortcut(0, ui.KeyHome, func() {
 			if !a.busy && canPrev {
 				a.spreadIdx = 0
-				if position > 0 {
-					a.moveReader(0)
+				first := 0
+				if v, ok := session.FirstLinear(); ok {
+					first = v
+				}
+				if position != first {
+					a.moveReader(first)
 				}
 			}
 		})
 		c.OnShortcut(0, ui.KeyEnd, func() {
 			if !a.busy && canNext {
 				last := session.Count - 1
+				if v, ok := session.LastLinear(); ok {
+					last = v
+				}
 				if !reflowable && effCols >= 2 {
 					last = max(0, session.Count-effCols)
 				}
+				if fixed {
+					if v := a.fixedLastIndex(session, a.pageRTL(), viewW >= viewH); v >= 0 {
+						last = v
+					}
+				}
 				if position != last {
-					a.moveReaderAt(last, reflowable && effCols >= 2)
-				} else if reflowable && effCols >= 2 && a.spreadTotal > 1 {
+					a.moveReaderAt(last, flowable && a.usesSpreads(effCols))
+				} else if flowable && a.usesSpreads(effCols) && a.spreadTotal > 1 {
 					a.spreadIdx = a.spreadTotal - 1
 				}
 			}
 		})
 	}
 	c.OnShortcut(0, ui.KeyEscape, func() {
-		if !a.busy {
+		if a.footnoteOpen {
+			a.footnoteOpen = false
+			return
+		}
+		if !a.busy && !a.confirm.open {
 			a.closeBook()
 		}
 	})
@@ -85,6 +138,16 @@ func (a *App) readerView(c *ui.Context) {
 	topBarH := max(float32(48), bar.Height)
 	leftPad := max(float32(16), bar.Left+12)
 	bg, fg, muted := readerPageColors(t, a.theme)
+	bgHex, fgHex := colorToHex(bg), colorToHex(fg)
+	if bgHex != a.lastReaderBg || fgHex != a.lastReaderFg {
+		a.lastReaderBg, a.lastReaderFg = bgHex, fgHex
+		if a.reader != nil {
+			a.reader.SetReaderColors(a.theme, bgHex, fgHex, a.publisherStyles)
+			if a.publisherStyles && !isBitmapFormat(a.reader.Book.Format) && a.reader != nil && !a.busy {
+				a.reloadFlowablePage()
+			}
+		}
+	}
 	barBg, chromeBorder, controlHover := readerChromeColors(t, a.theme)
 
 	iconBtn := func(key string, icon *ui.SVG, label string, active, disabled bool) bool {
@@ -169,6 +232,11 @@ func (a *App) readerView(c *ui.Context) {
 			if textBtn("back", iconBack, m.CommonBackToShelf(), nil, false, a.busy) {
 				a.closeBook()
 			}
+			if len(a.readerHistory) > 0 {
+				if textBtn("reader-history-back", iconChevronLeft, m.ReaderBack(), nil, false, a.busy) {
+					a.readerBack()
+				}
+			}
 			ui.Box(c).Width(1).Height(16).Background(chromeBorder).Margin(0, 4)
 			if len(session.TOC) > 0 {
 				if iconBtn("toc", iconTOC, m.ReaderTOC(), a.panel == "toc", false) {
@@ -223,6 +291,17 @@ func (a *App) readerView(c *ui.Context) {
 					a.addBookmark()
 				}
 				menu.Separator()
+				readAloudLabel := m.ReaderReadAloud()
+				if a.readAloud != nil {
+					readAloudLabel = m.ReaderStopReadAloud()
+				}
+				if menu.Item(readAloudLabel).Disabled(a.busy).Chosen() {
+					a.toggleReadAloud()
+				}
+				if menu.Item(m.BookInfoEllipsis()).Chosen() {
+					a.openBookInfo(session.Book.ID)
+				}
+				menu.Separator()
 				if menu.Item(m.ReaderExportNotes()).Disabled(a.busy).Chosen() {
 					a.exportNotes()
 				}
@@ -235,7 +314,38 @@ func (a *App) readerView(c *ui.Context) {
 			styleApplePopover(panel, p)
 			panel.AttachTo(settingsAnchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).MarginTop(8).Width(280).Gap(14)
 			panel.Children(func() {
-				if reflowable {
+				if fixed {
+					ui.Column(c).Gap(6).Children(func() {
+						ui.Text(c, m.ReaderFixedFit()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+						ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
+							for _, opt := range []struct {
+								id, label, key string
+							}{
+								{"page", m.ReaderFitPage(), "fit-page"},
+								{"width", m.ReaderFitWidth(), "fit-width"},
+							} {
+								o := opt
+								active := a.fixedFitMode() == o.id
+								bgCol := ui.Transparent
+								fgCol := t.TextMuted
+								if active {
+									bgCol = p.Elevated
+									fgCol = t.Text
+								}
+								el := ui.ButtonBase(c).Key(o.key).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
+								if active {
+									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+								}
+								el.Children(func() {
+									ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
+								})
+								if el.Clicked() {
+									a.setFixedFit(o.id)
+								}
+							}
+						})
+					})
+				} else if flowable {
 					curSize := a.resolvedFontSize()
 					if a.fontSizeDraftFor != curSize {
 						a.fontSizeDraft = formatFontSize(curSize)
@@ -303,7 +413,7 @@ func (a *App) readerView(c *ui.Context) {
 								ui.Text(c, "A−").FontSize(13).FontWeight(600).TextColor(t.Text)
 							})
 							if dec.Clicked() {
-								a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading, a.vertical)
+								a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading)
 							}
 							ui.Textf(c, "%.0f%%", a.scale*100).FontSize(12).TextColor(t.TextMuted).Width(46).TextAlign(ui.Center)
 							inc := ui.ButtonBase(c).Key("font-up").Disabled(a.busy || a.scale >= 2).Grow(1).Center().Padding(6, 0).Radius(7)
@@ -314,46 +424,83 @@ func (a *App) readerView(c *ui.Context) {
 								ui.Text(c, "A+").FontSize(15).FontWeight(600).TextColor(t.Text)
 							})
 							if inc.Clicked() {
-								a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading, a.vertical)
+								a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading)
 							}
 						})
 					})
 				}
 
-				ui.Column(c).Gap(6).Children(func() {
-					ui.Text(c, m.ReaderPageLayout()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-					ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
-						for _, opt := range []struct {
-							cols  int
-							label string
-						}{
-							{1, m.ReaderCols1()},
-							{2, m.ReaderCols2()},
-							{3, m.ReaderCols3()},
-						} {
-							o := opt
-							active := clampColumns(a.columns) == o.cols
-							bgCol := ui.Transparent
-							fgCol := t.TextMuted
-							if active {
-								bgCol = p.Elevated
-								fgCol = t.Text
+				if !fixed {
+					ui.Column(c).Gap(6).Children(func() {
+						ui.Text(c, m.ReaderPageLayout()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+						ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
+							for _, opt := range []struct {
+								cols  int
+								label string
+							}{
+								{1, m.ReaderCols1()},
+								{2, m.ReaderCols2()},
+								{3, m.ReaderCols3()},
+							} {
+								o := opt
+								active := clampColumns(a.columns) == o.cols
+								bgCol := ui.Transparent
+								fgCol := t.TextMuted
+								if active {
+									bgCol = p.Elevated
+									fgCol = t.Text
+								}
+								el := ui.ButtonBase(c).Key(fmt.Sprintf("cols-%d", o.cols)).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
+								if active {
+									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+								}
+								el.Children(func() {
+									ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
+								})
+								if el.Clicked() {
+									a.setColumns(o.cols)
+								}
 							}
-							el := ui.ButtonBase(c).Key(fmt.Sprintf("cols-%d", o.cols)).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
-							if active {
-								el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
-							}
-							el.Children(func() {
-								ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
-							})
-							if el.Clicked() {
-								a.setColumns(o.cols)
-							}
-						}
+						})
 					})
-				})
+				}
 
-				if reflowable {
+				if flowable {
+					ui.Column(c).Gap(6).Children(func() {
+						ui.Text(c, m.ReaderWritingMode()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
+						ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
+							for _, opt := range []struct {
+								id    string
+								label string
+							}{
+								{"auto", m.ReaderWritingModeAuto()},
+								{"horizontal", m.ReaderWritingModeHorizontal()},
+								{"vertical", m.ReaderWritingModeVertical()},
+							} {
+								o := opt
+								active := normalizeWritingModePref(a.writingMode) == o.id
+								bgCol := ui.Transparent
+								fgCol := t.TextMuted
+								if active {
+									bgCol = p.Elevated
+									fgCol = t.Text
+								}
+								el := ui.ButtonBase(c).Key("writing-"+o.id).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
+								if active {
+									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+								}
+								el.Children(func() {
+									ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
+								})
+								if el.Clicked() {
+									a.setWritingMode(o.id)
+								}
+							}
+						})
+					})
+				}
+
+				if flowable {
 					ui.Column(c).Gap(6).Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, m.ReaderAppearance()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
@@ -385,7 +532,7 @@ func (a *App) readerView(c *ui.Context) {
 									ui.Text(c, "Aa").FontSize(12.5).FontWeight(600).TextColor(s.fg)
 								})
 								if el.Clicked() {
-									a.changeStyle(a.scale, s.id, a.font, a.leading, a.vertical)
+									a.changeStyle(a.scale, s.id, a.font, a.leading)
 								}
 							}
 						})
@@ -415,7 +562,7 @@ func (a *App) readerView(c *ui.Context) {
 									ui.Text(c, item.label).Font(nativeFontFamily(item.id)).FontSize(12.5).FontWeight(500).TextColor(fgCol)
 								})
 								if el.Clicked() {
-									a.changeStyle(a.scale, a.theme, item.id, a.leading, a.vertical)
+									a.changeStyle(a.scale, a.theme, item.id, a.leading)
 								}
 							}
 						})
@@ -449,8 +596,34 @@ func (a *App) readerView(c *ui.Context) {
 									ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
 								})
 								if el.Clicked() {
-									a.changeStyle(a.scale, a.theme, a.font, o.value, a.vertical)
+									a.changeStyle(a.scale, a.theme, a.font, o.value)
 								}
+							}
+						})
+					})
+
+					ui.Column(c).Gap(6).Children(func() {
+						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+							ui.Column(c).Gap(1).Grow(1).Children(func() {
+								ui.Text(c, m.ReaderPublisherStyles()).FontSize(12.5).FontWeight(500).TextColor(t.Text)
+								ui.Text(c, m.ReaderPublisherStylesSub()).FontSize(11).TextColor(t.TextMuted)
+							})
+							on := a.publisherStyles
+							if ui.Switch(c.Key("toggle-publisher-styles"), &on).Label(m.ReaderPublisherStyles()).Changed() {
+								a.setPublisherStyles(on)
+							}
+						})
+					})
+
+					ui.Column(c).Gap(6).Children(func() {
+						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+							ui.Column(c).Gap(1).Grow(1).Children(func() {
+								ui.Text(c, m.ReaderPublisherFonts()).FontSize(12.5).FontWeight(500).TextColor(t.Text)
+								ui.Text(c, m.ReaderPublisherFontsSub()).FontSize(11).TextColor(t.TextMuted)
+							})
+							on := a.publisherFonts
+							if ui.Switch(c.Key("toggle-publisher-fonts"), &on).Label(m.ReaderPublisherFonts()).Changed() {
+								a.setPublisherFonts(on)
 							}
 						})
 					})
@@ -483,7 +656,7 @@ func (a *App) readerView(c *ui.Context) {
 								ui.Text(c, label).FontSize(12.5).FontWeight(weight).TextColor(color).SingleLine()
 							})
 							if btn.Clicked() {
-								a.moveReader(e.Index)
+								a.jumpReader(e.Index, e.Fragment)
 							}
 						}
 					})
@@ -507,7 +680,7 @@ func (a *App) readerView(c *ui.Context) {
 									ui.Text(c, mk.Label).FontSize(12.5).FontWeight(500).TextColor(fg).SingleLine()
 								})
 								if jump.Clicked() {
-									a.moveReader(markIndex(mk.Locator))
+									a.jumpLocator(mk.Locator, "")
 								}
 								if iconBtn("rename-"+mk.ID, iconEdit, m.ReaderRenameItem(mk.Label), a.editMark == mk.ID, a.busy) {
 									a.editMark, a.markDraft = mk.ID, mk.Label
@@ -519,10 +692,10 @@ func (a *App) readerView(c *ui.Context) {
 							if a.editMark == mk.ID {
 								ui.TextInput(c, &a.markDraft).Placeholder(m.ReaderBookmarkNamePlaceholder())
 								ui.Row(c).Gap(6).Justify(ui.End).Children(func() {
-									if ui.Button(c, m.CommonCancel()).Key("rencancel-" + mk.ID).FontSize(12).Padding(3, 8).Clicked() {
+									if ui.Button(c, m.CommonCancel()).Key("rencancel-"+mk.ID).FontSize(12).Padding(3, 8).Clicked() {
 										a.editMark = ""
 									}
-									if ui.PrimaryButton(c, m.CommonSave()).Key("rensave-" + mk.ID).Disabled(a.busy || a.markDraft == "").FontSize(12).Padding(3, 8).Clicked() {
+									if ui.PrimaryButton(c, m.CommonSave()).Key("rensave-"+mk.ID).Disabled(a.busy || a.markDraft == "").FontSize(12).Padding(3, 8).Clicked() {
 										a.renameBookmark(mk.ID)
 									}
 								})
@@ -552,7 +725,11 @@ func (a *App) readerView(c *ui.Context) {
 							ui.Text(c, h.Snippet).FontSize(12).TextColor(fg).LineHeight(1.45).MaxLines(3)
 						})
 						if btn.Clicked() {
-							a.moveReader(h.Index())
+							if h.CFI != "" {
+								a.jumpLocator(core.Locator{Kind: session.Book.Format, CFI: h.CFI, SpineIndex: h.Index()}, a.bookSearchQuery)
+							} else {
+								a.moveReaderSearch(h.Index(), a.bookSearchQuery)
+							}
 						}
 					}
 				})
@@ -642,7 +819,7 @@ func (a *App) readerView(c *ui.Context) {
 									ui.Text(c, title).FontSize(12.5).TextColor(fg).LineHeight(1.45)
 								})
 								if jump.Clicked() {
-									a.moveReader(markIndex(n.Locator))
+									a.jumpLocator(n.Locator, "")
 								}
 								ui.Row(c).Gap(2).Justify(ui.End).Children(func() {
 									if iconBtn("ednote-"+n.ID, iconEdit, m.ReaderNoteEdit(), false, a.busy) {
@@ -752,7 +929,11 @@ func (a *App) readerView(c *ui.Context) {
 												}
 												if ui.Button(c, "↗ "+truncateLabel(label, 14)).Key(fmt.Sprintf("cite-%s-%d", chatMsg.ID, i)).Disabled(a.busy).FontSize(11).Padding(2, 7).Radius(999).Clicked() {
 													if index, convErr := strconv.Atoi(ct.ChunkID); convErr == nil {
-														a.moveReader(index)
+														if ct.CFI != "" {
+															a.jumpLocator(core.Locator{Kind: "epub", CFI: ct.CFI, SpineIndex: index}, "")
+														} else {
+															a.moveReader(index)
+														}
 													}
 												}
 											}
@@ -785,37 +966,129 @@ func (a *App) readerView(c *ui.Context) {
 			}
 		})
 
+		// Read-aloud media overlay transport.
+		if ra := a.readAloud; ra != nil {
+			ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
+			cur, _ := ra.Current()
+			progress := m.ReaderReadAloudProgress(ra.Index()+1, ra.Len())
+			ui.Row(c).Height(40).Shrink(0).Background(barBg).Padding(0, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+				prevBtn := ui.ButtonBase(c).Key("readaloud-prev").Label(m.ReaderReadAloudPrev()).Tooltip(m.ReaderReadAloudPrev()).Size(28, 28).Center().Radius(7)
+				if prevBtn.Hovered() {
+					prevBtn.Background(controlHover)
+				}
+				prevBtn.Children(func() { ui.Icon(c, iconChevronLeft).Size(14, 14).TextColor(fg) })
+				if prevBtn.Clicked() {
+					ra.Prev()
+					if ra.Err() != nil {
+						a.status = m.ReaderReadAloudFailed(ra.Err().Error())
+					}
+				}
+				playLabel := m.MediaPlay()
+				if ra.IsPlaying() {
+					playLabel = m.MediaPause()
+				}
+				playBtn := ui.ButtonBase(c).Key("readaloud-toggle").Label(playLabel).Tooltip(playLabel).Size(30, 28).Center().Radius(7).Background(t.Accent.Alpha(0.14))
+				playBtn.Children(func() {
+					glyph := "▶"
+					if ra.IsPlaying() {
+						glyph = "⏸"
+					}
+					ui.Text(c, glyph).FontSize(12.5).FontWeight(600).TextColor(t.Accent)
+				})
+				if playBtn.Clicked() {
+					if err := ra.Toggle(); err != nil {
+						a.status = m.ReaderReadAloudFailed(err.Error())
+					}
+				}
+				nextBtn := ui.ButtonBase(c).Key("readaloud-next").Label(m.ReaderReadAloudNext()).Tooltip(m.ReaderReadAloudNext()).Size(28, 28).Center().Radius(7)
+				if nextBtn.Hovered() {
+					nextBtn.Background(controlHover)
+				}
+				nextBtn.Children(func() { ui.Icon(c, iconChevronRight).Size(14, 14).TextColor(fg) })
+				if nextBtn.Clicked() {
+					ra.Next()
+				}
+				ui.Text(c, progress).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+				if cur.Segment.Fragment != "" {
+					ui.Text(c, cur.Segment.Fragment).FontSize(11.5).TextColor(muted).SingleLine()
+				}
+				ui.Spacer(c)
+				exitBtn := ui.ButtonBase(c).Key("readaloud-close").Label(m.ReaderReadAloudExit()).Tooltip(m.ReaderReadAloudExit()).Padding(4, 9).Radius(7)
+				if exitBtn.Hovered() {
+					exitBtn.Background(controlHover)
+				}
+				exitBtn.Children(func() {
+					ui.Text(c, m.ReaderReadAloudExit()).FontSize(12).TextColor(muted)
+				})
+				if exitBtn.Clicked() {
+					a.stopReadAloud()
+				}
+			})
+		}
+
 		// Ultra-minimal bottom scrubber bar.
 		ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
 		posLabel := m.ReaderPosition(position+1, session.Count, unit)
-		if effCols >= 2 {
+		if fixed {
+			if a.fixedPlan.Count > 1 {
+				endPage := min(position+a.fixedPlan.Count, session.Count)
+				posLabel = m.ReaderSpreadRange(position+1, endPage, session.Count, unit)
+			}
+		} else if effCols >= 2 {
 			if !reflowable {
 				endPage := min(position+effCols, session.Count)
 				if endPage > position+1 {
 					posLabel = m.ReaderSpreadRange(position+1, endPage, session.Count, unit)
 				}
-			} else if a.spreadTotal > 1 {
+			} else if a.usesSpreads(effCols) && a.spreadTotal > 1 {
 				posLabel += fmt.Sprintf(" · %d/%d", a.spreadIdx+1, a.spreadTotal)
 			}
 		}
+		rtlPages := a.pageRTL()
 		ui.Row(c).Height(42).Shrink(0).Background(barBg).Padding(0, 16).Gap(12).AlignItems(ui.Center).Children(func() {
-			if textBtn("previous", iconChevronLeft, m.ReaderPrevious(unit), nil, false, a.busy || !canPrev) {
-				a.stepPrev(effCols)
+			leftKey, leftLabel, leftIcon, leftPrev := "previous", m.ReaderPrevious(unit), iconChevronLeft, true
+			rightKey, rightLabel, rightIcon, rightPrev := "next", m.ReaderNext(unit), iconChevronRight, false
+			if rtlPages {
+				// Mirror the paging controls for right-to-left progress.
+				leftKey, leftLabel, leftIcon, leftPrev = "next", m.ReaderNext(unit), iconChevronLeft, false
+				rightKey, rightLabel, rightIcon, rightPrev = "previous", m.ReaderPrevious(unit), iconChevronRight, true
+			}
+			leftDisabled := a.busy || (!leftPrev && !canNext) || (leftPrev && !canPrev)
+			if textBtn(leftKey, leftIcon, leftLabel, nil, false, leftDisabled) {
+				if leftPrev {
+					a.stepPrev(effCols)
+				} else {
+					a.stepNext(effCols)
+				}
 			}
 			ui.Row(c).Grow(1).Center().Gap(12).Children(func() {
-				if a.sliderFor != position {
-					a.sliderFor, a.sliderPos = position, float64(position)
+				displayPos := position
+				if rtlPages {
+					displayPos = session.Count - 1 - position
+				}
+				if a.sliderFor != position || a.sliderRTL != rtlPages {
+					a.sliderFor, a.sliderPos, a.sliderRTL = position, float64(displayPos), rtlPages
 				}
 				if session.Count > 1 && ui.Slider(c, &a.sliderPos, 0, float64(session.Count-1)).Width(200).Changed() {
-					a.moveReader(int(a.sliderPos + 0.5))
+					target := int(a.sliderPos + 0.5)
+					if rtlPages {
+						target = session.Count - 1 - target
+					}
+					target = linearTarget(session, target, position)
+					a.moveReader(target)
 				}
 				ui.Text(c, posLabel).FontSize(12).TextColor(muted)
 			})
 			if a.status != "" {
 				ui.Text(c, a.status).FontSize(11.5).TextColor(muted).SingleLine()
 			}
-			if textBtn("next", nil, m.ReaderNext(unit), iconChevronRight, false, a.busy || !canNext) {
-				a.stepNext(effCols)
+			rightDisabled := a.busy || (!rightPrev && !canNext) || (rightPrev && !canPrev)
+			if textBtn(rightKey, nil, rightLabel, rightIcon, false, rightDisabled) {
+				if rightPrev {
+					a.stepPrev(effCols)
+				} else {
+					a.stepNext(effCols)
+				}
 			}
 		})
 	})
@@ -849,6 +1122,11 @@ func (a *App) openBookAt(id string, index int) {
 			a.markBookUploaded(book.Hash)
 		}
 		session, err := render.Open(a.ctx, a.library, a.storage, id)
+		if err == nil {
+			session.SetFontBackend(mygoFontBackend{})
+			session.SetPublisherFonts(a.publisherFonts)
+			session.SetReaderColors(a.theme, "", "", a.publisherStyles)
+		}
 		if err == nil && index >= 0 {
 			err = session.Move(a.ctx, min(index, session.Count-1))
 		}
@@ -857,6 +1135,13 @@ func (a *App) openBookAt(id string, index int) {
 			pages, err = loadSpreadPages(session, session.Position(), a.columns)
 			if err != nil {
 				_ = session.Close()
+			}
+		}
+		var restoreBlock, restoreOffset int
+		var hasRestore bool
+		if err == nil && index < 0 {
+			if b, off, ok := session.RestoreTarget(); ok {
+				restoreBlock, restoreOffset, hasRestore = b, off, true
 			}
 		}
 		var marks []core.Bookmark
@@ -891,8 +1176,40 @@ func (a *App) openBookAt(id string, index int) {
 				return
 			}
 			a.active.Store(session)
+			a.landAtEnd = false
+			a.readerScroll = ui.ScrollState{}
+			a.readerHistory = nil
+			a.pendingNav = nil
+			a.hasLandBlock = false
+			a.pendingLandOffset = 0
+			a.retryLandBlock = 0
+			a.retryLandOffset = 0
+			a.hasPendingSpread = false
+			a.hasPendingScroll = false
+			a.footnoteOpen = false
+			a.footnoteBlocks = nil
+			a.bookSearchQuery = ""
 			a.setNativePages(pages, session.Position())
 			a.reader = session
+			if hasRestore {
+				a.pendingLandBlock, a.pendingLandOffset = restoreBlock, restoreOffset
+				a.hasLandBlock = true
+				a.hasPendingScroll = false
+				a.readerScroll.Y = 0
+				a.setAnchor(restoreBlock, restoreOffset)
+			} else {
+				a.setAnchor(0, 0)
+			}
+			a.hasLayoutKey = false
+			a.lastLayoutKey = layoutKey{}
+			a.flowCache = flowLayoutCache{}
+			a.hasLastScrollAnchor = false
+			a.preserveLandAnchor = false
+			a.lastScrollAnchor = 0
+			a.hasSavedAnchor = true
+			a.savedAnchorBlock, a.savedAnchorOffset = a.readerBlock, a.readerOffset
+			a.progressDirty = false
+			a.lastProgressWrite = time.Time{}
 			a.marks = marks
 			a.notes = notes
 			a.convID, a.chat, a.convos = convID, chat, convs
@@ -908,13 +1225,19 @@ func (a *App) stepPrev(effCols int) {
 		return
 	}
 	position := session.Position()
+	if a.page.Fixed != nil {
+		if prev := a.fixedPrevIndex(session, position, a.pageRTL(), a.fixedLandscape); prev >= 0 {
+			a.moveReaderAt(prev, false)
+		}
+		return
+	}
 	if !isBitmapFormat(session.Book.Format) {
-		if effCols >= 2 && a.spreadIdx > 0 {
+		if a.usesSpreads(effCols) && a.spreadIdx > 0 {
 			a.spreadIdx--
 			return
 		}
-		if position > 0 {
-			a.moveReaderAt(position-1, effCols >= 2)
+		if target, ok := session.NextLinear(position, -1); ok {
+			a.moveReaderAt(target, a.usesSpreads(effCols))
 		}
 		return
 	}
@@ -931,13 +1254,20 @@ func (a *App) stepNext(effCols int) {
 		return
 	}
 	position := session.Position()
+	if a.page.Fixed != nil {
+		next := a.fixedNextIndex(session, position, a.fixedPlan)
+		if next >= 0 {
+			a.moveReaderAt(next, false)
+		}
+		return
+	}
 	if !isBitmapFormat(session.Book.Format) {
-		if effCols >= 2 && a.spreadIdx+1 < a.spreadTotal {
+		if a.usesSpreads(effCols) && a.spreadIdx+1 < a.spreadTotal {
 			a.spreadIdx++
 			return
 		}
-		if position+1 < session.Count {
-			a.moveReaderAt(position+1, false)
+		if target, ok := session.NextLinear(position, 1); ok {
+			a.moveReaderAt(target, false)
 		}
 		return
 	}
@@ -953,6 +1283,19 @@ func loadSpreadPages(session *render.Session, start, cols int) ([]*render.Native
 		return nil, err
 	}
 	pages := []*render.NativePage{first}
+	if first.Fixed != nil {
+		// Fixed-layout pages may form a two-page spread with the next fixed
+		// spine item; the view decides pairing from rendition:spread and the
+		// current window orientation.
+		if start+1 < session.Count && session.Linear(start+1) {
+			if meta, ok := session.FixedPageMeta(start + 1); ok && meta.Fixed {
+				if next, nerr := session.NativePage(start + 1); nerr == nil {
+					pages = append(pages, next)
+				}
+			}
+		}
+		return pages, nil
+	}
 	if !isBitmapFormat(session.Book.Format) || clampColumns(cols) <= 1 {
 		return pages, nil
 	}
@@ -967,18 +1310,31 @@ func loadSpreadPages(session *render.Session, start, cols int) ([]*render.Native
 	return pages, nil
 }
 
-func (a *App) moveReader(index int) { a.moveReaderAt(index, false) }
+func (a *App) moveReader(index int) { a.moveReaderTarget(index, 0, 0, false, false, "") }
 
 func (a *App) moveReaderAt(index int, landAtEnd bool) {
+	a.moveReaderTarget(index, 0, 0, false, landAtEnd, "")
+}
+
+func (a *App) moveReaderSearch(index int, query string) {
+	a.moveReaderTarget(index, 0, 0, false, false, query)
+}
+
+func (a *App) moveReaderTarget(index, block, offset int, hasBlock, landAtEnd bool, query string) {
 	if a.busy || a.reader == nil {
 		return
 	}
 	session := a.reader
-	a.busy, a.status = true, a.bgm().StatusSavingProgress()
 	if index < 0 || index >= session.Count {
-		a.busy = false
 		return
 	}
+	if a.window == nil {
+		a.landAtEnd = landAtEnd
+		a.pendingNav = &pendingNavigation{index: index, block: block, offset: offset, hasBlock: hasBlock, query: query}
+		a.status = a.bgm().StatusSavingProgress()
+		return
+	}
+	a.busy, a.status = true, a.bgm().StatusSavingProgress()
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
@@ -1004,8 +1360,20 @@ func (a *App) moveReaderAt(index int, landAtEnd bool) {
 				a.status = a.bgm().StatusPageLoadFailed(pageErr.Error())
 				return
 			}
-			a.landAtEnd = landAtEnd
-			a.setNativePages(pages, index)
+			if hasBlock || query != "" {
+				a.applyNavigationTarget(pages, index, "", nil, block, offset, hasBlock, query)
+				if landAtEnd {
+					a.landAtEnd = true
+				}
+			} else {
+				a.landAtEnd = landAtEnd
+				a.readerScroll = ui.ScrollState{}
+				a.hasLandBlock = false
+				a.retryLandBlock = 0
+				a.hasPendingSpread = false
+				a.hasPendingScroll = false
+				a.setNativePages(pages, index)
+			}
 			a.status = a.bgm().StatusReaderLoaded()
 		})
 	}()
@@ -1019,8 +1387,44 @@ func (a *App) togglePanel(name string) {
 	}
 }
 
+func (a *App) jumpLocator(loc core.Locator, query string) {
+	if a.busy || a.reader == nil {
+		return
+	}
+	index, block, off, hasBlock := a.locatorTarget(loc)
+	a.pushReaderHistory()
+	a.navigateReaderTarget(index, "", block, off, hasBlock, query, nil)
+}
+
+func (a *App) locatorTarget(loc core.Locator) (index, block, offset int, hasBlock bool) {
+	session := a.reader
+	if session == nil {
+		return 0, 0, 0, false
+	}
+	index = markIndex(loc)
+	if strings.TrimSpace(loc.CFI) != "" {
+		if spine, b, off, err := session.Resolve(loc.CFI); err == nil {
+			return spine, b, off, true
+		}
+	}
+	return index, 0, 0, false
+}
+
+func (a *App) jumpReaderLocator(loc core.Locator, fragment string) {
+	if a.busy || a.reader == nil {
+		return
+	}
+	index, block, off, hasBlock := a.locatorTarget(loc)
+	a.pushReaderHistory()
+	if strings.TrimSpace(fragment) != "" {
+		a.navigateReaderTarget(index, fragment, 0, 0, false, "", nil)
+		return
+	}
+	a.navigateReaderTarget(index, "", block, off, hasBlock, "", nil)
+}
+
 func markIndex(loc core.Locator) int {
-	if loc.Kind == "pdf" {
+	if loc.Kind == "pdf" || loc.Kind == "cbz" || loc.Kind == "cbr" {
 		return loc.Page
 	}
 	return loc.SpineIndex
@@ -1055,7 +1459,7 @@ func (a *App) addBookmark() {
 	position := session.Position()
 	unit := unitFor(session.Book.Format, m)
 	label := m.ReaderBookmarkDefaultLabel(unit, position+1)
-	loc := session.Locator()
+	loc := a.currentLocator()
 	a.busy, a.status = true, m.StatusSavingBookmark()
 	a.jobs.Add(1)
 	go func() {
@@ -1140,6 +1544,7 @@ func (a *App) searchBook() {
 				return
 			}
 			a.bookHits = filtered
+			a.bookSearchQuery = query
 			a.status = a.bgm().StatusBookSearchCount(len(filtered))
 		})
 	}()
@@ -1177,6 +1582,7 @@ func (a *App) summarizeToNote() {
 	}
 	cfg := ai.Config{BaseURL: a.aiBase, Model: a.aiModel, SummaryModel: a.aiSummary, APIKey: a.aiKey, EmbedModel: a.aiEmbed}
 	chunkID := strconv.Itoa(session.Position())
+	loc := a.currentLocator()
 	a.busy, a.aiBusy = true, true
 	a.status = a.bgm().StatusAISummarizing()
 	a.jobs.Add(1)
@@ -1194,7 +1600,7 @@ func (a *App) summarizeToNote() {
 		if err == nil {
 			ann := core.Annotation{
 				BookID:  session.Book.ID,
-				Locator: session.Locator(),
+				Locator: loc,
 				Color:   "blue",
 				Note:    summary.Markdown(),
 				Source:  "ai",
@@ -1245,7 +1651,9 @@ func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
 	if currentOnly && strings.TrimSpace(a.aiSummary) != "" {
 		cfg.Model = strings.TrimSpace(a.aiSummary)
 	}
-	chunkID := strconv.Itoa(session.Position())
+	position := session.Position()
+	chunkID := strconv.Itoa(position)
+	baseLocation := a.currentLocator()
 	a.busy, a.aiBusy = true, true
 	a.jobs.Add(1)
 	go func() {
@@ -1256,6 +1664,13 @@ func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
 			contextText, citations = a.currentSectionContext(session.Book.ID, chunkID)
 		} else {
 			contextText, citations = a.retrieveContext(session.Book.ID, chunkID, question, cfg)
+		}
+		if baseLocation.CFI != "" {
+			for i := range citations {
+				if citations[i].ChunkID == chunkID {
+					citations[i].CFI = baseLocation.CFI
+				}
+			}
 		}
 		var err error
 		convID := a.convID
@@ -1437,7 +1852,7 @@ func (a *App) addNote() {
 	}
 	ann := core.Annotation{
 		BookID:  session.Book.ID,
-		Locator: session.Locator(),
+		Locator: a.currentLocator(),
 		Color:   a.noteColor,
 		Note:    strings.TrimSpace(a.draftNote),
 	}
@@ -1648,10 +2063,11 @@ func (a *App) setFontSize(px float64) {
 	a.fontSizeDraftFor = px
 	a.fontSlider = px
 	a.styleN++
-	css := render.ReaderCSS(a.scale, a.theme, a.font, a.leading, a.vertical)
+	css := render.ReaderCSS(a.scale, a.theme, a.font, a.leading, a.writingMode == "vertical")
 	if a.reader != nil {
 		a.reader.SetCSS(css)
 		a.reader.SetZoom(a.scale)
+		a.reader.SetReaderColors(a.theme, a.lastReaderBg, a.lastReaderFg, a.publisherStyles)
 	}
 	if a.storage != nil {
 		scale := a.scale
@@ -1665,7 +2081,8 @@ func (a *App) setFontSize(px float64) {
 	}
 }
 
-func (a *App) changeStyle(scale float64, theme, font string, leading float64, vertical bool) {
+func (a *App) changeStyle(scale float64, theme, font string, leading float64) {
+	prevTheme := a.theme
 	prevScale := a.scale
 	a.scale = clampFontScale(scale)
 	if a.scale != prevScale && a.reader != nil && isBitmapFormat(a.reader.Book.Format) {
@@ -1679,14 +2096,21 @@ func (a *App) changeStyle(scale float64, theme, font string, leading float64, ve
 	a.theme = theme
 	a.font = font
 	a.leading = leading
-	a.vertical = vertical
 	a.styleN++
-	css := render.ReaderCSS(a.scale, a.theme, a.font, a.leading, a.vertical)
+	css := render.ReaderCSS(a.scale, a.theme, a.font, a.leading, a.writingMode == "vertical")
 	if a.reader != nil {
 		a.reader.SetCSS(css)
 		a.reader.SetZoom(a.scale)
+		if theme != prevTheme {
+			a.reader.SetReaderColors(a.theme, "", "", a.publisherStyles)
+		} else {
+			a.reader.SetReaderColors(a.theme, a.lastReaderBg, a.lastReaderFg, a.publisherStyles)
+		}
 	}
 	a.reloadNativePage()
+	if theme != prevTheme {
+		a.reloadFlowablePage()
+	}
 	scale, theme, font, leading = a.scale, a.theme, a.font, a.leading
 	if a.storage == nil {
 		return
@@ -1701,13 +2125,70 @@ func (a *App) changeStyle(scale float64, theme, font string, leading float64, ve
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.theme", theme)
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.font", font)
 		_ = a.storage.SetSyncedSetting(a.ctx, "reader.line_height", strconv.FormatFloat(leading, 'g', -1, 64))
-		v := "0"
-		if a.vertical {
-			v = "1"
-		}
-		_ = a.storage.SetSyncedSetting(a.ctx, "reader.vertical", v)
 		a.kickSync()
 	}()
+}
+
+// setPublisherStyles toggles book foreground/background colors locally. The
+// preference is stored with SetSetting (not synced) and immediately rebuilds
+// the current reflowable page so contrast-filtered colors take effect.
+func (a *App) setPublisherStyles(on bool) {
+	if a.publisherStyles == on {
+		return
+	}
+	a.publisherStyles = on
+	if a.storage != nil {
+		v := "0"
+		if on {
+			v = "1"
+		}
+		_ = a.storage.SetSetting(a.ctx, "reader.publisher_styles", v)
+	}
+	if a.reader != nil {
+		a.reader.SetReaderColors(a.theme, a.lastReaderBg, a.lastReaderFg, on)
+		a.styleN++
+		a.reloadFlowablePage()
+	}
+}
+
+// setPublisherFonts toggles embedded/book font usage locally. The
+// preference is stored with SetSetting (not synced) and rebuilds the
+// current reflowable page so NativeBlock/NativeSpan families are resolved
+// again.
+func (a *App) setPublisherFonts(on bool) {
+	if a.publisherFonts == on {
+		return
+	}
+	a.publisherFonts = on
+	if a.storage != nil {
+		v := "0"
+		if on {
+			v = "1"
+		}
+		_ = a.storage.SetSetting(a.ctx, "reader.publisher_fonts", v)
+	}
+	if a.reader != nil {
+		a.reader.SetPublisherFonts(on)
+		a.styleN++
+		a.reloadFlowablePage()
+	}
+}
+
+// reloadFlowablePage rebuilds the current text-format page synchronously after
+// color policy or theme changes. Bitmap pages are handled by reloadNativePage.
+func (a *App) reloadFlowablePage() {
+	session := a.reader
+	if session == nil || isBitmapFormat(session.Book.Format) || a.busy {
+		return
+	}
+	pos := session.Position()
+	pages, err := loadSpreadPages(session, pos, a.columns)
+	if err != nil {
+		return
+	}
+	savedSpread := a.spreadIdx
+	a.setNativePages(pages, pos)
+	a.spreadIdx = savedSpread
 }
 
 func (a *App) setColumns(n int) {
@@ -1735,7 +2216,14 @@ func (a *App) setColumns(n int) {
 }
 
 func (a *App) closeBook() {
+	a.stopReadAloud()
+	a.stopAllMedia()
+	a.flushProgress()
+	readerSession := a.reader
 	session := a.active.Swap(nil)
+	if session == nil {
+		session = readerSession
+	}
 	a.reader = nil
 	a.panel = ""
 	a.sliderFor, a.sliderPos = -1, 0
@@ -1743,6 +2231,7 @@ func (a *App) closeBook() {
 	a.notes = nil
 	a.draftNote, a.noteColor, a.editNoteID = "", "", ""
 	a.bookQuery, a.bookHits, a.bookSearch = "", nil, false
+	a.bookSearchQuery = ""
 	a.convID, a.chat, a.aiQuestion, a.aiBusy = "", nil, "", false
 	a.page = render.NativePage{}
 	a.pageImage = nil
@@ -1754,7 +2243,32 @@ func (a *App) closeBook() {
 	a.landAtEnd = false
 	a.pageCache = pagePaginationCache{}
 	a.blockImages = nil
+	a.readerScroll = ui.ScrollState{}
+	a.readerHistory = nil
+	a.pendingNav = nil
+	a.hasLandBlock = false
+	a.pendingLandOffset = 0
+	a.retryLandBlock = 0
+	a.retryLandOffset = 0
+	a.hasPendingSpread = false
+	a.hasPendingScroll = false
+	a.hasReaderAnchor = false
+	a.readerBlock, a.readerOffset = 0, 0
+	a.hasLayoutKey = false
+	a.lastLayoutKey = layoutKey{}
+	a.flowCache = flowLayoutCache{}
+	a.hasLastScrollAnchor = false
+	a.preserveLandAnchor = false
+	a.lastScrollAnchor = 0
+	a.hasSavedAnchor = false
+	a.progressDirty = false
+	a.lastProgressWrite = time.Time{}
+	a.footnoteOpen = false
+	a.footnoteBlocks = nil
+	a.footnoteTitle = ""
 	a.settingsOpen = false
+	a.lastReaderBg = ""
+	a.lastReaderFg = ""
 	a.refreshShelfData()
 	a.status = ""
 	if session != nil {
@@ -1764,6 +2278,17 @@ func (a *App) closeBook() {
 
 func (a *App) releaseSession(session *render.Session) {
 	a.busy = true
+	if a.window == nil {
+		err := session.Close()
+		a.busy = false
+		if a.status == "" {
+			a.status = a.bgm().StatusReturnedToShelf()
+		}
+		if err != nil {
+			a.status = a.bgm().StatusCloseReaderFailed(err.Error())
+		}
+		return
+	}
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
@@ -1873,7 +2398,12 @@ func (a *App) applySyncedStyle() {
 	if a.reader == nil {
 		return
 	}
-	scale, fontSize, theme, font, leading, vertical, columns := a.scale, a.resolvedFontSize(), a.theme, a.font, a.leading, a.vertical, clampColumns(a.columns)
+	prevTheme := a.theme
+	prevWritingMode := normalizeWritingModePref(a.writingMode)
+	prevFixedFit := a.fixedFitMode()
+	scale, fontSize, theme, font, leading, columns := a.scale, a.resolvedFontSize(), a.theme, a.font, a.leading, clampColumns(a.columns)
+	writingMode := prevWritingMode
+	fixedFit := prevFixedFit
 	if v, err := a.storage.Setting(a.ctx, "reader.font_size"); err == nil {
 		if px, perr := strconv.ParseFloat(v, 64); perr == nil && px >= 12 && px <= 36 {
 			fontSize = clampFontSize(px)
@@ -1896,26 +2426,38 @@ func (a *App) applySyncedStyle() {
 			leading = f
 		}
 	}
-	if v, err := a.storage.Setting(a.ctx, "reader.vertical"); err == nil {
-		vertical = v == "1"
+	if v, ok := loadWritingModePref(a.ctx, a.storage); ok {
+		writingMode = v
 	}
 	if v, err := a.storage.Setting(a.ctx, "reader.columns"); err == nil {
 		if c, perr := strconv.Atoi(v); perr == nil {
 			columns = clampColumns(c)
 		}
 	}
-	if scale == a.scale && fontSize == a.resolvedFontSize() && theme == a.theme && font == a.font && leading == a.leading && vertical == a.vertical && columns == clampColumns(a.columns) {
+	if v, err := a.storage.Setting(a.ctx, "reader.fixed_fit"); err == nil {
+		fixedFit = normalizeFixedFit(v)
+	}
+	if scale == a.scale && fontSize == a.resolvedFontSize() && theme == a.theme && font == a.font && leading == a.leading && writingMode == prevWritingMode && columns == clampColumns(a.columns) && fixedFit == prevFixedFit {
 		return
 	}
-	a.scale, a.fontSize, a.theme, a.font, a.leading, a.vertical, a.columns = scale, fontSize, theme, font, leading, vertical, columns
+	a.scale, a.fontSize, a.theme, a.font, a.leading, a.writingMode, a.columns = scale, fontSize, theme, font, leading, writingMode, columns
+	a.fixedFit = fixedFit
 	a.fontSizeDraft = formatFontSize(fontSize)
 	a.fontSizeDraftFor = fontSize
 	a.fontSlider = fontSize
 	a.styleN++
-	css := render.ReaderCSS(scale, theme, font, leading, vertical)
+	css := render.ReaderCSS(scale, theme, font, leading, writingMode == "vertical")
 	a.reader.SetCSS(css)
 	a.reader.SetZoom(scale)
+	if theme != prevTheme {
+		a.reader.SetReaderColors(theme, "", "", a.publisherStyles)
+	} else {
+		a.reader.SetReaderColors(theme, a.lastReaderBg, a.lastReaderFg, a.publisherStyles)
+	}
 	a.reloadNativePage()
+	if theme != prevTheme || writingMode != prevWritingMode || (fixedFit != prevFixedFit && a.page.Fixed != nil) {
+		a.reloadFlowablePage()
+	}
 }
 
 // reloadNativePage re-renders bitmap formats after a style, zoom, or spread change.
@@ -1959,6 +2501,8 @@ func (a *App) setNativePage(page *render.NativePage) {
 func (a *App) setNativePages(pages []*render.NativePage, start int) {
 	a.pageImage = nil
 	a.spreadPages = nil
+	a.fixedPages = nil
+	a.fixedPlan = newFixedSpreadPlan()
 	a.spreadStart = start
 	a.pageGen++
 	a.pageCache.valid = false
@@ -1969,6 +2513,34 @@ func (a *App) setNativePages(pages []*render.NativePage, start int) {
 		a.page = render.NativePage{}
 		a.blockImages = nil
 		return
+	}
+	if pages[0].Fixed != nil {
+		for offset, p := range pages {
+			if p == nil || p.Fixed == nil {
+				continue
+			}
+			model := fixedPageModel{index: start + offset, page: p}
+			if p.Image != nil {
+				model.image = ui.NewBitmap(p.Image)
+				p.Image = nil
+			}
+			model.blockImages = bindBlockImageSources(&p.Blocks)
+			if p.Fixed.Background != nil {
+				model.background = fixedImageSourceFromBlock(p.Fixed.Background)
+			}
+			a.fixedPages = append(a.fixedPages, model)
+			if offset == 0 {
+				a.page = *p
+				a.blockImages = model.blockImages
+				a.pageImage = model.image
+				if model.image != nil {
+					a.spreadPages = []ui.ImageSource{model.image}
+				}
+			}
+		}
+		if len(a.fixedPages) > 0 {
+			return
+		}
 	}
 	for _, p := range pages {
 		if p == nil || p.Image == nil {
@@ -1982,9 +2554,19 @@ func (a *App) setNativePages(pages []*render.NativePage, start int) {
 		a.spreadPages = append(a.spreadPages, src)
 	}
 	page := pages[0]
+	a.blockImages = bindBlockImageSources(&page.Blocks)
+	a.page = *page
+}
+
+// bindBlockImageSources turns decoded block images and SVG blocks into MyGo
+// image sources, clearing the raw payloads on the page blocks.
+func bindBlockImageSources(blocks *[]render.NativeBlock) map[int]ui.ImageSource {
 	var blockImgs map[int]ui.ImageSource
-	for i := range page.Blocks {
-		b := &page.Blocks[i]
+	if blocks == nil {
+		return nil
+	}
+	for i := range *blocks {
+		b := &(*blocks)[i]
 		if b.Kind != "image" {
 			continue
 		}
@@ -2006,8 +2588,7 @@ func (a *App) setNativePages(pages []*render.NativePage, start int) {
 			blockImgs[i] = src
 		}
 	}
-	a.blockImages = blockImgs
-	a.page = *page
+	return blockImgs
 }
 
 // deleteChat removes a conversation thread locally and via sync.

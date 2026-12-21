@@ -159,7 +159,7 @@ func TestTOC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []TOCEntry{{Label: "第一章", Index: 0, Depth: 0}, {Label: "第二节", Index: 1, Depth: 1}}
+		want := []TOCEntry{{Label: "第一章", Index: 0, Depth: 0}, {Label: "第二节", Index: 1, Depth: 1, Fragment: "part"}}
 		if len(book.TOC) != len(want) {
 			t.Fatalf("toc: %+v", book.TOC)
 		}
@@ -196,6 +196,55 @@ func TestTOC(t *testing.T) {
 
 func FuzzOpen(f *testing.F) {
 	f.Add([]byte("not a zip"))
+	f.Add(archiveBytes(fixture()))
+	{
+		files := fixture()
+		files["OPS/content.opf"] = strings.Replace(files["OPS/content.opf"], "</manifest>", `<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest>`, 1)
+		files["OPS/nav.xhtml"] = `<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="chapters/第一章.xhtml#start">第一章</a></li></ol></nav><nav epub:type="landmarks"><ol><li><a epub:type="bodymatter" href="second.xhtml">正文</a></li></ol></nav><nav epub:type="page-list"><ol><li><a href="second.xhtml#p1">1</a></li></ol></nav></body></html>`
+		f.Add(archiveBytes(files))
+	}
+	{
+		files := fixture()
+		files["OPS/content.opf"] = strings.Replace(files["OPS/content.opf"], "</manifest>", `<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>`, 1)
+		files["OPS/content.opf"] = strings.Replace(files["OPS/content.opf"], `<spine>`, `<spine toc="ncx">`, 1)
+		files["OPS/toc.ncx"] = `<ncx><navMap><navPoint><navLabel><text>第一章</text></navLabel><content src="chapters/第一章.xhtml#start"/></navPoint></navMap><pageList><pageTarget type="normal"><navLabel><text>1</text></navLabel><content src="second.xhtml#p1"/></pageTarget></pageList><navList><navTarget><navLabel><text>正文</text></navLabel><content src="second.xhtml"/></navTarget></navList></ncx>`
+		f.Add(archiveBytes(files))
+	}
+	{
+		files := fixture()
+		withOPF(files,
+			`<dc:title id="t1">主标题</dc:title><meta refines="#t1" property="title-type">main</meta><dc:creator id="c1">作者</dc:creator><meta refines="#c1" property="display-seq">1</meta><dc:identifier id="bookid">urn:uuid:123e4567-e89b-12d3-a456-426614174000</dc:identifier><dc:language>zh</dc:language>`,
+			`<item id="one" href="chapters/第一章.xhtml" media-type="application/xhtml+xml"/><item id="two" href="second.xhtml" media-type="application/xhtml+xml"/><item id="font" href="fonts/test.ttf" media-type="font/ttf"/>`,
+			`<itemref idref="one" linear="no"/><itemref idref="two"/>`, "")
+		files["OPS/fonts/test.ttf"] = strings.Repeat("x", 2000)
+		files["META-INF/encryption.xml"] = `<encryption><EncryptedData><EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/><CipherData><CipherReference URI="OPS/fonts/test.ttf"/></CipherData></EncryptedData></encryption>`
+		f.Add(archiveBytes(files))
+	}
+	{
+		files := fixture()
+		files["META-INF/encryption.xml"] = `<encryption><EncryptedData><EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/><CipherData><CipherReference URI="OPS/second.xhtml"/></CipherData></EncryptedData></encryption>`
+		f.Add(archiveBytes(files))
+	}
+	{
+		files := fixture()
+		files["META-INF/rights.xml"] = `<rights/>`
+		f.Add(archiveBytes(files))
+	}
+	{
+		files := fixture()
+		withOPF(files,
+			`<dc:title>标题</dc:title><dc:language>zh</dc:language>`,
+			`<item id="one" href="chapters/第一章.xhtml" media-type="application/xhtml+xml"/><item id="dtb" href="legacy.dtb" media-type="application/x-dtbook+xml" fallback="one"/>`,
+			`<itemref idref="dtb"/>`,
+			`<guide><reference type="bodymatter" title="正文" href="chapters/第一章.xhtml#start"/></guide>`)
+		files["OPS/legacy.dtb"] = `<dtb/>`
+		f.Add(archiveBytes(files))
+	}
+	{
+		files := fixture()
+		files["META-INF/container.xml"] = strings.Repeat("<a>", 300) + strings.Repeat("</a>", 300)
+		f.Add(archiveBytes(files))
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > 1<<20 {
 			t.Skip()

@@ -63,14 +63,79 @@ type pageCacheKey struct {
 }
 
 type pageFragment struct {
-	block   render.NativeBlock
-	origIdx int
-	cont    bool
-	hasMore bool
+	block     render.NativeBlock
+	origIdx   int
+	cont      bool
+	hasMore   bool
+	runeStart int // rune offset of this fragment within the original block
+	runeEnd   int // exclusive rune end within the original block
 }
 
 type pageColumn struct {
 	items []pageFragment
+}
+
+func blockPlainString(block render.NativeBlock) string {
+	if len(block.Spans) > 0 {
+		return spansPlainText(block.Spans)
+	}
+	return block.Text
+}
+
+func blockRuneLen(block render.NativeBlock) int {
+	return u16TextRuneCount(blockPlainString(block))
+}
+
+func u16Width(r rune) int {
+	if r > 0xFFFF {
+		return 2
+	}
+	return 1
+}
+
+func u16TextRuneCount(s string) int {
+	n := 0
+	for range s {
+		n++
+	}
+	return n
+}
+
+// runeOffsetAtUTF16 converts a UTF-16 code unit offset in s to a rune index.
+func runeOffsetAtUTF16(s string, u16 int) int {
+	if u16 <= 0 {
+		return 0
+	}
+	units, runes := 0, 0
+	for _, r := range s {
+		w := u16Width(r)
+		if units+w > u16 {
+			return runes
+		}
+		units += w
+		runes++
+	}
+	return runes
+}
+
+func tableRowRuneOffsets(rows [][]string) (starts, ends []int) {
+	starts = make([]int, len(rows))
+	ends = make([]int, len(rows))
+	pos := 0
+	for i, row := range rows {
+		if i > 0 {
+			pos++ // newline separator
+		}
+		starts[i] = pos
+		for j, cell := range row {
+			if j > 0 {
+				pos += 3 // " | "
+			}
+			pos += u16TextRuneCount(cell)
+		}
+		ends[i] = pos
+	}
+	return starts, ends
 }
 
 type pagePaginationCache struct {
@@ -98,6 +163,7 @@ func headingFactor(block render.NativeBlock) float32 {
 }
 
 func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, leading, colW float32) (f ui.Font, insetX, padTop, padBot float32, useRich bool) {
+	family = effectiveBlockFamily(block, family)
 	padTop = block.MarginTop
 	padBot = block.MarginBottom
 	if cont {
@@ -163,8 +229,12 @@ func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, 
 		padBot = 0
 		useRich = len(block.Spans) > 0
 	case "code":
+		codeFamily := nativeFontFamily("mono")
+		if block.FontFamily != "" {
+			codeFamily = block.FontFamily
+		}
 		f = ui.Font{
-			Family:     nativeFontFamily("mono"),
+			Family:     codeFamily,
 			Size:       base * 0.82,
 			LineHeight: 1.55,
 		}
@@ -197,7 +267,7 @@ func shapeBlock(block render.NativeBlock, cont bool, family string, base, leadin
 	textW := max(float32(40), colW-insetX)
 	var layout *ui.TextLayout
 	if useRich && block.Kind != "code" {
-		spans := buildUISpansFor(block, f.Size, fg, accent, cont)
+		spans, _ := buildUISpansWithFamily(block, f.Family, f.Size, fg, accent, cont, true)
 		layout = ui.ShapeRichText(spans, f, textW)
 	} else {
 		layout = ui.ShapeText(block.Text, f, textW)
@@ -246,6 +316,12 @@ func sliceSpansUTF16(spans []render.NativeSpan, startU16, endU16 int) []render.N
 		if bHi > bLo {
 			ns := s
 			ns.Text = s.Text[bLo:bHi]
+			if len(ns.Ruby) > 0 && (lo > 0 || hi < slen) {
+				ns.Ruby = nil
+			}
+			if ns.Math != nil && (lo > 0 || hi < slen) {
+				ns.Math = nil
+			}
 			out = append(out, ns)
 		}
 		pos = sEnd
@@ -461,6 +537,9 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 		}
 	}
 	addItem := func(frag pageFragment, h float32) {
+		if frag.origIdx >= 0 && frag.origIdx < len(blocks) && frag.runeStart == 0 && frag.runeEnd == 0 {
+			frag.runeEnd = blockRuneLen(blocks[frag.origIdx])
+		}
 		if len(cur.items) > 0 {
 			usedY += blockGap
 		}
@@ -528,6 +607,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 				continue
 			}
 			// Split tall table across columns at row boundaries.
+			rowStartOffsets, rowEndOffsets := tableRowRuneOffsets(orig.Rows)
 			rStart := 0
 			for rStart < len(orig.Rows) {
 				avail := rem() - 2
@@ -550,12 +630,34 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 				if rStart > 0 {
 					sub.HeaderRows = 0
 				}
-				addItem(pageFragment{block: sub, origIdx: i, cont: rStart > 0, hasMore: rEnd < len(orig.Rows)}, acc+2)
+				addItem(pageFragment{
+					block:     sub,
+					origIdx:   i,
+					cont:      rStart > 0,
+					hasMore:   rEnd < len(orig.Rows),
+					runeStart: rowStartOffsets[rStart],
+					runeEnd:   rowEndOffsets[rEnd-1],
+				}, acc+2)
 				rStart = rEnd
 				if rStart < len(orig.Rows) {
 					flush()
 				}
 			}
+
+		case "math", "audio", "video":
+			var h float32
+			switch orig.Kind {
+			case "math":
+				h = mathBlockHeight(orig, family, base)
+			case "audio":
+				h = max(float32(88), base*4.8) + max(float32(8), orig.MarginTop) + max(float32(8), orig.MarginBottom)
+			default:
+				h = base*17 + 24 + max(float32(8), orig.MarginTop) + max(float32(8), orig.MarginBottom)
+			}
+			if len(cur.items) > 0 && h > rem() {
+				flush()
+			}
+			addItem(pageFragment{block: orig, origIdx: i}, h)
 
 		case "heading":
 			layout, padTop, padBot, _ := shapeBlock(orig, false, family, base, leading, colW, fg, accent)
@@ -576,6 +678,10 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 			// Paragraph, caption, quote, list, code: line-exact splitting across columns.
 			frag := orig
 			cont := false
+			origText := blockPlainString(orig)
+			origRunes := u16TextRuneCount(origText)
+			fragOriginU16 := 0
+			fragRuneStart := 0
 			splittable := orig.Kind == "paragraph" || orig.Kind == "quote" || orig.Kind == "list" || orig.Kind == "code"
 			for {
 				layout, padTop, padBot, _ := shapeBlock(frag, cont, family, base, leading, colW, fg, accent)
@@ -584,7 +690,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 				avail := rem()
 
 				if totalH <= avail+0.5 {
-					addItem(pageFragment{block: frag, origIdx: i, cont: cont}, totalH)
+					addItem(pageFragment{block: frag, origIdx: i, cont: cont, runeStart: fragRuneStart, runeEnd: origRunes}, totalH)
 					break
 				}
 				if !splittable {
@@ -592,7 +698,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 						flush()
 						continue
 					}
-					addItem(pageFragment{block: frag, origIdx: i, cont: cont}, totalH)
+					addItem(pageFragment{block: frag, origIdx: i, cont: cont, runeStart: fragRuneStart, runeEnd: origRunes}, totalH)
 					break
 				}
 
@@ -602,7 +708,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 						flush()
 						continue
 					}
-					addItem(pageFragment{block: frag, origIdx: i, cont: cont}, totalH)
+					addItem(pageFragment{block: frag, origIdx: i, cont: cont, runeStart: fragRuneStart, runeEnd: origRunes}, totalH)
 					break
 				}
 
@@ -627,7 +733,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 					fitCount = 1
 				}
 				if fitCount >= len(lines) {
-					addItem(pageFragment{block: frag, origIdx: i, cont: cont}, totalH)
+					addItem(pageFragment{block: frag, origIdx: i, cont: cont, runeStart: fragRuneStart, runeEnd: origRunes}, totalH)
 					break
 				}
 
@@ -639,17 +745,42 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 						flush()
 						continue
 					}
-					addItem(pageFragment{block: frag, origIdx: i, cont: cont}, totalH)
+					addItem(pageFragment{block: frag, origIdx: i, cont: cont, runeStart: fragRuneStart, runeEnd: origRunes}, totalH)
 					break
+				}
+				indent := blockIndentU16(frag, cont)
+				rawHead := max(0, headEnd-indent)
+				rawTail := max(0, tailStart-indent)
+				headAbsEnd := fragOriginU16 + rawHead
+				tailAbsStart := fragOriginU16 + rawTail
+				headRuneEnd := runeOffsetAtUTF16(origText, headAbsEnd)
+				tailRuneStart := runeOffsetAtUTF16(origText, tailAbsStart)
+				if headRuneEnd <= fragRuneStart {
+					headRuneEnd = min(origRunes, fragRuneStart+1)
+				}
+				if tailRuneStart < headRuneEnd {
+					tailRuneStart = headRuneEnd
+				}
+				if tailRuneStart > origRunes {
+					tailRuneStart = origRunes
 				}
 				headH := padTop + lines[fitCount-1].Rect.Y + lines[fitCount-1].Rect.H
 				if frag.Kind == "code" {
 					headH += padBot
 				}
-				addItem(pageFragment{block: head, origIdx: i, cont: cont, hasMore: true}, headH)
+				addItem(pageFragment{
+					block:     head,
+					origIdx:   i,
+					cont:      cont,
+					hasMore:   true,
+					runeStart: fragRuneStart,
+					runeEnd:   headRuneEnd,
+				}, headH)
 				flush()
 				frag = tail
 				cont = true
+				fragOriginU16 = tailAbsStart
+				fragRuneStart = tailRuneStart
 			}
 		}
 	}

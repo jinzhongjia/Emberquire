@@ -26,120 +26,172 @@ import (
 )
 
 type App struct {
-	storage      *store.Store
-	library      *library.Library
-	books        []core.Book
-	covers       map[string]ui.ImageSource
-	query        string
-	status       string
-	busy         bool
-	urlOpen      bool
-	newShelfOpen bool
-	settingsOpen bool
-	confirm      confirmModal
-	window       *mygo.Window
-	grid         ui.GridState
-	reader       *render.Session
-	page         render.NativePage
-	pageImage    ui.ImageSource
-	spreadPages  []ui.ImageSource
-	spreadStart  int
-	blockImages  map[int]ui.ImageSource
-	columns      int
-	spreadIdx    int
-	spreadTotal  int
-	lastEffCols  int
-	landAtEnd    bool
-	pageGen      int
-	pageCache    pagePaginationCache
-	panel        string
-	marks        []core.Bookmark
-	notes        []core.Annotation
-	hideAINotes  bool
-	shelves      []core.Shelf
-	shelfByBook  map[string]string // bookID → shelfID (first membership)
-	shelfFilter  string            // ""=all, "-"=unshelved, "reading"=在读, else shelfID
-	progressBy   map[string]float64
-	progressAt   map[string]int64
-	markCounts   map[string][2]int
-	sortBy       string // ""=added, "recent"=last read, "title", "author", "progress"
-	formatFilter string // ""=all, else e.g. "epub"
-	statsOpen    bool
-	statsLoading bool
-	stats        []core.ReadingStat
-	statsTotal   int64
-	statsWeek    int64
-	lastSync     string
-	newShelf     string
-	urlDraft     string
-	tagsBy       map[string][]string // bookID → tag names
-	tagNames     []string
-	tagBook      string // book currently receiving a tag
-	renameShelf  string // shelf currently being renamed
-	shelfDraft   string
-	editBook     string // book whose metadata is being edited
-	editTitle    string
-	editAuthor   string
-	tagDraft     string
-	draftNote    string
-	editMark     string
-	markDraft    string
-	noteColor    string
-	editNoteID   string
-	bookQuery    string
-	bookHits     []core.SearchHit
-	bookSearch   bool
-	aiBase       string
-	aiLive       string
-	streamMu     sync.Mutex
-	streamText   string
-	aiModel      string
-	aiEmbed      string
-	aiSummary    string
-	aiKey        string
-	aiQuestion   string
-	aiBusy       bool
-	convID       string
-	convos       []core.Conversation
-	chat         []core.Message
-	hits         []core.SearchHit
-	search       bool
-	client       *esync.Client
-	engine       atomic.Pointer[esync.Engine]
-	syncCancel   context.CancelFunc
-	screen       string
-	account      string
-	devices      []esync.Device
-	uploadBooks  bool
-	accessToken  string
-	refreshToken string
-	syncServer   string
-	syncEmail    string
-	syncCode     string
-	codeSent     bool
-	syncKey      *esync.Key
-	e2eeChecked  bool
-	e2eeEnabled  bool
-	passphrase       string
-	scale            float64
-	fontSize         float64
-	fontSizeDraft    string
-	fontSizeDraftFor float64
-	fontSlider       float64
-	font             string
-	leading      float64
-	vertical     bool
-	sliderFor    int
-	sliderPos    float64
-	theme        string
-	appTheme     string
-	appAccent    string
-	lang         string
-	styleN       int
-	active       atomic.Pointer[render.Session]
-	ctx          context.Context
-	cancel       context.CancelFunc
-	jobs         sync.WaitGroup
+	storage             *store.Store
+	library             *library.Library
+	books               []core.Book
+	covers              map[string]ui.ImageSource
+	query               string
+	status              string
+	busy                bool
+	urlOpen             bool
+	newShelfOpen        bool
+	settingsOpen        bool
+	confirm             confirmModal
+	window              *mygo.Window
+	grid                ui.GridState
+	reader              *render.Session
+	page                render.NativePage
+	pageImage           ui.ImageSource
+	spreadPages         []ui.ImageSource
+	spreadStart         int
+	blockImages         map[int]ui.ImageSource
+	columns             int
+	spreadIdx           int
+	spreadTotal         int
+	lastEffCols         int
+	fixedFit            string // local fixed-layout zoom: "page" or "width"
+	fixedPages          []fixedPageModel
+	fixedPlan           fixedSpreadPlan
+	fixedLandscape      bool
+	landAtEnd           bool
+	pageGen             int
+	pageCache           pagePaginationCache
+	verticalCache       verticalLayoutCache
+	readerScroll        ui.ScrollState
+	readerHistory       []readerLocation
+	pendingNav          *pendingNavigation
+	pendingLandBlock    int
+	pendingLandOffset   int
+	hasLandBlock        bool
+	retryLandBlock      int
+	retryLandOffset     int
+	pendingSpread       int
+	hasPendingSpread    bool
+	pendingScrollY      float32
+	hasPendingScroll    bool
+	readerBlock         int
+	readerOffset        int
+	hasReaderAnchor     bool
+	lastLayoutKey       layoutKey
+	hasLayoutKey        bool
+	lastScrollAnchor    float32
+	hasLastScrollAnchor bool
+	preserveLandAnchor  bool
+	lastProgressWrite   time.Time
+	progressDirty       bool
+	hasSavedAnchor      bool
+	savedAnchorBlock    int
+	savedAnchorOffset   int
+	flowCache           flowLayoutCache
+	footnoteOpen        bool
+	footnoteBlocks      []render.NativeBlock
+	footnoteTitle       string
+	panel               string
+	marks               []core.Bookmark
+	notes               []core.Annotation
+	hideAINotes         bool
+	shelves             []core.Shelf
+	shelfByBook         map[string]string // bookID → shelfID (first membership)
+	shelfFilter         string            // ""=all, "-"=unshelved, "reading"=在读, else shelfID
+	progressBy          map[string]float64
+	progressAt          map[string]int64
+	markCounts          map[string][2]int
+	sortBy              string // ""=added, "recent"=last read, "title", "author", "progress"
+	formatFilter        string // ""=all, else e.g. "epub"
+	statsOpen           bool
+	statsLoading        bool
+	stats               []core.ReadingStat
+	statsTotal          int64
+	statsWeek           int64
+	lastSync            string
+	newShelf            string
+	urlDraft            string
+	tagsBy              map[string][]string // bookID → tag names
+	tagNames            []string
+	tagBook             string // book currently receiving a tag
+	renameShelf         string // shelf currently being renamed
+	shelfDraft          string
+	editBook            string // book whose metadata is being edited
+	editTitle           string
+	editAuthor          string
+	tagDraft            string
+	draftNote           string
+	editMark            string
+	markDraft           string
+	noteColor           string
+	editNoteID          string
+	bookQuery           string
+	bookSearchQuery     string
+	bookHits            []core.SearchHit
+	bookSearch          bool
+	aiBase              string
+	aiLive              string
+	streamMu            sync.Mutex
+	streamText          string
+	aiModel             string
+	aiEmbed             string
+	aiSummary           string
+	aiKey               string
+	aiQuestion          string
+	aiBusy              bool
+	convID              string
+	convos              []core.Conversation
+	chat                []core.Message
+	hits                []core.SearchHit
+	search              bool
+	client              *esync.Client
+	engine              atomic.Pointer[esync.Engine]
+	syncCancel          context.CancelFunc
+	screen              string
+	account             string
+	devices             []esync.Device
+	uploadBooks         bool
+	accessToken         string
+	refreshToken        string
+	syncServer          string
+	syncEmail           string
+	syncCode            string
+	codeSent            bool
+	syncKey             *esync.Key
+	e2eeChecked         bool
+	e2eeEnabled         bool
+	passphrase          string
+	scale               float64
+	fontSize            float64
+	fontSizeDraft       string
+	fontSizeDraftFor    float64
+	fontSlider          float64
+	font                string
+	leading             float64
+	writingMode         string
+	publisherStyles     bool
+	publisherFonts      bool
+	lastReaderBg        string
+	lastReaderFg        string
+	sliderFor           int
+	sliderPos           float64
+	sliderRTL           bool
+	theme               string
+	appTheme            string
+	appAccent           string
+	lang                string
+	styleN              int
+	mediaStates         map[string]*mediaBlockState
+	audioEngine         audioBackend
+	openVideo           func(string) (videoHandle, error)
+	readAloud           *readAloudController
+	readAloudBlock      int
+	readAloudChapter    int
+	readAloudErr        string
+	infoBook            string
+	infoOpen            bool
+	infoLoading         bool
+	infoData            *core.BookInfo
+	infoErr             string
+	active              atomic.Pointer[render.Session]
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	jobs                sync.WaitGroup
 }
 
 func New(storage *store.Store, lib *library.Library) (*App, error) {
@@ -148,7 +200,7 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, fontSize: 18, columns: 1}
+	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, fontSize: 18, columns: 1, writingMode: "auto", publisherFonts: true, fixedFit: "page"}
 	if value, err := storage.Setting(ctx, "reader.font_size"); err == nil {
 		if px, perr := strconv.ParseFloat(value, 64); perr == nil && px >= 12 && px <= 36 {
 			a.fontSize = clampFontSize(px)
@@ -165,6 +217,9 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 			a.columns = clampColumns(cols)
 		}
 	}
+	if value, err := storage.Setting(ctx, "reader.fixed_fit"); err == nil {
+		a.fixedFit = normalizeFixedFit(value)
+	}
 	if theme, err := storage.Setting(ctx, "reader.theme"); err == nil {
 		a.theme = theme
 	}
@@ -176,8 +231,14 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 			a.leading = value
 		}
 	}
-	if v, err := storage.Setting(ctx, "reader.vertical"); err == nil {
-		a.vertical = v == "1"
+	if v, ok := loadWritingModePref(ctx, storage); ok {
+		a.writingMode = v
+	}
+	if v, err := storage.Setting(ctx, "reader.publisher_styles"); err == nil {
+		a.publisherStyles = v == "1"
+	}
+	if v, err := storage.Setting(ctx, "reader.publisher_fonts"); err == nil {
+		a.publisherFonts = v != "0"
 	}
 	if sort, err := storage.Setting(ctx, "shelf.sort"); err == nil {
 		a.sortBy = sort
@@ -377,9 +438,24 @@ func (a *App) askConfirm(title, message, confirmText, cancelText string, destruc
 	}
 }
 
+// askConfirmCtx is askConfirm for actions that need the current UI context
+// (for example opening a URL in the system browser).
+func (a *App) askConfirmCtx(title, message, confirmText, cancelText string, destructive bool, onConfirm func(*ui.Context)) {
+	a.confirm = confirmModal{
+		open:         true,
+		title:        title,
+		message:      message,
+		confirmText:  confirmText,
+		cancelText:   cancelText,
+		destructive:  destructive,
+		onConfirmCtx: onConfirm,
+	}
+}
+
 func (a *App) view(c *ui.Context) {
 	systemDark := c.Theme().Dark
 	c.SetTheme(emberTheme(c, a.appTheme, a.appAccent))
+	a.processPendingNavigation()
 	m := a.m(c)
 	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
 		if !a.busy && a.reader == nil {
@@ -388,6 +464,8 @@ func (a *App) view(c *ui.Context) {
 		}
 	})
 	defer renderConfirmDialog(c, &a.confirm, paletteFor(c), m)
+	defer renderFootnoteDialog(c, a, m)
+	defer renderBookInfoDialog(c, a, m)
 	if a.reader != nil {
 		a.readerView(c)
 		return
@@ -859,6 +937,9 @@ func (a *App) view(c *ui.Context) {
 						b := filtered[i]
 						percent := a.progressBy[b.ID]
 						menu := func(menu *ui.Menu) {
+							if menu.Item(m.BookInfoEllipsis()).Chosen() {
+								a.openBookInfo(b.ID)
+							}
 							if menu.Item(m.BookTagsEllipsis()).Chosen() {
 								a.tagBook = b.ID
 								a.tagDraft = ""

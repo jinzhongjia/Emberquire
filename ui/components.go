@@ -208,13 +208,14 @@ func bookCoverCard(c *ui.Context, book core.Book, cover ui.ImageSource, percent 
 // confirmModal holds state for Emberquire's custom MyGo confirmation dialog,
 // replacing native system alert sheets so every dialog matches the app's UI.
 type confirmModal struct {
-	open        bool
-	title       string
-	message     string
-	confirmText string
-	cancelText  string
-	destructive bool
-	onConfirm   func()
+	open         bool
+	title        string
+	message      string
+	confirmText  string
+	cancelText   string
+	destructive  bool
+	onConfirm    func()
+	onConfirmCtx func(*ui.Context)
 }
 
 // renderConfirmDialog draws a compact, authentic macOS alert sheet using
@@ -276,13 +277,19 @@ func renderConfirmDialog(c *ui.Context, m *confirmModal, p applePalette, msg loc
 		renderCancel := func() {
 			m.open = false
 			m.onConfirm = nil
+			m.onConfirmCtx = nil
 		}
 		renderConfirm := func() {
 			fn := m.onConfirm
+			ctxFn := m.onConfirmCtx
 			m.open = false
 			m.onConfirm = nil
+			m.onConfirmCtx = nil
 			if fn != nil {
 				fn()
+			}
+			if ctxFn != nil {
+				ctxFn(c)
 			}
 		}
 
@@ -336,4 +343,3 @@ func renderConfirmDialog(c *ui.Context, m *confirmModal, p applePalette, msg loc
 		})
 	})
 }
-

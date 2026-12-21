@@ -1502,6 +1502,36 @@ func (msgs Messages) ReaderZoom() string {
 	return Catalog.Format(msgs.locale, "readerZoom", nil)
 }
 
+// ReaderFixedFit says "Fixed Layout Fit"
+// in the language the app shows.
+func ReaderFixedFit() string { return In(i18n.Locale()).ReaderFixedFit() }
+
+// ReaderFixedFit says "Fixed Layout Fit"
+// in the language of msgs.
+func (msgs Messages) ReaderFixedFit() string {
+	return Catalog.Format(msgs.locale, "readerFixedFit", nil)
+}
+
+// ReaderFitPage says "Fit Page"
+// in the language the app shows.
+func ReaderFitPage() string { return In(i18n.Locale()).ReaderFitPage() }
+
+// ReaderFitPage says "Fit Page"
+// in the language of msgs.
+func (msgs Messages) ReaderFitPage() string {
+	return Catalog.Format(msgs.locale, "readerFitPage", nil)
+}
+
+// ReaderFitWidth says "Fit Width"
+// in the language the app shows.
+func ReaderFitWidth() string { return In(i18n.Locale()).ReaderFitWidth() }
+
+// ReaderFitWidth says "Fit Width"
+// in the language of msgs.
+func (msgs Messages) ReaderFitWidth() string {
+	return Catalog.Format(msgs.locale, "readerFitWidth", nil)
+}
+
 // ReaderAppearance says "Appearance"
 // in the language the app shows.
 func ReaderAppearance() string { return In(i18n.Locale()).ReaderAppearance() }
@@ -1662,6 +1692,46 @@ func (msgs Messages) ReaderLeadingRelaxed() string {
 	return Catalog.Format(msgs.locale, "readerLeadingRelaxed", nil)
 }
 
+// ReaderPublisherStyles says "Publisher Styles"
+// in the language the app shows.
+func ReaderPublisherStyles() string { return In(i18n.Locale()).ReaderPublisherStyles() }
+
+// ReaderPublisherStyles says "Publisher Styles"
+// in the language of msgs.
+func (msgs Messages) ReaderPublisherStyles() string {
+	return Catalog.Format(msgs.locale, "readerPublisherStyles", nil)
+}
+
+// ReaderPublisherStylesSub says "Use book colors when contrast is sufficient"
+// in the language the app shows.
+func ReaderPublisherStylesSub() string { return In(i18n.Locale()).ReaderPublisherStylesSub() }
+
+// ReaderPublisherStylesSub says "Use book colors when contrast is sufficient"
+// in the language of msgs.
+func (msgs Messages) ReaderPublisherStylesSub() string {
+	return Catalog.Format(msgs.locale, "readerPublisherStylesSub", nil)
+}
+
+// ReaderPublisherFonts says "Use Embedded Fonts"
+// in the language the app shows.
+func ReaderPublisherFonts() string { return In(i18n.Locale()).ReaderPublisherFonts() }
+
+// ReaderPublisherFonts says "Use Embedded Fonts"
+// in the language of msgs.
+func (msgs Messages) ReaderPublisherFonts() string {
+	return Catalog.Format(msgs.locale, "readerPublisherFonts", nil)
+}
+
+// ReaderPublisherFontsSub says "Use fonts embedded in the book when available"
+// in the language the app shows.
+func ReaderPublisherFontsSub() string { return In(i18n.Locale()).ReaderPublisherFontsSub() }
+
+// ReaderPublisherFontsSub says "Use fonts embedded in the book when available"
+// in the language of msgs.
+func (msgs Messages) ReaderPublisherFontsSub() string {
+	return Catalog.Format(msgs.locale, "readerPublisherFontsSub", nil)
+}
+
 // ReaderPageLayout says "Page Layout"
 // in the language the app shows.
 func ReaderPageLayout() string { return In(i18n.Locale()).ReaderPageLayout() }
@@ -1670,6 +1740,46 @@ func ReaderPageLayout() string { return In(i18n.Locale()).ReaderPageLayout() }
 // in the language of msgs.
 func (msgs Messages) ReaderPageLayout() string {
 	return Catalog.Format(msgs.locale, "readerPageLayout", nil)
+}
+
+// ReaderWritingMode says "Writing Mode"
+// in the language the app shows.
+func ReaderWritingMode() string { return In(i18n.Locale()).ReaderWritingMode() }
+
+// ReaderWritingMode says "Writing Mode"
+// in the language of msgs.
+func (msgs Messages) ReaderWritingMode() string {
+	return Catalog.Format(msgs.locale, "readerWritingMode", nil)
+}
+
+// ReaderWritingModeAuto says "Follow Book"
+// in the language the app shows.
+func ReaderWritingModeAuto() string { return In(i18n.Locale()).ReaderWritingModeAuto() }
+
+// ReaderWritingModeAuto says "Follow Book"
+// in the language of msgs.
+func (msgs Messages) ReaderWritingModeAuto() string {
+	return Catalog.Format(msgs.locale, "readerWritingModeAuto", nil)
+}
+
+// ReaderWritingModeHorizontal says "Horizontal"
+// in the language the app shows.
+func ReaderWritingModeHorizontal() string { return In(i18n.Locale()).ReaderWritingModeHorizontal() }
+
+// ReaderWritingModeHorizontal says "Horizontal"
+// in the language of msgs.
+func (msgs Messages) ReaderWritingModeHorizontal() string {
+	return Catalog.Format(msgs.locale, "readerWritingModeHorizontal", nil)
+}
+
+// ReaderWritingModeVertical says "Vertical"
+// in the language the app shows.
+func ReaderWritingModeVertical() string { return In(i18n.Locale()).ReaderWritingModeVertical() }
+
+// ReaderWritingModeVertical says "Vertical"
+// in the language of msgs.
+func (msgs Messages) ReaderWritingModeVertical() string {
+	return Catalog.Format(msgs.locale, "readerWritingModeVertical", nil)
 }
 
 // ReaderCols1 says "1 Page"
@@ -1954,6 +2064,66 @@ func ReaderNext(unit string) string { return In(i18n.Locale()).ReaderNext(unit) 
 // in the language of msgs.
 func (msgs Messages) ReaderNext(unit string) string {
 	return Catalog.Format(msgs.locale, "readerNext", map[string]any{"unit": unit})
+}
+
+// ReaderBack says "Back"
+// in the language the app shows.
+func ReaderBack() string { return In(i18n.Locale()).ReaderBack() }
+
+// ReaderBack says "Back"
+// in the language of msgs.
+func (msgs Messages) ReaderBack() string {
+	return Catalog.Format(msgs.locale, "readerBack", nil)
+}
+
+// ReaderFootnote says "Footnote"
+// in the language the app shows.
+func ReaderFootnote() string { return In(i18n.Locale()).ReaderFootnote() }
+
+// ReaderFootnote says "Footnote"
+// in the language of msgs.
+func (msgs Messages) ReaderFootnote() string {
+	return Catalog.Format(msgs.locale, "readerFootnote", nil)
+}
+
+// ReaderFootnoteEmpty says "Footnote content not found"
+// in the language the app shows.
+func ReaderFootnoteEmpty() string { return In(i18n.Locale()).ReaderFootnoteEmpty() }
+
+// ReaderFootnoteEmpty says "Footnote content not found"
+// in the language of msgs.
+func (msgs Messages) ReaderFootnoteEmpty() string {
+	return Catalog.Format(msgs.locale, "readerFootnoteEmpty", nil)
+}
+
+// ReaderOpenLinkTitle says "Open external link?"
+// in the language the app shows.
+func ReaderOpenLinkTitle() string { return In(i18n.Locale()).ReaderOpenLinkTitle() }
+
+// ReaderOpenLinkTitle says "Open external link?"
+// in the language of msgs.
+func (msgs Messages) ReaderOpenLinkTitle() string {
+	return Catalog.Format(msgs.locale, "readerOpenLinkTitle", nil)
+}
+
+// ReaderOpenLinkMessage says "Open {url} in your browser?"
+// in the language the app shows.
+func ReaderOpenLinkMessage(url string) string { return In(i18n.Locale()).ReaderOpenLinkMessage(url) }
+
+// ReaderOpenLinkMessage says "Open {url} in your browser?"
+// in the language of msgs.
+func (msgs Messages) ReaderOpenLinkMessage(url string) string {
+	return Catalog.Format(msgs.locale, "readerOpenLinkMessage", map[string]any{"url": url})
+}
+
+// ReaderOpenLinkConfirm says "Open"
+// in the language the app shows.
+func ReaderOpenLinkConfirm() string { return In(i18n.Locale()).ReaderOpenLinkConfirm() }
+
+// ReaderOpenLinkConfirm says "Open"
+// in the language of msgs.
+func (msgs Messages) ReaderOpenLinkConfirm() string {
+	return Catalog.Format(msgs.locale, "readerOpenLinkConfirm", nil)
 }
 
 // SettingsTitle says "Settings & Sync"
@@ -3850,4 +4020,906 @@ func WebUploaded(name string) string { return In(i18n.Locale()).WebUploaded(name
 // in the language of msgs.
 func (msgs Messages) WebUploaded(name string) string {
 	return Catalog.Format(msgs.locale, "webUploaded", map[string]any{"name": name})
+}
+
+// MediaAudioLabel says "Audio"
+// in the language the app shows.
+func MediaAudioLabel() string { return In(i18n.Locale()).MediaAudioLabel() }
+
+// MediaAudioLabel says "Audio"
+// in the language of msgs.
+func (msgs Messages) MediaAudioLabel() string {
+	return Catalog.Format(msgs.locale, "mediaAudioLabel", nil)
+}
+
+// MediaVideoLabel says "Video"
+// in the language the app shows.
+func MediaVideoLabel() string { return In(i18n.Locale()).MediaVideoLabel() }
+
+// MediaVideoLabel says "Video"
+// in the language of msgs.
+func (msgs Messages) MediaVideoLabel() string {
+	return Catalog.Format(msgs.locale, "mediaVideoLabel", nil)
+}
+
+// MediaPlay says "Play"
+// in the language the app shows.
+func MediaPlay() string { return In(i18n.Locale()).MediaPlay() }
+
+// MediaPlay says "Play"
+// in the language of msgs.
+func (msgs Messages) MediaPlay() string {
+	return Catalog.Format(msgs.locale, "mediaPlay", nil)
+}
+
+// MediaPause says "Pause"
+// in the language the app shows.
+func MediaPause() string { return In(i18n.Locale()).MediaPause() }
+
+// MediaPause says "Pause"
+// in the language of msgs.
+func (msgs Messages) MediaPause() string {
+	return Catalog.Format(msgs.locale, "mediaPause", nil)
+}
+
+// MediaPosition says "Playback position"
+// in the language the app shows.
+func MediaPosition() string { return In(i18n.Locale()).MediaPosition() }
+
+// MediaPosition says "Playback position"
+// in the language of msgs.
+func (msgs Messages) MediaPosition() string {
+	return Catalog.Format(msgs.locale, "mediaPosition", nil)
+}
+
+// MediaOpenSystem says "Open in system player"
+// in the language the app shows.
+func MediaOpenSystem() string { return In(i18n.Locale()).MediaOpenSystem() }
+
+// MediaOpenSystem says "Open in system player"
+// in the language of msgs.
+func (msgs Messages) MediaOpenSystem() string {
+	return Catalog.Format(msgs.locale, "mediaOpenSystem", nil)
+}
+
+// MediaFallbackUnsupported says "This media format is not supported by the built-in player."
+// in the language the app shows.
+func MediaFallbackUnsupported() string { return In(i18n.Locale()).MediaFallbackUnsupported() }
+
+// MediaFallbackUnsupported says "This media format is not supported by the built-in player."
+// in the language of msgs.
+func (msgs Messages) MediaFallbackUnsupported() string {
+	return Catalog.Format(msgs.locale, "mediaFallbackUnsupported", nil)
+}
+
+// MediaFallbackNoResource says "No playable media resource was found in the book."
+// in the language the app shows.
+func MediaFallbackNoResource() string { return In(i18n.Locale()).MediaFallbackNoResource() }
+
+// MediaFallbackNoResource says "No playable media resource was found in the book."
+// in the language of msgs.
+func (msgs Messages) MediaFallbackNoResource() string {
+	return Catalog.Format(msgs.locale, "mediaFallbackNoResource", nil)
+}
+
+// MediaFallbackOpenFailed says "Unable to open media: {err}"
+// in the language the app shows.
+func MediaFallbackOpenFailed(err string) string {
+	return In(i18n.Locale()).MediaFallbackOpenFailed(err)
+}
+
+// MediaFallbackOpenFailed says "Unable to open media: {err}"
+// in the language of msgs.
+func (msgs Messages) MediaFallbackOpenFailed(err string) string {
+	return Catalog.Format(msgs.locale, "mediaFallbackOpenFailed", map[string]any{"err": err})
+}
+
+// ReaderReadAloud says "Read Aloud"
+// in the language the app shows.
+func ReaderReadAloud() string { return In(i18n.Locale()).ReaderReadAloud() }
+
+// ReaderReadAloud says "Read Aloud"
+// in the language of msgs.
+func (msgs Messages) ReaderReadAloud() string {
+	return Catalog.Format(msgs.locale, "readerReadAloud", nil)
+}
+
+// ReaderStopReadAloud says "Stop Read Aloud"
+// in the language the app shows.
+func ReaderStopReadAloud() string { return In(i18n.Locale()).ReaderStopReadAloud() }
+
+// ReaderStopReadAloud says "Stop Read Aloud"
+// in the language of msgs.
+func (msgs Messages) ReaderStopReadAloud() string {
+	return Catalog.Format(msgs.locale, "readerStopReadAloud", nil)
+}
+
+// ReaderReadAloudEmpty says "This book has no media overlay timeline."
+// in the language the app shows.
+func ReaderReadAloudEmpty() string { return In(i18n.Locale()).ReaderReadAloudEmpty() }
+
+// ReaderReadAloudEmpty says "This book has no media overlay timeline."
+// in the language of msgs.
+func (msgs Messages) ReaderReadAloudEmpty() string {
+	return Catalog.Format(msgs.locale, "readerReadAloudEmpty", nil)
+}
+
+// ReaderReadAloudPlaying says "Read aloud started."
+// in the language the app shows.
+func ReaderReadAloudPlaying() string { return In(i18n.Locale()).ReaderReadAloudPlaying() }
+
+// ReaderReadAloudPlaying says "Read aloud started."
+// in the language of msgs.
+func (msgs Messages) ReaderReadAloudPlaying() string {
+	return Catalog.Format(msgs.locale, "readerReadAloudPlaying", nil)
+}
+
+// ReaderReadAloudStopped says "Read aloud stopped."
+// in the language the app shows.
+func ReaderReadAloudStopped() string { return In(i18n.Locale()).ReaderReadAloudStopped() }
+
+// ReaderReadAloudStopped says "Read aloud stopped."
+// in the language of msgs.
+func (msgs Messages) ReaderReadAloudStopped() string {
+	return Catalog.Format(msgs.locale, "readerReadAloudStopped", nil)
+}
+
+// ReaderReadAloudFailed says "Read aloud failed: {err}"
+// in the language the app shows.
+func ReaderReadAloudFailed(err string) string { return In(i18n.Locale()).ReaderReadAloudFailed(err) }
+
+// ReaderReadAloudFailed says "Read aloud failed: {err}"
+// in the language of msgs.
+func (msgs Messages) ReaderReadAloudFailed(err string) string {
+	return Catalog.Format(msgs.locale, "readerReadAloudFailed", map[string]any{"err": err})
+}
+
+// ReaderReadAloudProgress says "Read aloud {current} / {total}"
+// in the language the app shows.
+func ReaderReadAloudProgress(current int, total int) string {
+	return In(i18n.Locale()).ReaderReadAloudProgress(current, total)
+}
+
+// ReaderReadAloudProgress says "Read aloud {current} / {total}"
+// in the language of msgs.
+func (msgs Messages) ReaderReadAloudProgress(current int, total int) string {
+	return Catalog.Format(msgs.locale, "readerReadAloudProgress", map[string]any{"current": current, "total": total})
+}
+
+// ReaderReadAloudPrev says "Previous segment"
+// in the language the app shows.
+func ReaderReadAloudPrev() string { return In(i18n.Locale()).ReaderReadAloudPrev() }
+
+// ReaderReadAloudPrev says "Previous segment"
+// in the language of msgs.
+func (msgs Messages) ReaderReadAloudPrev() string {
+	return Catalog.Format(msgs.locale, "readerReadAloudPrev", nil)
+}
+
+// ReaderReadAloudNext says "Next segment"
+// in the language the app shows.
+func ReaderReadAloudNext() string { return In(i18n.Locale()).ReaderReadAloudNext() }
+
+// ReaderReadAloudNext says "Next segment"
+// in the language of msgs.
+func (msgs Messages) ReaderReadAloudNext() string {
+	return Catalog.Format(msgs.locale, "readerReadAloudNext", nil)
+}
+
+// ReaderReadAloudExit says "Exit read aloud"
+// in the language the app shows.
+func ReaderReadAloudExit() string { return In(i18n.Locale()).ReaderReadAloudExit() }
+
+// ReaderReadAloudExit says "Exit read aloud"
+// in the language of msgs.
+func (msgs Messages) ReaderReadAloudExit() string {
+	return Catalog.Format(msgs.locale, "readerReadAloudExit", nil)
+}
+
+// BookInfoEllipsis says "Book Info…"
+// in the language the app shows.
+func BookInfoEllipsis() string { return In(i18n.Locale()).BookInfoEllipsis() }
+
+// BookInfoEllipsis says "Book Info…"
+// in the language of msgs.
+func (msgs Messages) BookInfoEllipsis() string {
+	return Catalog.Format(msgs.locale, "bookInfoEllipsis", nil)
+}
+
+// BookInfoTitle says "Book Info"
+// in the language the app shows.
+func BookInfoTitle() string { return In(i18n.Locale()).BookInfoTitle() }
+
+// BookInfoTitle says "Book Info"
+// in the language of msgs.
+func (msgs Messages) BookInfoTitle() string {
+	return Catalog.Format(msgs.locale, "bookInfoTitle", nil)
+}
+
+// BookInfoAuthor says "Author"
+// in the language the app shows.
+func BookInfoAuthor() string { return In(i18n.Locale()).BookInfoAuthor() }
+
+// BookInfoAuthor says "Author"
+// in the language of msgs.
+func (msgs Messages) BookInfoAuthor() string {
+	return Catalog.Format(msgs.locale, "bookInfoAuthor", nil)
+}
+
+// BookInfoFormat says "Format"
+// in the language the app shows.
+func BookInfoFormat() string { return In(i18n.Locale()).BookInfoFormat() }
+
+// BookInfoFormat says "Format"
+// in the language of msgs.
+func (msgs Messages) BookInfoFormat() string {
+	return Catalog.Format(msgs.locale, "bookInfoFormat", nil)
+}
+
+// BookInfoLanguage says "Language"
+// in the language the app shows.
+func BookInfoLanguage() string { return In(i18n.Locale()).BookInfoLanguage() }
+
+// BookInfoLanguage says "Language"
+// in the language of msgs.
+func (msgs Messages) BookInfoLanguage() string {
+	return Catalog.Format(msgs.locale, "bookInfoLanguage", nil)
+}
+
+// BookInfoPublisher says "Publisher"
+// in the language the app shows.
+func BookInfoPublisher() string { return In(i18n.Locale()).BookInfoPublisher() }
+
+// BookInfoPublisher says "Publisher"
+// in the language of msgs.
+func (msgs Messages) BookInfoPublisher() string {
+	return Catalog.Format(msgs.locale, "bookInfoPublisher", nil)
+}
+
+// BookInfoIdentifier says "Identifier"
+// in the language the app shows.
+func BookInfoIdentifier() string { return In(i18n.Locale()).BookInfoIdentifier() }
+
+// BookInfoIdentifier says "Identifier"
+// in the language of msgs.
+func (msgs Messages) BookInfoIdentifier() string {
+	return Catalog.Format(msgs.locale, "bookInfoIdentifier", nil)
+}
+
+// BookInfoSeries says "Series"
+// in the language the app shows.
+func BookInfoSeries() string { return In(i18n.Locale()).BookInfoSeries() }
+
+// BookInfoSeries says "Series"
+// in the language of msgs.
+func (msgs Messages) BookInfoSeries() string {
+	return Catalog.Format(msgs.locale, "bookInfoSeries", nil)
+}
+
+// BookInfoSubjects says "Subjects"
+// in the language the app shows.
+func BookInfoSubjects() string { return In(i18n.Locale()).BookInfoSubjects() }
+
+// BookInfoSubjects says "Subjects"
+// in the language of msgs.
+func (msgs Messages) BookInfoSubjects() string {
+	return Catalog.Format(msgs.locale, "bookInfoSubjects", nil)
+}
+
+// BookInfoDescription says "Description"
+// in the language the app shows.
+func BookInfoDescription() string { return In(i18n.Locale()).BookInfoDescription() }
+
+// BookInfoDescription says "Description"
+// in the language of msgs.
+func (msgs Messages) BookInfoDescription() string {
+	return Catalog.Format(msgs.locale, "bookInfoDescription", nil)
+}
+
+// BookInfoChapters says "{count, plural, one {# chapter} other {# chapters}}"
+// in the language the app shows.
+func BookInfoChapters(count int) string { return In(i18n.Locale()).BookInfoChapters(count) }
+
+// BookInfoChapters says "{count, plural, one {# chapter} other {# chapters}}"
+// in the language of msgs.
+func (msgs Messages) BookInfoChapters(count int) string {
+	return Catalog.Format(msgs.locale, "bookInfoChapters", map[string]any{"count": count})
+}
+
+// BookInfoLoading says "Loading book info…"
+// in the language the app shows.
+func BookInfoLoading() string { return In(i18n.Locale()).BookInfoLoading() }
+
+// BookInfoLoading says "Loading book info…"
+// in the language of msgs.
+func (msgs Messages) BookInfoLoading() string {
+	return Catalog.Format(msgs.locale, "bookInfoLoading", nil)
+}
+
+// BookInfoLoadFailed says "Failed to load book info: {err}"
+// in the language the app shows.
+func BookInfoLoadFailed(err string) string { return In(i18n.Locale()).BookInfoLoadFailed(err) }
+
+// BookInfoLoadFailed says "Failed to load book info: {err}"
+// in the language of msgs.
+func (msgs Messages) BookInfoLoadFailed(err string) string {
+	return Catalog.Format(msgs.locale, "bookInfoLoadFailed", map[string]any{"err": err})
+}
+
+// BookInfoCloudUnavailable says "Download the cloud book to see full info."
+// in the language the app shows.
+func BookInfoCloudUnavailable() string { return In(i18n.Locale()).BookInfoCloudUnavailable() }
+
+// BookInfoCloudUnavailable says "Download the cloud book to see full info."
+// in the language of msgs.
+func (msgs Messages) BookInfoCloudUnavailable() string {
+	return Catalog.Format(msgs.locale, "bookInfoCloudUnavailable", nil)
+}
+
+// AccessibilityTitle says "Accessibility"
+// in the language the app shows.
+func AccessibilityTitle() string { return In(i18n.Locale()).AccessibilityTitle() }
+
+// AccessibilityTitle says "Accessibility"
+// in the language of msgs.
+func (msgs Messages) AccessibilityTitle() string {
+	return Catalog.Format(msgs.locale, "accessibilityTitle", nil)
+}
+
+// AccessibilityNone says "No accessibility metadata was provided."
+// in the language the app shows.
+func AccessibilityNone() string { return In(i18n.Locale()).AccessibilityNone() }
+
+// AccessibilityNone says "No accessibility metadata was provided."
+// in the language of msgs.
+func (msgs Messages) AccessibilityNone() string {
+	return Catalog.Format(msgs.locale, "accessibilityNone", nil)
+}
+
+// AccessibilityGroupReading says "Ways of Reading"
+// in the language the app shows.
+func AccessibilityGroupReading() string { return In(i18n.Locale()).AccessibilityGroupReading() }
+
+// AccessibilityGroupReading says "Ways of Reading"
+// in the language of msgs.
+func (msgs Messages) AccessibilityGroupReading() string {
+	return Catalog.Format(msgs.locale, "accessibilityGroupReading", nil)
+}
+
+// AccessibilityGroupVisual says "Visual"
+// in the language the app shows.
+func AccessibilityGroupVisual() string { return In(i18n.Locale()).AccessibilityGroupVisual() }
+
+// AccessibilityGroupVisual says "Visual"
+// in the language of msgs.
+func (msgs Messages) AccessibilityGroupVisual() string {
+	return Catalog.Format(msgs.locale, "accessibilityGroupVisual", nil)
+}
+
+// AccessibilityGroupAuditory says "Read Aloud & Auditory"
+// in the language the app shows.
+func AccessibilityGroupAuditory() string { return In(i18n.Locale()).AccessibilityGroupAuditory() }
+
+// AccessibilityGroupAuditory says "Read Aloud & Auditory"
+// in the language of msgs.
+func (msgs Messages) AccessibilityGroupAuditory() string {
+	return Catalog.Format(msgs.locale, "accessibilityGroupAuditory", nil)
+}
+
+// AccessibilityGroupNavigation says "Navigation"
+// in the language the app shows.
+func AccessibilityGroupNavigation() string { return In(i18n.Locale()).AccessibilityGroupNavigation() }
+
+// AccessibilityGroupNavigation says "Navigation"
+// in the language of msgs.
+func (msgs Messages) AccessibilityGroupNavigation() string {
+	return Catalog.Format(msgs.locale, "accessibilityGroupNavigation", nil)
+}
+
+// AccessibilityGroupHazards says "Hazards"
+// in the language the app shows.
+func AccessibilityGroupHazards() string { return In(i18n.Locale()).AccessibilityGroupHazards() }
+
+// AccessibilityGroupHazards says "Hazards"
+// in the language of msgs.
+func (msgs Messages) AccessibilityGroupHazards() string {
+	return Catalog.Format(msgs.locale, "accessibilityGroupHazards", nil)
+}
+
+// AccessibilityGroupConformance says "Conformance"
+// in the language the app shows.
+func AccessibilityGroupConformance() string { return In(i18n.Locale()).AccessibilityGroupConformance() }
+
+// AccessibilityGroupConformance says "Conformance"
+// in the language of msgs.
+func (msgs Messages) AccessibilityGroupConformance() string {
+	return Catalog.Format(msgs.locale, "accessibilityGroupConformance", nil)
+}
+
+// AccessibilityGroupOther says "Other Features"
+// in the language the app shows.
+func AccessibilityGroupOther() string { return In(i18n.Locale()).AccessibilityGroupOther() }
+
+// AccessibilityGroupOther says "Other Features"
+// in the language of msgs.
+func (msgs Messages) AccessibilityGroupOther() string {
+	return Catalog.Format(msgs.locale, "accessibilityGroupOther", nil)
+}
+
+// AccessibilityGroupSummary says "Accessibility Summary"
+// in the language the app shows.
+func AccessibilityGroupSummary() string { return In(i18n.Locale()).AccessibilityGroupSummary() }
+
+// AccessibilityGroupSummary says "Accessibility Summary"
+// in the language of msgs.
+func (msgs Messages) AccessibilityGroupSummary() string {
+	return Catalog.Format(msgs.locale, "accessibilityGroupSummary", nil)
+}
+
+// AccessibilityAccessModes says "Access Modes"
+// in the language the app shows.
+func AccessibilityAccessModes() string { return In(i18n.Locale()).AccessibilityAccessModes() }
+
+// AccessibilityAccessModes says "Access Modes"
+// in the language of msgs.
+func (msgs Messages) AccessibilityAccessModes() string {
+	return Catalog.Format(msgs.locale, "accessibilityAccessModes", nil)
+}
+
+// AccessibilitySufficient says "Sufficient Access Modes"
+// in the language the app shows.
+func AccessibilitySufficient() string { return In(i18n.Locale()).AccessibilitySufficient() }
+
+// AccessibilitySufficient says "Sufficient Access Modes"
+// in the language of msgs.
+func (msgs Messages) AccessibilitySufficient() string {
+	return Catalog.Format(msgs.locale, "accessibilitySufficient", nil)
+}
+
+// AccessibilityFeatures says "Accessibility Features"
+// in the language the app shows.
+func AccessibilityFeatures() string { return In(i18n.Locale()).AccessibilityFeatures() }
+
+// AccessibilityFeatures says "Accessibility Features"
+// in the language of msgs.
+func (msgs Messages) AccessibilityFeatures() string {
+	return Catalog.Format(msgs.locale, "accessibilityFeatures", nil)
+}
+
+// AccessibilityHazards says "Hazards"
+// in the language the app shows.
+func AccessibilityHazards() string { return In(i18n.Locale()).AccessibilityHazards() }
+
+// AccessibilityHazards says "Hazards"
+// in the language of msgs.
+func (msgs Messages) AccessibilityHazards() string {
+	return Catalog.Format(msgs.locale, "accessibilityHazards", nil)
+}
+
+// AccessibilityConformsTo says "Conforms To"
+// in the language the app shows.
+func AccessibilityConformsTo() string { return In(i18n.Locale()).AccessibilityConformsTo() }
+
+// AccessibilityConformsTo says "Conforms To"
+// in the language of msgs.
+func (msgs Messages) AccessibilityConformsTo() string {
+	return Catalog.Format(msgs.locale, "accessibilityConformsTo", nil)
+}
+
+// AccessibilityCertifiedBy says "Certified By"
+// in the language the app shows.
+func AccessibilityCertifiedBy() string { return In(i18n.Locale()).AccessibilityCertifiedBy() }
+
+// AccessibilityCertifiedBy says "Certified By"
+// in the language of msgs.
+func (msgs Messages) AccessibilityCertifiedBy() string {
+	return Catalog.Format(msgs.locale, "accessibilityCertifiedBy", nil)
+}
+
+// AccessibilityCertifierCredential says "Certifier Credential"
+// in the language the app shows.
+func AccessibilityCertifierCredential() string {
+	return In(i18n.Locale()).AccessibilityCertifierCredential()
+}
+
+// AccessibilityCertifierCredential says "Certifier Credential"
+// in the language of msgs.
+func (msgs Messages) AccessibilityCertifierCredential() string {
+	return Catalog.Format(msgs.locale, "accessibilityCertifierCredential", nil)
+}
+
+// AccessibilityCertifierReport says "Certifier Report"
+// in the language the app shows.
+func AccessibilityCertifierReport() string { return In(i18n.Locale()).AccessibilityCertifierReport() }
+
+// AccessibilityCertifierReport says "Certifier Report"
+// in the language of msgs.
+func (msgs Messages) AccessibilityCertifierReport() string {
+	return Catalog.Format(msgs.locale, "accessibilityCertifierReport", nil)
+}
+
+// AccessibilityAPI says "Accessibility APIs"
+// in the language the app shows.
+func AccessibilityAPI() string { return In(i18n.Locale()).AccessibilityAPI() }
+
+// AccessibilityAPI says "Accessibility APIs"
+// in the language of msgs.
+func (msgs Messages) AccessibilityAPI() string {
+	return Catalog.Format(msgs.locale, "accessibilityAPI", nil)
+}
+
+// AccessibilityControl says "Accessibility Controls"
+// in the language the app shows.
+func AccessibilityControl() string { return In(i18n.Locale()).AccessibilityControl() }
+
+// AccessibilityControl says "Accessibility Controls"
+// in the language of msgs.
+func (msgs Messages) AccessibilityControl() string {
+	return Catalog.Format(msgs.locale, "accessibilityControl", nil)
+}
+
+// AccessibilityListSeparator says ", "
+// in the language the app shows.
+func AccessibilityListSeparator() string { return In(i18n.Locale()).AccessibilityListSeparator() }
+
+// AccessibilityListSeparator says ", "
+// in the language of msgs.
+func (msgs Messages) AccessibilityListSeparator() string {
+	return Catalog.Format(msgs.locale, "accessibilityListSeparator", nil)
+}
+
+// A11yModeTextual says "Textual"
+// in the language the app shows.
+func A11yModeTextual() string { return In(i18n.Locale()).A11yModeTextual() }
+
+// A11yModeTextual says "Textual"
+// in the language of msgs.
+func (msgs Messages) A11yModeTextual() string {
+	return Catalog.Format(msgs.locale, "a11yModeTextual", nil)
+}
+
+// A11yModeVisual says "Visual"
+// in the language the app shows.
+func A11yModeVisual() string { return In(i18n.Locale()).A11yModeVisual() }
+
+// A11yModeVisual says "Visual"
+// in the language of msgs.
+func (msgs Messages) A11yModeVisual() string {
+	return Catalog.Format(msgs.locale, "a11yModeVisual", nil)
+}
+
+// A11yModeAuditory says "Auditory"
+// in the language the app shows.
+func A11yModeAuditory() string { return In(i18n.Locale()).A11yModeAuditory() }
+
+// A11yModeAuditory says "Auditory"
+// in the language of msgs.
+func (msgs Messages) A11yModeAuditory() string {
+	return Catalog.Format(msgs.locale, "a11yModeAuditory", nil)
+}
+
+// A11yModeTactile says "Tactile"
+// in the language the app shows.
+func A11yModeTactile() string { return In(i18n.Locale()).A11yModeTactile() }
+
+// A11yModeTactile says "Tactile"
+// in the language of msgs.
+func (msgs Messages) A11yModeTactile() string {
+	return Catalog.Format(msgs.locale, "a11yModeTactile", nil)
+}
+
+// A11yFeatureAlternativeText says "Alternative Text"
+// in the language the app shows.
+func A11yFeatureAlternativeText() string { return In(i18n.Locale()).A11yFeatureAlternativeText() }
+
+// A11yFeatureAlternativeText says "Alternative Text"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureAlternativeText() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureAlternativeText", nil)
+}
+
+// A11yFeatureAudioDescription says "Audio Description"
+// in the language the app shows.
+func A11yFeatureAudioDescription() string { return In(i18n.Locale()).A11yFeatureAudioDescription() }
+
+// A11yFeatureAudioDescription says "Audio Description"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureAudioDescription() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureAudioDescription", nil)
+}
+
+// A11yFeatureCaptions says "Captions"
+// in the language the app shows.
+func A11yFeatureCaptions() string { return In(i18n.Locale()).A11yFeatureCaptions() }
+
+// A11yFeatureCaptions says "Captions"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureCaptions() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureCaptions", nil)
+}
+
+// A11yFeatureTranscript says "Transcript"
+// in the language the app shows.
+func A11yFeatureTranscript() string { return In(i18n.Locale()).A11yFeatureTranscript() }
+
+// A11yFeatureTranscript says "Transcript"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureTranscript() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureTranscript", nil)
+}
+
+// A11yFeatureDisplayTransformability says "Display Transformability"
+// in the language the app shows.
+func A11yFeatureDisplayTransformability() string {
+	return In(i18n.Locale()).A11yFeatureDisplayTransformability()
+}
+
+// A11yFeatureDisplayTransformability says "Display Transformability"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureDisplayTransformability() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureDisplayTransformability", nil)
+}
+
+// A11yFeatureHighContrastDisplay says "High Contrast Display"
+// in the language the app shows.
+func A11yFeatureHighContrastDisplay() string {
+	return In(i18n.Locale()).A11yFeatureHighContrastDisplay()
+}
+
+// A11yFeatureHighContrastDisplay says "High Contrast Display"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureHighContrastDisplay() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureHighContrastDisplay", nil)
+}
+
+// A11yFeatureLargePrint says "Large Print"
+// in the language the app shows.
+func A11yFeatureLargePrint() string { return In(i18n.Locale()).A11yFeatureLargePrint() }
+
+// A11yFeatureLargePrint says "Large Print"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureLargePrint() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureLargePrint", nil)
+}
+
+// A11yFeatureLongDescription says "Long Description"
+// in the language the app shows.
+func A11yFeatureLongDescription() string { return In(i18n.Locale()).A11yFeatureLongDescription() }
+
+// A11yFeatureLongDescription says "Long Description"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureLongDescription() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureLongDescription", nil)
+}
+
+// A11yFeaturePageNavigation says "Page Navigation"
+// in the language the app shows.
+func A11yFeaturePageNavigation() string { return In(i18n.Locale()).A11yFeaturePageNavigation() }
+
+// A11yFeaturePageNavigation says "Page Navigation"
+// in the language of msgs.
+func (msgs Messages) A11yFeaturePageNavigation() string {
+	return Catalog.Format(msgs.locale, "a11yFeaturePageNavigation", nil)
+}
+
+// A11yFeaturePrintPageNumbers says "Print Page Numbers"
+// in the language the app shows.
+func A11yFeaturePrintPageNumbers() string { return In(i18n.Locale()).A11yFeaturePrintPageNumbers() }
+
+// A11yFeaturePrintPageNumbers says "Print Page Numbers"
+// in the language of msgs.
+func (msgs Messages) A11yFeaturePrintPageNumbers() string {
+	return Catalog.Format(msgs.locale, "a11yFeaturePrintPageNumbers", nil)
+}
+
+// A11yFeatureReadingOrder says "Reading Order"
+// in the language the app shows.
+func A11yFeatureReadingOrder() string { return In(i18n.Locale()).A11yFeatureReadingOrder() }
+
+// A11yFeatureReadingOrder says "Reading Order"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureReadingOrder() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureReadingOrder", nil)
+}
+
+// A11yFeatureStructuralNavigation says "Structural Navigation"
+// in the language the app shows.
+func A11yFeatureStructuralNavigation() string {
+	return In(i18n.Locale()).A11yFeatureStructuralNavigation()
+}
+
+// A11yFeatureStructuralNavigation says "Structural Navigation"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureStructuralNavigation() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureStructuralNavigation", nil)
+}
+
+// A11yFeatureTableOfContents says "Table of Contents"
+// in the language the app shows.
+func A11yFeatureTableOfContents() string { return In(i18n.Locale()).A11yFeatureTableOfContents() }
+
+// A11yFeatureTableOfContents says "Table of Contents"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureTableOfContents() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureTableOfContents", nil)
+}
+
+// A11yFeatureTactileGraphics says "Tactile Graphics"
+// in the language the app shows.
+func A11yFeatureTactileGraphics() string { return In(i18n.Locale()).A11yFeatureTactileGraphics() }
+
+// A11yFeatureTactileGraphics says "Tactile Graphics"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureTactileGraphics() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureTactileGraphics", nil)
+}
+
+// A11yFeatureBraille says "Braille"
+// in the language the app shows.
+func A11yFeatureBraille() string { return In(i18n.Locale()).A11yFeatureBraille() }
+
+// A11yFeatureBraille says "Braille"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureBraille() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureBraille", nil)
+}
+
+// A11yFeatureBookmarks says "Bookmarks"
+// in the language the app shows.
+func A11yFeatureBookmarks() string { return In(i18n.Locale()).A11yFeatureBookmarks() }
+
+// A11yFeatureBookmarks says "Bookmarks"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureBookmarks() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureBookmarks", nil)
+}
+
+// A11yFeatureIndex says "Index"
+// in the language the app shows.
+func A11yFeatureIndex() string { return In(i18n.Locale()).A11yFeatureIndex() }
+
+// A11yFeatureIndex says "Index"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureIndex() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureIndex", nil)
+}
+
+// A11yFeatureMathML says "MathML"
+// in the language the app shows.
+func A11yFeatureMathML() string { return In(i18n.Locale()).A11yFeatureMathML() }
+
+// A11yFeatureMathML says "MathML"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureMathML() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureMathML", nil)
+}
+
+// A11yFeatureARIA says "ARIA"
+// in the language the app shows.
+func A11yFeatureARIA() string { return In(i18n.Locale()).A11yFeatureARIA() }
+
+// A11yFeatureARIA says "ARIA"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureARIA() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureARIA", nil)
+}
+
+// A11yFeatureNone says "None"
+// in the language the app shows.
+func A11yFeatureNone() string { return In(i18n.Locale()).A11yFeatureNone() }
+
+// A11yFeatureNone says "None"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureNone() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureNone", nil)
+}
+
+// A11yFeatureUnknown says "Unknown"
+// in the language the app shows.
+func A11yFeatureUnknown() string { return In(i18n.Locale()).A11yFeatureUnknown() }
+
+// A11yFeatureUnknown says "Unknown"
+// in the language of msgs.
+func (msgs Messages) A11yFeatureUnknown() string {
+	return Catalog.Format(msgs.locale, "a11yFeatureUnknown", nil)
+}
+
+// A11yHazardNone says "No Known Hazards"
+// in the language the app shows.
+func A11yHazardNone() string { return In(i18n.Locale()).A11yHazardNone() }
+
+// A11yHazardNone says "No Known Hazards"
+// in the language of msgs.
+func (msgs Messages) A11yHazardNone() string {
+	return Catalog.Format(msgs.locale, "a11yHazardNone", nil)
+}
+
+// A11yHazardUnknown says "Unknown"
+// in the language the app shows.
+func A11yHazardUnknown() string { return In(i18n.Locale()).A11yHazardUnknown() }
+
+// A11yHazardUnknown says "Unknown"
+// in the language of msgs.
+func (msgs Messages) A11yHazardUnknown() string {
+	return Catalog.Format(msgs.locale, "a11yHazardUnknown", nil)
+}
+
+// A11yHazardFlashing says "Flashing"
+// in the language the app shows.
+func A11yHazardFlashing() string { return In(i18n.Locale()).A11yHazardFlashing() }
+
+// A11yHazardFlashing says "Flashing"
+// in the language of msgs.
+func (msgs Messages) A11yHazardFlashing() string {
+	return Catalog.Format(msgs.locale, "a11yHazardFlashing", nil)
+}
+
+// A11yHazardMotionSimulation says "Motion Simulation"
+// in the language the app shows.
+func A11yHazardMotionSimulation() string { return In(i18n.Locale()).A11yHazardMotionSimulation() }
+
+// A11yHazardMotionSimulation says "Motion Simulation"
+// in the language of msgs.
+func (msgs Messages) A11yHazardMotionSimulation() string {
+	return Catalog.Format(msgs.locale, "a11yHazardMotionSimulation", nil)
+}
+
+// A11yHazardSound says "Sound"
+// in the language the app shows.
+func A11yHazardSound() string { return In(i18n.Locale()).A11yHazardSound() }
+
+// A11yHazardSound says "Sound"
+// in the language of msgs.
+func (msgs Messages) A11yHazardSound() string {
+	return Catalog.Format(msgs.locale, "a11yHazardSound", nil)
+}
+
+// A11yHazardNoFlashing says "No Flashing Hazard"
+// in the language the app shows.
+func A11yHazardNoFlashing() string { return In(i18n.Locale()).A11yHazardNoFlashing() }
+
+// A11yHazardNoFlashing says "No Flashing Hazard"
+// in the language of msgs.
+func (msgs Messages) A11yHazardNoFlashing() string {
+	return Catalog.Format(msgs.locale, "a11yHazardNoFlashing", nil)
+}
+
+// A11yHazardNoMotion says "No Motion Simulation Hazard"
+// in the language the app shows.
+func A11yHazardNoMotion() string { return In(i18n.Locale()).A11yHazardNoMotion() }
+
+// A11yHazardNoMotion says "No Motion Simulation Hazard"
+// in the language of msgs.
+func (msgs Messages) A11yHazardNoMotion() string {
+	return Catalog.Format(msgs.locale, "a11yHazardNoMotion", nil)
+}
+
+// A11yHazardNoSound says "No Sound Hazard"
+// in the language the app shows.
+func A11yHazardNoSound() string { return In(i18n.Locale()).A11yHazardNoSound() }
+
+// A11yHazardNoSound says "No Sound Hazard"
+// in the language of msgs.
+func (msgs Messages) A11yHazardNoSound() string {
+	return Catalog.Format(msgs.locale, "a11yHazardNoSound", nil)
+}
+
+// A11yConformanceEPUBA11y11 says "EPUB Accessibility 1.1"
+// in the language the app shows.
+func A11yConformanceEPUBA11y11() string { return In(i18n.Locale()).A11yConformanceEPUBA11y11() }
+
+// A11yConformanceEPUBA11y11 says "EPUB Accessibility 1.1"
+// in the language of msgs.
+func (msgs Messages) A11yConformanceEPUBA11y11() string {
+	return Catalog.Format(msgs.locale, "a11yConformanceEPUBA11y11", nil)
+}
+
+// AccessibilitySummary says "Accessibility Summary"
+// in the language the app shows.
+func AccessibilitySummary() string { return In(i18n.Locale()).AccessibilitySummary() }
+
+// AccessibilitySummary says "Accessibility Summary"
+// in the language of msgs.
+func (msgs Messages) AccessibilitySummary() string {
+	return Catalog.Format(msgs.locale, "accessibilitySummary", nil)
 }

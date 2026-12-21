@@ -1,0 +1,504 @@
+package ui
+
+import (
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"emberquire/internal/render"
+	"emberquire/locales"
+	"github.com/egoist/mygo/ui"
+	mygovideo "github.com/egoist/mygo/ui/video"
+)
+
+// videoHandle abstracts MyGo's system video player so tests can supply a
+// deterministic fake; the real implementation wraps *ui.VideoPlayer.
+type videoHandle interface {
+	Element(c *ui.Context, w, h float32) ui.Element
+	Play()
+	Pause()
+	Seek(time.Duration)
+	Position() time.Duration
+	Duration() time.Duration
+	Playing() bool
+	Ended() bool
+	Ready() bool
+	Err() error
+	Close()
+}
+
+type realVideoHandle struct {
+	player *ui.VideoPlayer
+}
+
+func openRealVideo(path string) (videoHandle, error) {
+	player, err := mygovideo.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	return &realVideoHandle{player: player}, nil
+}
+
+func (v *realVideoHandle) Element(c *ui.Context, w, h float32) ui.Element {
+	return ui.Video(c, v.player).Fit(ui.Contain).Size(w, h)
+}
+func (v *realVideoHandle) Play()                   { v.player.Play() }
+func (v *realVideoHandle) Pause()                  { v.player.Pause() }
+func (v *realVideoHandle) Seek(d time.Duration)    { v.player.Seek(d) }
+func (v *realVideoHandle) Position() time.Duration { return v.player.Position() }
+func (v *realVideoHandle) Duration() time.Duration { return v.player.Duration() }
+func (v *realVideoHandle) Playing() bool           { return v.player.Playing() }
+func (v *realVideoHandle) Ended() bool             { return v.player.Ended() }
+func (v *realVideoHandle) Ready() bool             { return v.player.Ready() }
+func (v *realVideoHandle) Err() error              { return v.player.Err() }
+func (v *realVideoHandle) Close()                  { v.player.Close() }
+
+// mediaBlockState keeps one rendered audio/video element's playback state
+// across frames. It survives page turns within a session and is closed when
+// the book closes.
+type mediaBlockState struct {
+	key           string
+	kind          string
+	title         string
+	sources       []render.NativeMediaSource
+	srcIdx        int
+	path          string
+	mediaType     string
+	fallbackPath  string
+	fallbackType  string
+	fallbackCause string
+	openErr       error
+	posterSrc     ui.ImageSource
+	audio         audioPlayer
+	video         videoHandle
+	audioFailed   bool
+	videoFailed   bool
+	playing       bool
+	duration      time.Duration
+	current       time.Duration
+	slider        float64
+	hookOnce      bool
+	closed        bool
+}
+
+func (st *mediaBlockState) close() {
+	if st == nil || st.closed {
+		return
+	}
+	st.closed = true
+	if st.audio != nil {
+		_ = st.audio.Close()
+		st.audio = nil
+	}
+	if st.video != nil {
+		st.video.Close()
+		st.video = nil
+	}
+	st.playing = false
+}
+
+func (a *App) audioBackendImpl() audioBackend {
+	if a.audioEngine != nil {
+		return a.audioEngine
+	}
+	return realAudioBackend{}
+}
+
+func (a *App) videoOpenerImpl() func(string) (videoHandle, error) {
+	if a.openVideo != nil {
+		return a.openVideo
+	}
+	return openRealVideo
+}
+
+func (a *App) mediaStateFor(session *render.Session, key string, block render.NativeBlock, media *render.NativeMedia) *mediaBlockState {
+	if a.mediaStates == nil {
+		a.mediaStates = make(map[string]*mediaBlockState)
+	}
+	if st, ok := a.mediaStates[key]; ok && !st.closed {
+		return st
+	}
+	st := &mediaBlockState{
+		key:           key,
+		kind:          block.Kind,
+		title:         media.Title,
+		sources:       append([]render.NativeMediaSource(nil), media.Sources...),
+		fallbackPath:  media.FallbackPath,
+		fallbackType:  media.FallbackMediaType,
+		fallbackCause: media.FallbackReason,
+	}
+	if media.Poster != nil {
+		st.posterSrc = ui.NewBitmap(media.Poster)
+	}
+	a.mediaStates[key] = st
+	if session != nil && !st.hookOnce {
+		st.hookOnce = true
+		session.OnClose(st.close)
+	}
+	return st
+}
+
+func (a *App) stopAllMedia() {
+	for key, st := range a.mediaStates {
+		st.close()
+		delete(a.mediaStates, key)
+	}
+}
+
+func (a *App) openAudioState(session *render.Session, st *mediaBlockState) {
+	if st.audio != nil || st.audioFailed || st.closed {
+		return
+	}
+	backend := a.audioBackendImpl()
+	for st.srcIdx < len(st.sources) {
+		src := st.sources[st.srcIdx]
+		tempPath, mediaType, err := session.MediaFile(src.Path)
+		if err != nil {
+			st.openErr = err
+			st.srcIdx++
+			continue
+		}
+		player, err := backend.Open(tempPath, mediaType)
+		if err != nil {
+			st.openErr = err
+			st.srcIdx++
+			continue
+		}
+		st.audio = player
+		st.path, st.mediaType = src.Path, mediaType
+		st.duration = player.Duration()
+		st.openErr = nil
+		return
+	}
+	st.audioFailed = true
+	st.fallbackCause = "open-failed"
+	if st.fallbackPath == "" && len(st.sources) > 0 {
+		st.fallbackPath = st.sources[0].Path
+		st.fallbackType = st.sources[0].MediaType
+	}
+}
+
+func (a *App) openVideoState(session *render.Session, st *mediaBlockState) {
+	if st.video != nil || st.videoFailed || st.closed {
+		return
+	}
+	opener := a.videoOpenerImpl()
+	for st.srcIdx < len(st.sources) {
+		src := st.sources[st.srcIdx]
+		tempPath, mediaType, err := session.MediaFile(src.Path)
+		if err != nil {
+			st.openErr = err
+			st.srcIdx++
+			continue
+		}
+		handle, err := opener(tempPath)
+		if err != nil {
+			st.openErr = err
+			st.srcIdx++
+			continue
+		}
+		// Never autoplay: a freshly opened player starts paused until the
+		// user presses play.
+		handle.Pause()
+		st.video = handle
+		st.path, st.mediaType = src.Path, mediaType
+		st.duration = handle.Duration()
+		st.openErr = nil
+		return
+	}
+	st.videoFailed = true
+	st.fallbackCause = "open-failed"
+	if st.fallbackPath == "" && len(st.sources) > 0 {
+		st.fallbackPath = st.sources[0].Path
+		st.fallbackType = st.sources[0].MediaType
+	}
+}
+
+func formatMediaTime(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	total := int(d / time.Second)
+	h := total / 3600
+	m := (total % 3600) / 60
+	s := total % 60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+func mediaFileURL(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String()
+}
+
+// renderMediaBlock draws a native audio/video card or a graceful fallback
+// placeholder with system-player export.
+func (a *App) renderMediaBlock(c *ui.Context, session *render.Session, block render.NativeBlock, key string, base float32, family string, fg, muted, accent ui.Color) ui.Element {
+	m := a.m(c)
+	media := block.Media
+	if media == nil {
+		return ui.Box(c)
+	}
+	st := a.mediaStateFor(session, key, block, media)
+	kindLabel := m.MediaAudioLabel()
+	if block.Kind == "video" {
+		kindLabel = m.MediaVideoLabel()
+	}
+	title := strings.TrimSpace(media.Title)
+	if title == "" {
+		title = kindLabel
+	}
+	if block.Kind == "audio" && st.fallbackCause == "" {
+		a.openAudioState(session, st)
+	}
+	if st.fallbackCause == "" && block.Kind == "video" && st.video == nil && st.videoFailed {
+		st.fallbackCause = "open-failed"
+	}
+	if st.video != nil {
+		if err := st.video.Err(); err != nil {
+			st.openErr = err
+			st.fallbackCause = "open-failed"
+			st.video.Close()
+			st.video = nil
+		}
+	}
+	if st.fallbackCause != "" {
+		return a.renderMediaFallback(c, session, st, block, kindLabel, title, base, family, fg, muted, accent, m)
+	}
+	if block.Kind == "video" {
+		return a.renderVideoCard(c, session, st, block, title, base, family, fg, muted, accent, m)
+	}
+	return a.renderAudioCard(c, session, st, block, title, base, family, fg, muted, accent, m)
+}
+
+func (a *App) renderMediaFallback(c *ui.Context, session *render.Session, st *mediaBlockState, block render.NativeBlock, kindLabel, title string, base float32, family string, fg, muted, accent ui.Color, m locales.Messages) ui.Element {
+	reason := m.MediaFallbackUnsupported()
+	switch st.fallbackCause {
+	case "no-resource":
+		reason = m.MediaFallbackNoResource()
+	case "open-failed":
+		if st.openErr != nil {
+			reason = m.MediaFallbackOpenFailed(st.openErr.Error())
+		} else {
+			reason = m.MediaFallbackOpenFailed("")
+		}
+	}
+	fallbackPath := st.fallbackPath
+	fallbackType := st.fallbackType
+	return ui.Column(c).
+		FillWidth().
+		Padding(max(float32(8), block.MarginTop), 14, max(float32(8), block.MarginBottom), 14).
+		Gap(8).
+		Background(fg.Alpha(0.05)).
+		Border(1, fg.Alpha(0.14)).
+		Radius(10).
+		Role(ui.RoleGroup).
+		Label(kindLabel + ": " + title).
+		Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
+				ui.Text(c, kindLabel).FontSize(base * 0.82).FontWeight(600).TextColor(accent)
+				ui.Text(c, title).FontSize(base * 0.86).FontWeight(500).TextColor(fg).Grow(1).SingleLine()
+				if st.duration > 0 {
+					ui.Text(c, formatMediaTime(st.duration)).FontSize(base * 0.75).TextColor(muted)
+				}
+			})
+			ui.Text(c, reason).FontSize(base * 0.78).TextColor(muted).LineHeight(1.45).FillWidth()
+			openBtn := ui.ButtonBase(c).
+				Key("media-open-"+st.key).
+				Label(m.MediaOpenSystem()).
+				Disabled(session == nil || fallbackPath == "").
+				FontSize(base*0.8).
+				Padding(5, 10).
+				Radius(7)
+			openBtn.Background(accent.Alpha(0.14))
+			openBtn.Children(func() {
+				ui.Text(c, m.MediaOpenSystem()).FontSize(base * 0.8).FontWeight(500).TextColor(accent)
+			})
+			if openBtn.Clicked() && session != nil && fallbackPath != "" {
+				if path, _, err := session.MediaFile(fallbackPath); err == nil {
+					_ = fallbackType
+					c.OpenURL(mediaFileURL(path))
+				} else {
+					a.status = m.MediaFallbackOpenFailed(err.Error())
+				}
+			}
+		})
+}
+
+func (a *App) mediaCardChrome(c *ui.Context, block render.NativeBlock, kindLabel, title string, base float32, fg, accent ui.Color, build func()) ui.Element {
+	return ui.Column(c).
+		FillWidth().
+		Padding(max(float32(8), block.MarginTop), 12, max(float32(8), block.MarginBottom), 12).
+		Gap(8).
+		Background(fg.Alpha(0.04)).
+		Border(1, fg.Alpha(0.12)).
+		Radius(10).
+		Role(ui.RoleGroup).
+		Label(kindLabel + ": " + title).
+		Children(build)
+}
+
+func (a *App) mediaControlRow(c *ui.Context, session *render.Session, st *mediaBlockState, block render.NativeBlock, base float32, fg, muted, accent ui.Color, m locales.Messages, toggle func()) {
+	playLabel := m.MediaPlay()
+	if st.playing {
+		playLabel = m.MediaPause()
+	}
+	playBtn := ui.ButtonBase(c).Key("media-play-"+st.key).Label(playLabel).Tooltip(playLabel).Role(ui.RoleButton).Size(32, 28).Center().Radius(7)
+	playBtn.Background(accent.Alpha(0.14))
+	playBtn.Children(func() {
+		glyph := "▶"
+		if st.playing {
+			glyph = "⏸"
+		}
+		ui.Text(c, glyph).FontSize(base * 0.82).FontWeight(600).TextColor(accent)
+	})
+	if playBtn.Clicked() {
+		toggle()
+	}
+	durSec := st.duration.Seconds()
+	if durSec <= 0 {
+		durSec = 1
+	}
+	if st.slider > durSec {
+		st.slider = durSec
+	}
+	if st.slider < 0 {
+		st.slider = 0
+	}
+	slider := ui.Slider(c, &st.slider, 0, durSec).Label(m.MediaPosition()).Grow(1)
+	if slider.Changed() && st.duration > 0 {
+		target := time.Duration(st.slider * float64(time.Second))
+		if st.audio != nil {
+			st.audio.Seek(target)
+		}
+		if st.video != nil {
+			st.video.Seek(target)
+		}
+	}
+	ui.Text(c, formatMediaTime(st.current)+" / "+formatMediaTime(st.duration)).FontSize(base * 0.74).TextColor(muted)
+	if st.playing {
+		c.After(80 * time.Millisecond)
+	}
+}
+
+func (a *App) renderAudioCard(c *ui.Context, session *render.Session, st *mediaBlockState, block render.NativeBlock, title string, base float32, family string, fg, muted, accent ui.Color, m locales.Messages) ui.Element {
+	if st.audio != nil {
+		pos := st.audio.Position()
+		if dur := st.audio.Duration(); dur > 0 {
+			st.duration = dur
+		}
+		if st.playing && !st.audio.Playing() && (st.duration <= 0 || pos >= st.duration-30*time.Millisecond) {
+			st.playing = false
+		}
+		st.current = pos
+		if st.duration > 0 {
+			st.slider = pos.Seconds()
+		}
+	}
+	return a.mediaCardChrome(c, block, m.MediaAudioLabel(), title, base, fg, accent, func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
+			ui.Text(c, title).FontSize(base * 0.9).FontWeight(600).TextColor(fg).Grow(1).SingleLine()
+			ui.Text(c, m.MediaAudioLabel()).FontSize(base * 0.72).TextColor(muted)
+		})
+		ui.Row(c).Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
+			a.mediaControlRow(c, session, st, block, base, fg, muted, accent, m, func() {
+				if st.audio == nil {
+					a.openAudioState(session, st)
+				}
+				if st.audio == nil {
+					return
+				}
+				if st.playing {
+					st.audio.Pause()
+					st.playing = false
+					return
+				}
+				if st.duration > 0 && st.audio.Position() >= st.duration-20*time.Millisecond {
+					st.audio.Seek(0)
+				}
+				st.audio.Play()
+				st.playing = true
+			})
+		})
+	})
+}
+
+func (a *App) renderVideoCard(c *ui.Context, session *render.Session, st *mediaBlockState, block render.NativeBlock, title string, base float32, family string, fg, muted, accent ui.Color, m locales.Messages) ui.Element {
+	if st.video != nil {
+		pos := st.video.Position()
+		if dur := st.video.Duration(); dur > 0 {
+			st.duration = dur
+		}
+		if st.playing && !st.video.Playing() && (st.video.Ended() || (st.duration > 0 && pos >= st.duration-40*time.Millisecond)) {
+			st.playing = false
+		}
+		st.current = pos
+		if st.duration > 0 {
+			st.slider = pos.Seconds()
+		}
+	}
+	videoW := min(float32(520), max(float32(220), base*0+340))
+	videoH := videoW * 9 / 16
+	return a.mediaCardChrome(c, block, m.MediaVideoLabel(), title, base, fg, accent, func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
+			ui.Text(c, title).FontSize(base * 0.9).FontWeight(600).TextColor(fg).Grow(1).SingleLine()
+			ui.Text(c, m.MediaVideoLabel()).FontSize(base * 0.72).TextColor(muted)
+		})
+		// Picture area: system video when opened/ready, otherwise poster or
+		// a neutral placeholder. Video never autoplays.
+		showPlayer := st.video != nil && (st.video.Ready() || st.playing)
+		ui.Row(c).FillWidth().Children(func() {
+			if showPlayer {
+				el := st.video.Element(c, videoW, videoH)
+				el.Label(title).Role(ui.RoleImage)
+				return
+			}
+			box := ui.Box(c).Size(videoW, videoH).Radius(8).Clip().Background(fg.Alpha(0.10)).Role(ui.RoleImage)
+			if st.posterSrc != nil {
+				posterLabel := strings.TrimSpace(block.Media.PosterAlt)
+				if posterLabel == "" {
+					posterLabel = title
+				}
+				box.Label(posterLabel).Tooltip(posterLabel)
+				box.Children(func() {
+					ui.Image(c, st.posterSrc).Fit(ui.Cover).Size(videoW, videoH)
+				})
+			} else {
+				box.Label(m.MediaVideoLabel() + ": " + title)
+				box.Children(func() {
+					ui.Column(c).Fill().Center().Gap(4).Children(func() {
+						ui.Text(c, "▶").FontSize(22).TextColor(accent)
+						ui.Text(c, m.MediaVideoLabel()).FontSize(base * 0.78).TextColor(muted)
+					})
+				})
+			}
+		})
+		ui.Row(c).Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
+			a.mediaControlRow(c, session, st, block, base, fg, muted, accent, m, func() {
+				if st.video == nil {
+					a.openVideoState(session, st)
+					if st.video == nil {
+						return
+					}
+				}
+				if st.playing {
+					st.video.Pause()
+					st.playing = false
+					return
+				}
+				if st.video.Ended() {
+					st.video.Seek(0)
+				}
+				st.video.Play()
+				st.playing = true
+			})
+		})
+	})
+}

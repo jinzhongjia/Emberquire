@@ -4,7 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"testing"
 
 	"emberquire/internal/core"
+	"emberquire/internal/formats/epub"
 	"emberquire/internal/store"
 	"emberquire/internal/testutil"
 )
@@ -126,6 +129,84 @@ func TestEPUBMetadataAndInvalidImport(t *testing.T) {
 	if err != nil || len(files) != 0 {
 		t.Fatalf("temporary files leaked: %v %v", files, err)
 	}
+}
+
+func TestImportEPUBRefinedMetadataAndDRM(t *testing.T) {
+	write := func(t *testing.T, files map[string]string) string {
+		t.Helper()
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for name, content := range files {
+			writer, err := zw.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(writer, content); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "refined.epub")
+		if err := os.WriteFile(path, buf.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	base := func() map[string]string {
+		return map[string]string{
+			"mimetype":               "application/epub+zip",
+			"META-INF/container.xml": `<container><rootfiles><rootfile full-path="OPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
+			"OPS/content.opf": `<package xmlns:dc="http://purl.org/dc/elements/1.1/" unique-identifier="bookid"><metadata>` +
+				`<dc:title id="sub">副标题</dc:title><dc:title id="main">主标题</dc:title>` +
+				`<meta refines="#sub" property="title-type">subtitle</meta>` +
+				`<meta refines="#main" property="title-type">main</meta>` +
+				`<dc:creator id="c2">第二作者</dc:creator><meta refines="#c2" property="display-seq">2</meta>` +
+				`<dc:creator id="c1">第一作者</dc:creator><meta refines="#c1" property="display-seq">1</meta>` +
+				`<dc:language>zh</dc:language><dc:identifier id="bookid">urn:uuid:123e4567-e89b-12d3-a456-426614174000</dc:identifier>` +
+				`</metadata><manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/>` +
+				`<item id="two" href="two.xhtml" media-type="application/xhtml+xml"/></manifest>` +
+				`<spine><itemref idref="one"/><itemref idref="two"/></spine></package>`,
+			"OPS/one.xhtml": `<html><body><p>正文一</p></body></html>`,
+			"OPS/two.xhtml": `<html><body><p>正文二</p></body></html>`,
+		}
+	}
+	t.Run("refined metadata", func(t *testing.T) {
+		ctx := context.Background()
+		root := t.TempDir()
+		storage, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer storage.Close()
+		lib := New(root, storage)
+		if added, err := lib.Import(ctx, write(t, base())); err != nil || !added {
+			t.Fatalf("import: %v %v", added, err)
+		}
+		books, err := storage.Books(ctx)
+		if err != nil || len(books) != 1 {
+			t.Fatalf("books: %v %v", books, err)
+		}
+		if books[0].Title != "主标题" || books[0].Author != "第一作者, 第二作者" {
+			t.Fatalf("metadata: %+v", books[0])
+		}
+	})
+	t.Run("drm rejected", func(t *testing.T) {
+		ctx := context.Background()
+		root := t.TempDir()
+		storage, err := store.Open(ctx, filepath.Join(root, "library.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer storage.Close()
+		lib := New(root, storage)
+		files := base()
+		files["META-INF/rights.xml"] = `<rights/>`
+		if _, err := lib.Import(ctx, write(t, files)); !errors.Is(err, epub.ErrDRM) {
+			t.Fatalf("expected ErrDRM, got %v", err)
+		}
+	})
 }
 
 func TestImportText(t *testing.T) {
