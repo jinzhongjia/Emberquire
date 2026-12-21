@@ -9,7 +9,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-var readableTags = strings.Fields("html head body title style link main article section header footer nav aside h1 h2 h3 h4 h5 h6 p div span br hr strong b em i u s small sub sup blockquote q pre code ol ul li dl dt dd table thead tbody tfoot tr td th caption colgroup col a img figure figcaption ruby rt rp wbr abbr cite time")
+var readableTags = strings.Fields("html head body title style link main article section header footer nav aside h1 h2 h3 h4 h5 h6 p div span br hr strong b em i u s small sub sup blockquote q pre code ol ul li dl dt dd table thead tbody tfoot tr td th caption colgroup col a img figure figcaption ruby rb rt rtc rp wbr abbr cite time")
 
 func sanitize(data []byte, chapter string, session *Session) ([]byte, error) {
 	doc, err := html.Parse(bytes.NewReader(data))

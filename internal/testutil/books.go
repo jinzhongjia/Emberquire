@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"golang.org/x/image/font/gofont/gomono"
 )
 
 // CoverPNG is a small PNG used as a book cover in fixtures.
@@ -49,6 +51,42 @@ func EPUB(t testing.TB) []byte {
 			t.Fatal(err)
 		}
 	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// EmbeddedFontEPUB builds a one-chapter EPUB with an embedded TrueType
+// font and a @font-face rule for it.
+func EmbeddedFontEPUB(t testing.TB) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	writeText := func(name, content string) {
+		writer, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(writer, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeBytes := func(name string, content []byte) {
+		writer, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeText("mimetype", "application/epub+zip")
+	writeText("META-INF/container.xml", `<container><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
+	writeText("OPS/book.opf", `<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:identifier id="id">urn:uuid:embedded-font-e2e</dc:identifier><dc:title>嵌入字体</dc:title><dc:creator>测试作者</dc:creator></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="css" href="book.css" media-type="text/css"/><item id="font" href="fonts/book.ttf" media-type="font/ttf"/></manifest><spine><itemref idref="c1"/></spine></package>`)
+	writeText("OPS/book.css", `@font-face { font-family: "Book Font"; src: url(fonts/book.ttf) format("truetype"); } body { font-family: "Book Font", serif; }`)
+	writeText("OPS/ch1.xhtml", `<html xmlns="http://www.w3.org/1999/xhtml"><head><link rel="stylesheet" type="text/css" href="book.css"/></head><body><h1>嵌入字体</h1><p>Embedded font sample: iiiiiiii mmmmmmmm</p><p>嵌入字体测试正文。</p></body></html>`)
+	writeBytes("OPS/fonts/book.ttf", gomono.TTF)
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
