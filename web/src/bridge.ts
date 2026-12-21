@@ -1,8 +1,10 @@
 import "./style.css";
 
 export type Locator = {
-  kind: "epub" | "pdf";
+  kind: "epub" | "pdf" | string;
   cfi?: string;
+  href?: string;
+  spineIndex?: number;
   page?: number;
   x?: number;
   y?: number;

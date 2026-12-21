@@ -2,13 +2,15 @@
 // operation log and render book/progress entities. E2EE payloads are
 // shown as "已加密" (decryption is not wired yet).
 import { EpubBook, unzip } from "./epub";
+import { scrollToCFI } from "./cfi";
+import { locatorForMark, mergeProgressLocator, type Locator } from "./locator";
 import { applyTranslations, setLanguagePref, setThemePref, t } from "./i18n";
 
-type Book = { id: string; title: string; author: string; format: string; hash: string; size: number; encrypted?: boolean };
+type Book = { id: string; title: string; author: string; format: string; hash: string; size: number; encrypted?: boolean; locator?: Locator | null };
 type Session = { base: string; access: string; refresh: string; device: string };
 
 type Reader =
-  | { kind: "epub"; book: EpubBook; index: number; meta: Book }
+  | { kind: "epub"; book: EpubBook; index: number; meta: Book; cfi?: string }
   | { kind: "text"; pages: string[]; index: number; meta: Book }
   | { kind: "comic"; pages: string[]; index: number; meta: Book };
 let reader: Reader | null = null;
@@ -64,7 +66,7 @@ function decodePayload(env: { n?: string; c?: string }): unknown {
   }
 }
 
-type Mark = { label: string; index?: number };
+type Mark = { label: string; index?: number; cfi?: string };
 const marks = new Map<string, Mark[]>();
 
 async function pullAll(): Promise<Map<string, Book>> {
@@ -97,16 +99,22 @@ async function pullAll(): Promise<Map<string, Book>> {
         const label = p?.label ?? p?.note ?? p?.text ?? "";
         const loc = p?.locator;
         const index = loc ? Number(loc.spineIndex ?? loc.page ?? 0) : undefined;
+        const cfi = loc && typeof loc.cfi === "string" ? loc.cfi : undefined;
         if (bookId && label) {
           const list = marks.get(bookId) ?? [];
-          list.push({ label, index });
+          list.push({ label, index, cfi });
           marks.set(bookId, list);
         }
       } else if (op.entity === "progress" && op.kind !== "delete") {
         const p = decodePayload(op.payload) as any;
         const book = books.get(p?.bookId ?? op.entity_id);
-        if (book && p?.locator?.percent != null) {
-          (book as any).percent = p.locator.percent;
+        if (book && p?.locator) {
+          if (typeof p.locator.percent === "number") {
+            (book as any).percent = p.locator.percent;
+          }
+          // Preserve the complete locator (including CFI) so later progress
+          // writes can keep a more precise in-chapter position.
+          (book as any).locator = { ...p.locator };
         }
       }
     }
@@ -166,7 +174,8 @@ async function refresh() {
             const jump = document.createElement("button");
             jump.textContent = mark.label;
             const idx = mark.index;
-            jump.onclick = () => void openAt(book, idx);
+            const markCfi = mark.cfi;
+            jump.onclick = () => void openAt(book, idx, markCfi);
             item.append(jump);
           } else {
             item.textContent = mark.label;
@@ -311,9 +320,19 @@ async function openReader(book: Book) {
     toc.hidden = true;
   }
   const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
+  const loc = book.locator;
   const pct = (book as { percent?: number }).percent;
-  if (pct && pct > 0 && pct < 1) {
+  const pagey = reader.kind === "comic" || book.format === "pdf" || book.format === "cbz" || book.format === "cbr";
+  if (loc) {
+    const requested = pagey ? loc.page : loc.spineIndex;
+    if (typeof requested === "number") {
+      reader.index = Math.max(0, Math.min(total - 1, requested));
+    }
+  } else if (pct && pct > 0 && pct < 1) {
     reader.index = Math.min(total - 1, Math.floor(pct * total));
+  }
+  if (reader.kind === "epub" && loc?.cfi && typeof loc.spineIndex === "number" && reader.index === loc.spineIndex) {
+    reader.cfi = loc.cfi;
   }
   $("shelf").hidden = true;
   $("reader").hidden = false;
@@ -321,11 +340,14 @@ async function openReader(book: Book) {
 }
 
 // openAt opens a book straight at a synced bookmark location.
-async function openAt(book: Book, index: number) {
+async function openAt(book: Book, index: number, cfi?: string) {
   await openReader(book);
   if (reader) {
     const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
     reader.index = Math.max(0, Math.min(total - 1, index));
+    if (reader.kind === "epub") {
+      reader.cfi = cfi && cfi.trim() !== "" ? cfi : undefined;
+    }
     showPage();
   }
 }
@@ -353,14 +375,21 @@ function showPage() {
   const frame = $("reader-page") as HTMLIFrameElement;
   const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
   if (reader.kind === "epub") {
+    frame.onload = () => {
+      if (reader?.kind === "epub" && reader.cfi) {
+        scrollToCFI(frame, reader.cfi);
+      }
+    };
     frame.srcdoc = reader.book.chapter(reader.index, fontScale, darkMode);
   } else if (reader.kind === "comic") {
+    frame.onload = null;
     if (comicBlob) URL.revokeObjectURL(comicBlob);
     const name = reader.pages[reader.index];
     const data = comicFiles?.get(name);
     comicBlob = data ? URL.createObjectURL(new Blob([data as BlobPart])) : "";
     frame.srcdoc = `<!doctype html><html><body style="margin:0;background:#111;text-align:center"><img src="${comicBlob}" style="max-width:100%;height:auto"></body></html>`;
   } else {
+    frame.onload = null;
     frame.srcdoc = `<!doctype html><html><body style="max-width:46rem;margin:0 auto;padding:2rem;font:${Math.round(19 * fontScale)}px/1.9 Georgia,serif;${darkMode ? "background:#16181d;color:#d6d8dc;" : ""}"><p>${esc(reader.pages[reader.index] ?? "").replace(/\n/g, "<br>")}</p></body></html>`;
   }
   $("reader-pos").textContent = `${reader.index + 1} / ${total}`;
@@ -375,6 +404,7 @@ function moveReader(delta: number) {
   if (!reader) return;
   const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
   reader.index = Math.max(0, Math.min(total - 1, reader.index + delta));
+  if (reader.kind === "epub") reader.cfi = undefined;
   showPage();
   void pushProgress(reader.meta, reader.index, total);
 }
@@ -421,16 +451,7 @@ async function pushProgress(book: Book, index: number, total: number) {
     s.device = ulid();
     saveSession(s);
   }
-  const pagey = book.format === "pdf" || book.format === "cbz" || book.format === "cbr";
-  const locator: Record<string, unknown> = {
-    kind: book.format,
-    percent: Math.min(1, (index + 1) / total),
-  };
-  if (pagey) {
-    locator.page = index;
-  } else {
-    locator.spineIndex = index;
-  }
+  const locator = mergeProgressLocator(book.format, index, total, book.locator);
   const op = {
     op_id: ulid(),
     device_id: s.device,
@@ -446,22 +467,14 @@ async function pushProgress(book: Book, index: number, total: number) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ device_id: s.device, ops: [op] }),
     });
+    book.locator = locator as Locator;
   } catch {
     // progress is best-effort; the next desktop pull reconciles anyway
   }
 }
 
 function readerLocator(book: Book, index: number, total: number): Record<string, unknown> {
-  const locator: Record<string, unknown> = {
-    kind: book.format,
-    percent: Math.min(1, (index + 1) / total),
-  };
-  if (book.format === "pdf" || book.format === "cbz" || book.format === "cbr") {
-    locator.page = index;
-  } else {
-    locator.spineIndex = index;
-  }
-  return locator;
+  return locatorForMark(book.format, index, total, book.locator);
 }
 
 // pushBookmark saves the current page as a synced bookmark entity.
@@ -473,10 +486,14 @@ async function pushBookmark() {
     saveSession(s);
   }
   const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
+  const locator = readerLocator(reader.meta, reader.index, total);
+  if (reader.kind === "epub" && reader.cfi) {
+    locator.cfi = reader.cfi;
+  }
   const mark = {
     id: ulid(),
     bookId: reader.meta.id,
-    locator: readerLocator(reader.meta, reader.index, total),
+    locator,
     label: `${reader.meta.title} · ${reader.index + 1}/${total}`,
     createdAt: new Date().toISOString(),
   };
@@ -513,10 +530,14 @@ async function pushNote() {
   }
   const total = reader.kind === "epub" ? reader.book.pages : reader.pages.length;
   const now = new Date().toISOString();
+  const locator = readerLocator(reader.meta, reader.index, total);
+  if (reader.kind === "epub" && reader.cfi) {
+    locator.cfi = reader.cfi;
+  }
   const ann = {
     id: ulid(),
     bookId: reader.meta.id,
-    locator: readerLocator(reader.meta, reader.index, total),
+    locator,
     color: "yellow",
     note: text.trim(),
     createdAt: now,
@@ -558,6 +579,7 @@ $("reader-back").onclick = () => closeReader();
 $("reader-toc").onchange = () => {
   if (reader) {
     reader.index = Number(($("reader-toc") as HTMLSelectElement).value);
+    if (reader.kind === "epub") reader.cfi = undefined;
     showPage();
     void pushProgress(reader.meta, reader.index, reader.kind === "epub" ? reader.book.pages : reader.pages.length);
   }

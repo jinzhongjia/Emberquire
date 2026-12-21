@@ -10,7 +10,7 @@
     "dev:server": "npm run dev --workspace server",
     "build": "npm run build --workspace web && go build -o build/reader ./cmd/reader",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm test --workspace server",
+    "test": "npm test --workspace server && npm test --workspace web",
     "check": "go test ./... && go vet ./... && npm run typecheck && npm test && npm run build --workspace web"
   }
 }
