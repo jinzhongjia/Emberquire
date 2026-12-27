@@ -508,6 +508,8 @@ func (a *App) renderBlockTextFor(block render.NativeBlock, family string, size, 
 	case useRich:
 		spans, rubyMap, langs := buildUISpansLang(block, family, size, fg, accent, cont, true)
 		el = richTextOf(spans, rubyMap, langs)
+		// mygo 1.0 gives RichText no accessible name of its own.
+		el.Label(block.Text)
 	default:
 		el = ui.Text(transformNativeText(block.Text, block.TextTransform))
 	}

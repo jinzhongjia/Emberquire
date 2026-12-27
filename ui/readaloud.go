@@ -354,6 +354,10 @@ func (a *App) startReadAloud() {
 }
 
 func (a *App) stopReadAloud() {
+	if readAloudTickCancel != nil {
+		readAloudTickCancel()
+		readAloudTickCancel = nil
+	}
 	if a.readAloud != nil {
 		a.readAloud.Close()
 		a.readAloud = nil
