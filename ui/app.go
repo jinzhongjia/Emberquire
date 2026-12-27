@@ -26,8 +26,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TODO(mygo 1.0): ui.GridState is gone: GridView takes items, a key and a cell function; a grid of elements is a Box with s.Columns(…)
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type App struct {
 	storage             *store.Store
 	library             *library.Library
@@ -41,7 +39,7 @@ type App struct {
 	settingsOpen        bool
 	confirm             confirmModal
 	window              *mygo.Window
-	grid                ui.GridState
+	shelfScroll         *ui.ScrollState
 	reader              *render.Session
 	page                render.NativePage
 	pageImage           ui.ImageSource
@@ -60,7 +58,7 @@ type App struct {
 	pageGen             int
 	pageCache           pagePaginationCache
 	verticalCache       verticalLayoutCache
-	readerScroll        ui.ScrollState
+	readerScroll        *ui.ScrollState // made in New; use rscroll() / scrollY() to read it
 	readerHistory       []readerLocation
 	pendingNav          *pendingNavigation
 	pendingLandBlock    int
@@ -191,6 +189,7 @@ type App struct {
 	infoLoading         bool
 	infoData            *core.BookInfo
 	infoErr             string
+	themeKey            string
 	active              atomic.Pointer[render.Session]
 	ctx                 context.Context
 	cancel              context.CancelFunc
@@ -203,7 +202,8 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, fontSize: 18, columns: 1, writingMode: "auto", publisherFonts: true, fixedFit: "page"}
+	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, fontSize: 18, columns: 1, writingMode: "auto", publisherFonts: true, fixedFit: "page",
+		shelfScroll: ui.NewScrollState(), readerScroll: ui.NewScrollState()}
 	if value, err := storage.Setting(ctx, "reader.font_size"); err == nil {
 		if px, perr := strconv.ParseFloat(value, 64); perr == nil && px >= 12 && px <= 36 {
 			a.fontSize = clampFontSize(px)
@@ -261,6 +261,22 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 	a.loadSyncState()
 	a.refreshShelfData()
 	return a, nil
+}
+
+// rscroll returns the reader's scroll state, making it for an App built
+// without New.
+func (a *App) rscroll() *ui.ScrollState {
+	if a.readerScroll == nil {
+		a.readerScroll = ui.NewScrollState()
+	}
+	return a.readerScroll
+}
+
+// scrollY returns how far the reader is scrolled without making the view
+// depend on it (every scroll would rebuild the whole tree otherwise).
+func (a *App) scrollY() float32 {
+	st := a.rscroll()
+	return ui.Untrack(st.Y)
 }
 
 // refreshShelfData reloads shelf metadata and per-book membership.
@@ -372,19 +388,23 @@ func (a *App) Run() error {
 			StateKey:      "main", Content: ui.View(func() { reactive(a.view) }),
 		})
 		a.window.OnFileDrop(func(e *mygo.FileDropEvent) {
-			defer touch()
-			if a.reader != nil || a.screen != "" || a.busy {
-				return
-			}
-			var paths []string
-			for _, path := range e.Paths {
-				if supportedExt(path) {
-					paths = append(paths, path)
+			// The window may call this off the UI thread: do the work in Update.
+			dropped := append([]string(nil), e.Paths...)
+			a.window.Update(func() {
+				defer touch()
+				if a.reader != nil || a.screen != "" || a.busy {
+					return
 				}
-			}
-			if len(paths) > 0 {
-				a.importPaths(paths)
-			}
+				var paths []string
+				for _, path := range dropped {
+					if supportedExt(path) {
+						paths = append(paths, path)
+					}
+				}
+				if len(paths) > 0 {
+					a.importPaths(paths)
+				}
+			})
 		})
 	})
 	return mygo.App.Run()
@@ -456,14 +476,35 @@ func (a *App) askConfirmCtx(title, message, confirmText, cancelText string, dest
 	}
 }
 
+// applyTheme installs Emberquire's theme on the window. It follows the system
+// appearance unless the user forced light or dark, and only touches the window
+// when what it would set changed, so the root view does not loop on it.
+func (a *App) applyTheme(c *ui.Context) {
+	prefs := c.Preferences()
+	key := fmt.Sprintf("%s|%s|%v", a.appTheme, a.appAccent, prefs)
+	if key == a.themeKey {
+		return
+	}
+	a.themeKey = key
+	ui.Untrack(func() struct{} {
+		switch a.appTheme {
+		case "light":
+			c.SetTheme(emberThemeFor(false, a.appAccent, prefs))
+		case "dark":
+			c.SetTheme(emberThemeFor(true, a.appAccent, prefs))
+		default:
+			c.SetThemes(emberThemeFor(false, a.appAccent, prefs), emberThemeFor(true, a.appAccent, prefs))
+		}
+		return struct{}{}
+	})
+}
+
 func (a *App) view() {
 	c := ui.Current()
-	systemDark := c.Theme().Dark
-	c.SetTheme(emberTheme(a.appTheme, a.appAccent))
+	a.applyTheme(c)
 	a.processPendingNavigation()
 	m := a.m()
-	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 		defer touch()
 		if !a.busy && a.reader == nil {
 			a.screen = "account"
@@ -483,13 +524,13 @@ func (a *App) view() {
 	}
 
 	p := paletteFor()
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-	bar := c.TitleBar()
+	// Read inside the root Dynamic, so a title bar change rebuilds the view.
+	bar := c.TitleBar().Get()
 	topBarH := max(float32(52), bar.Height)
 	readingN, unreadN, doneN, unfiledN, byShelf := a.shelfCounts()
 	sidebarBg := p.SidebarBg
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	if c.Vibrancy() && c.Theme().Dark == systemDark {
+	// A translucent sidebar only while the app follows the system appearance.
+	if c.Vibrancy().Get() && a.appTheme == "" {
 		sidebarBg = style.Transparent
 	}
 
@@ -537,14 +578,12 @@ func (a *App) view() {
 
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		// Left translucent Apple Books sidebar.
-		// TODO(mygo 1.0): .Background(sidebarBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(220), style.Height(style.Fill), style.NoShrink(true), style.Background(sidebarBg)).Children(func() {
 			// Window traffic-light clearance & quiet brand header.
 			brandTop := max(float32(14), bar.Bottom+10)
 			if bar.Left == 0 {
 				brandTop = 16
 			}
-			// TODO(mygo 1.0): .Padding(brandTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(style.NoShrink(true), style.Padding(brandTop, 16, 10, 16)).DragWindow().Children(func() {
 				ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 					ui.Icon(bookMark).Style(style.Width(17), style.Height(17), style.TextColor(style.Palette.Accent))
@@ -557,30 +596,35 @@ func (a *App) view() {
 				sideSel = "__all__"
 			}
 			var addShelfAnchor ui.Element
-			// TODO(mygo 1.0): ui.Sidebar takes a signal in 1.0, not a pointer: keep sideSel in a *ui.Signal and pass it
-			ui.Sidebar(&sideSel, func() {
+			sideSig := ui.NewSignal(sideSel)
+			ui.Watch(sideSig.Get, func(v, _ string) {
+				next := v
+				if next == "__all__" {
+					next = ""
+				}
+				if next != a.shelfFilter {
+					a.shelfFilter = next
+					touch()
+				}
+			})
+			ui.Sidebar(sideSig, func() {
 				ui.SidebarSection(m.ShelfSectionLibrary(), nil, func() {
 					allItem := ui.SidebarItem("__all__", iconLibrary, m.ShelfFilterAll())
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if len(a.books) > 0 {
 						allItem.Children(func() { ui.Badge(strconv.Itoa(len(a.books))) })
 					}
 					rItem := ui.SidebarItem("reading", iconReading, m.ShelfFilterReading())
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if readingN > 0 {
 						rItem.Children(func() { ui.Badge(strconv.Itoa(readingN)) })
 					}
 					uItem := ui.SidebarItem("unread", iconUnread, m.ShelfFilterUnread())
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if unreadN > 0 {
 						uItem.Children(func() { ui.Badge(strconv.Itoa(unreadN)) })
 					}
 					dItem := ui.SidebarItem("done", iconDone, m.ShelfFilterDone())
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if doneN > 0 {
 						dItem.Children(func() { ui.Badge(strconv.Itoa(doneN)) })
 					}
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if len(a.shelves) > 0 || a.shelfFilter == "-" {
 						nfItem := ui.SidebarItem("-", iconUnfiled, m.ShelfFilterUnfiled())
 						if unfiledN > 0 {
@@ -589,7 +633,6 @@ func (a *App) view() {
 					}
 				})
 				ui.SidebarSection(m.ShelfSectionCollections(), nil, func() {
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, shelf := range a.shelves {
 						s := shelf
 						item := ui.SidebarItem(s.ID, iconShelf, s.Name)
@@ -605,7 +648,6 @@ func (a *App) view() {
 								defer touch()
 								a.reorderShelf(s.ID, 1)
 							})
-							// TODO(mygo 1.0): this handler changes a.renameShelf, a.shelfDraft, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 							menu.Item(m.ShelfRenameEllipsis()).OnClick(func() {
 								defer touch()
 								a.renameShelf, a.shelfDraft = s.ID, s.Name
@@ -617,23 +659,16 @@ func (a *App) view() {
 							})
 						})
 					}
-					addShelfAnchor = ui.ButtonBase().Key("shelf-new-toggle").Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Start), style.Gap(7), style.Padding(6, 8), style.Radius(7), style.Width(style.Percent(100)))
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					if addShelfAnchor.Hovered() {
-						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-						addShelfAnchor.Background(style.Palette.SurfaceHover)
-					}
+					addShelfAnchor = ui.ButtonBase().Key("shelf-new-toggle").Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Start), style.Gap(7), style.Padding(6, 8), style.Radius(7), style.Width(style.Percent(100)), style.Hover(style.Background(style.Palette.SurfaceHover)))
 					addShelfAnchor.Children(func() {
 						ui.Icon(iconPlus).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
 						ui.Text(m.ShelfNewCollection()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 					})
-					// TODO(mygo 1.0): this handler changes a.newShelfOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					addShelfAnchor.OnClick(func() {
 						defer touch()
 						a.newShelfOpen = !a.newShelfOpen
 					})
 				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(a.tagNames) > 0 {
 					ui.SidebarSection(m.ShelfSectionTags(), nil, func() {
 						for _, tag := range a.tagNames {
@@ -643,24 +678,18 @@ func (a *App) view() {
 					})
 				}
 			}).Style(style.Background(style.Transparent), style.Grow(1))
-			if sideSel == "__all__" {
-				a.shelfFilter = ""
-			} else {
-				a.shelfFilter = sideSel
-			}
-			// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.newShelfOpen in a *ui.Signal and pass it
-			ui.PopoverBase(addShelfAnchor, &a.newShelfOpen, func(panel ui.Element) {
+			ui.PopoverBase(addShelfAnchor, openSignal(func() bool { return a.newShelfOpen }, func(v bool) { a.newShelfOpen = v }), func(panel ui.Element) {
 				styleApplePopover(panel, p)
 				panel.Children(func() {
 					ui.Text(m.ShelfNewCollectionTitle()).Style(style.FontSize(13), style.FontWeight(600))
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.newShelf in a *ui.Signal and pass it
-					ui.TextInput(&a.newShelf).Placeholder(m.ShelfCollectionPlaceholder()).Label(m.ShelfCollectionLabel()).Style(style.Width(220))
+					newShelfSig := bindString(&a.newShelf)
+					ui.TextInput(newShelfSig).Placeholder(m.ShelfCollectionPlaceholder()).Label(m.ShelfCollectionLabel()).Style(style.Width(220))
 					ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 						ui.Button(m.CommonCancel()).OnClick(func() {
 							defer touch()
 							a.newShelfOpen = false
 						})
-						ui.PrimaryButton(m.CommonCreate()).Key("shelf-new").Disabled(a.busy || strings.TrimSpace(a.newShelf) == "").OnClick(func() {
+						ui.PrimaryButton(m.CommonCreate()).Key("shelf-new").Disabled(func() bool { return a.busy || strings.TrimSpace(newShelfSig.Get()) == "" }).OnClick(func() {
 							defer touch()
 							a.newShelfOpen = false
 							a.createShelf()
@@ -669,25 +698,17 @@ func (a *App) view() {
 				})
 			})
 
-			// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 			ui.Column().Style(style.Padding(8, 10, 12, 10), style.Gap(2), style.Align(style.Stretch)).Children(func() {
 				statsBtn := ui.ButtonBase().Key("stats-toggle").Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Start), style.Gap(7), style.Padding(5, 8), style.Radius(7), style.Width(style.Percent(100)))
-				statsCol := style.Palette.TextMuted
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				switch {
-				case a.statsOpen:
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					statsBtn.Background(style.Palette.Accent.Alpha(0.14))
-					statsCol = style.Palette.Accent
-				case statsBtn.Hovered():
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					statsBtn.Background(style.Palette.SurfaceHover)
-					statsCol = style.Palette.Text
+				if a.statsOpen {
+					statsBtn.Style(style.Background(style.Palette.Accent.Alpha(0.14)), style.TextColor(style.Palette.Accent))
+				} else {
+					statsBtn.Style(style.TextColor(style.Palette.TextMuted), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))
 				}
 				statsBtn.Children(func() {
-					ui.Icon(iconChart).Style(style.Width(14), style.Height(14), style.TextColor(statsCol))
-					ui.Text(m.ShelfReadingStats()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(statsCol))
+					ui.Icon(iconChart).Style(style.Width(14), style.Height(14))
+					ui.Text(m.ShelfReadingStats()).Style(style.FontSize(12.5), style.FontWeight(500))
 				})
 				statsBtn.OnClick(func() {
 					defer touch()
@@ -695,51 +716,43 @@ func (a *App) view() {
 				})
 				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					acctBtn := ui.ButtonBase().Key("account").Disabled(a.busy).Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Start), style.Gap(7), style.Padding(5, 8), style.Radius(7), style.Grow(1))
-					acctCol := style.Palette.TextMuted
-					// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-					if acctBtn.Hovered() && !a.busy {
-						// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-						acctBtn.Background(style.Palette.SurfaceHover)
-						acctCol = style.Palette.Text
+					acctBtn.Style(style.TextColor(style.Palette.TextMuted))
+					if !a.busy {
+						acctBtn.Style(style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))
 					}
 					acctBtn.Children(func() {
-						ui.Icon(iconSettings).Style(style.Width(14), style.Height(14), style.TextColor(acctCol))
-						ui.Text(m.ShelfSettings()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(acctCol), style.SingleLine(true), style.Grow(1))
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+						ui.Icon(iconSettings).Style(style.Width(14), style.Height(14))
+						ui.Text(m.ShelfSettings()).Style(style.FontSize(12.5), style.FontWeight(500), style.SingleLine(true), style.Grow(1))
 						if a.account != "" {
 							ui.Box().Style(style.Width(6), style.Height(6), style.Radius(999), style.Background(style.Palette.Success))
 						}
 					})
-					// TODO(mygo 1.0): this handler changes a.screen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					acctBtn.OnClick(func() {
 						defer touch()
 						a.screen = "account"
 						a.loadDevices()
 					})
 					if a.engine.Load() != nil {
-						if ghostIconButton("sync", iconSync, m.ShelfSyncNow(), false, a.busy) {
+						ghostIconButton("sync", iconSync, m.ShelfSyncNow(), false, a.busy, func() {
 							a.syncNow()
-						}
+						})
 					}
 				})
 			})
 		})
 
 		// Crisp 1px vertical hairline separating sidebar and canvas.
-		// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(p.Hairline))
 
 		// Right main library canvas.
 		ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
 			// Unified top toolbar.
 			var moreAnchor ui.Element
-			// TODO(mygo 1.0): .Height(topBarH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(style.Height(topBarH), style.NoShrink(true), style.Padding(0, 24), style.Gap(10), style.Align(style.Center)).DragWindow().Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					ui.Text(a.currentShelfTitle(m)).Style(style.FontSize(17), style.FontWeight(700), style.LetterSpacing(-0.25), style.SingleLine(true))
 					ui.Text(m.ShelfBookCount(len(a.books))).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				})
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, shelf := range a.shelves {
 					if shelf.ID != a.shelfFilter {
 						continue
@@ -766,7 +779,6 @@ func (a *App) view() {
 					}, appleMenuOpts(p)).Style(style.FontSize(12.5), style.Padding(4, 9), style.Radius(7))
 					break
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.formatFilter != "" {
 					ui.Button(m.ShelfFormatFilterPill(strings.ToUpper(a.formatFilter))).Key("clear-format").Style(style.FontSize(12), style.Padding(3, 9), style.Radius(999)).OnClick(func() {
 						defer touch()
@@ -774,16 +786,16 @@ func (a *App) view() {
 					})
 				}
 				ui.Spacer()
-				// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep a.query in a *ui.Signal and pass it
-				searchEl := ui.SearchField(&a.query).Placeholder(m.ShelfSearchPlaceholder()).Label(m.ShelfSearchLabel()).Style(style.Width(220))
-				// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-				if searchEl.Submitted() && strings.TrimSpace(a.query) != "" && !a.busy && !a.search {
-					a.searchAll()
-				}
-				if strings.TrimSpace(a.query) != "" {
-					if ghostTextButton("search", iconSearch, m.ShelfFullTextSearch(), false, a.busy || a.search) {
+				ui.SearchField(bindString(&a.query)).Placeholder(m.ShelfSearchPlaceholder()).OnSubmit(func() {
+					defer touch()
+					if strings.TrimSpace(a.query) != "" && !a.busy && !a.search {
 						a.searchAll()
 					}
+				}).Label(m.ShelfSearchLabel()).Style(style.Width(220))
+				if strings.TrimSpace(a.query) != "" {
+					ghostTextButton("search", iconSearch, m.ShelfFullTextSearch(), false, a.busy || a.search, func() {
+						a.searchAll()
+					})
 				}
 				moreAnchor = ui.PopoverMenuButton(m.ShelfOrganize(), func(menu *ui.Menu) {
 					menu.Submenu(m.ShelfSort(), func(menu *ui.Menu) {
@@ -813,7 +825,6 @@ func (a *App) view() {
 						}
 					})
 					menu.Separator()
-					// TODO(mygo 1.0): this handler changes a.urlOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					menu.Item(m.ShelfImportFromURLEllipsis()).OnClick(func() {
 						defer touch()
 						a.urlOpen = true
@@ -828,31 +839,26 @@ func (a *App) view() {
 						a.exportAllNotesJSON()
 					})
 				}, appleMenuOpts(p))
-				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-				moreAnchor.FontSize(13).Padding(5, 10).Radius(7)
+				moreAnchor.Style(style.FontSize(13), style.Padding(5, 10), style.Radius(7))
 				ui.PrimaryButton(m.ShelfImportBooks()).Disabled(a.busy).Style(style.FontSize(13), style.Padding(5, 12), style.Radius(8)).OnClick(func() {
 					defer touch()
 					a.importBooks()
 				})
 			})
-			// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 
-			// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.urlOpen in a *ui.Signal and pass it
-			ui.PopoverBase(moreAnchor, &a.urlOpen, func(panel ui.Element) {
+			ui.PopoverBase(moreAnchor, openSignal(func() bool { return a.urlOpen }, func(v bool) { a.urlOpen = v }), func(panel ui.Element) {
 				styleApplePopover(panel, p)
 				panel.Children(func() {
 					ui.Text(m.ShelfImportFromURL()).Style(style.FontSize(13), style.FontWeight(600))
-					// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.urlDraft in a *ui.Signal and pass it
-					ui.TextInput(&a.urlDraft).Placeholder(m.ShelfURLPlaceholder()).Label(m.ShelfURLLabel()).Style(style.Width(280))
+					urlSig := bindString(&a.urlDraft)
+					ui.TextInput(urlSig).Placeholder(m.ShelfURLPlaceholder()).Label(m.ShelfURLLabel()).Style(style.Width(280))
 					ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 						ui.Button(m.CommonCancel()).OnClick(func() {
 							defer touch()
 							a.urlOpen = false
 						})
-						ui.PrimaryButton(m.ShelfImport()).Key("url-import").Disabled(a.busy || strings.TrimSpace(a.urlDraft) == "").OnClick(func() {
+						ui.PrimaryButton(m.ShelfImport()).Key("url-import").Disabled(func() bool { return a.busy || strings.TrimSpace(urlSig.Get()) == "" }).OnClick(func() {
 							defer touch()
 							a.urlOpen = false
 							a.importFromURL()
@@ -863,10 +869,7 @@ func (a *App) view() {
 
 			// Main content area.
 			ui.Column().Style(style.Grow(1), style.Padding(20, 28, 12, 28), style.Gap(16)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.tagBook != "" {
-					// TODO(mygo 1.0): .Background(p.ElevatedSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true), style.Padding(10, 14), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
 						ui.Icon(iconTag).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
 						ui.Text(m.BookAddTagHeader(a.bookTitle(a.tagBook))).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
@@ -877,28 +880,24 @@ func (a *App) view() {
 								a.removeTag(n)
 							})
 						}
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.tagDraft in a *ui.Signal and pass it
-						ui.TextInput(&a.tagDraft).Placeholder(m.BookTagPlaceholder()).Style(style.Width(140))
-						ui.PrimaryButton(m.CommonAdd()).Key("tag-add").Disabled(a.busy || strings.TrimSpace(a.tagDraft) == "").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+						tagSig := bindString(&a.tagDraft)
+						ui.TextInput(tagSig).Placeholder(m.BookTagPlaceholder()).Style(style.Width(140))
+						ui.PrimaryButton(m.CommonAdd()).Key("tag-add").Disabled(func() bool { return a.busy || strings.TrimSpace(tagSig.Get()) == "" }).Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
 							defer touch()
 							a.addTag()
 						})
-						// TODO(mygo 1.0): this handler changes a.tagBook, a.tagDraft, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(m.CommonCancel()).Key("tag-cancel").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
 							defer touch()
 							a.tagBook, a.tagDraft = "", ""
 						})
 					})
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.renameShelf != "" {
-					// TODO(mygo 1.0): .Background(p.ElevatedSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(10, 14), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
 						ui.Text(m.ShelfRenameCollection()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.shelfDraft in a *ui.Signal and pass it
-						ui.TextInput(&a.shelfDraft).Placeholder(m.ShelfCollectionPlaceholder()).Style(style.Width(180))
-						ui.PrimaryButton(m.ShelfSaveCollectionName()).Key("shelf-rename-save").Disabled(a.busy || strings.TrimSpace(a.shelfDraft) == "").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+						shelfDraftSig := bindString(&a.shelfDraft)
+						ui.TextInput(shelfDraftSig).Placeholder(m.ShelfCollectionPlaceholder()).Style(style.Width(180))
+						ui.PrimaryButton(m.ShelfSaveCollectionName()).Key("shelf-rename-save").Disabled(func() bool { return a.busy || strings.TrimSpace(shelfDraftSig.Get()) == "" }).Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
 							defer touch()
 							a.saveShelfName()
 						})
@@ -908,21 +907,16 @@ func (a *App) view() {
 						})
 					})
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.editBook != "" {
-					// TODO(mygo 1.0): .Background(p.ElevatedSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(10, 14), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
 						ui.Text(m.BookEditInfoHeader()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.editTitle in a *ui.Signal and pass it
-						ui.TextInput(&a.editTitle).Placeholder(m.BookTitlePlaceholder()).Style(style.Width(200))
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.editAuthor in a *ui.Signal and pass it
-						ui.TextInput(&a.editAuthor).Placeholder(m.BookAuthorPlaceholder()).Style(style.Width(160))
-						ui.PrimaryButton(m.BookSaveInfo()).Key("meta-save").Disabled(a.busy || strings.TrimSpace(a.editTitle) == "").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+						editTitleSig := bindString(&a.editTitle)
+						ui.TextInput(editTitleSig).Placeholder(m.BookTitlePlaceholder()).Style(style.Width(200))
+						ui.TextInput(bindString(&a.editAuthor)).Placeholder(m.BookAuthorPlaceholder()).Style(style.Width(160))
+						ui.PrimaryButton(m.BookSaveInfo()).Key("meta-save").Disabled(func() bool { return a.busy || strings.TrimSpace(editTitleSig.Get()) == "" }).Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
 							defer touch()
 							a.saveBookMeta()
 						})
-						// TODO(mygo 1.0): this handler changes a.editBook, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(m.CommonCancel()).Key("meta-cancel").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
 							defer touch()
 							a.editBook = ""
@@ -932,30 +926,22 @@ func (a *App) view() {
 				if a.statsOpen {
 					a.statsView()
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.search {
-					// TODO(mygo 1.0): .Background(p.ElevatedSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(8, 12), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
 						ui.Text(m.ShelfSearchingFullText()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 					})
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(a.hits) > 0 {
-					// TODO(mygo 1.0): .Background(p.ElevatedSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(style.Gap(6), style.Padding(12, 14), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(12)).Children(func() {
 						ui.Row().Style(style.Align(style.Center)).Children(func() {
 							ui.Text(m.ShelfSearchResults(len(a.hits))).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 							ui.Spacer()
-							if ghostIconButton("clear-hits", iconClose, m.CommonClearResults(), false, false) {
+							ghostIconButton("clear-hits", iconClose, m.CommonClearResults(), false, false, func() {
 								a.hits = nil
-							}
+							})
 						})
 						for i, hit := range a.hits {
 							h := hit
-							// TODO(mygo 1.0): .Background(p.Elevated) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Padding(6, 10), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(8)).Children(func() {
 								ui.Text(h.Book.Title+" · "+h.Snippet).Style(style.FontSize(12.5), style.Grow(1), style.SingleLine(true))
 								ui.Button(m.ShelfOpenBook(h.Book.Title)).Key(fmt.Sprintf("hit-%d", i)).Disabled(a.busy).Style(style.FontSize(12), style.Padding(3, 9)).OnClick(func() {
@@ -968,7 +954,6 @@ func (a *App) view() {
 				}
 
 				// Continue Reading hero strip on default unfiltered shelf view.
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.shelfFilter == "" && a.formatFilter == "" && strings.TrimSpace(a.query) == "" && !a.statsOpen {
 					if lastID := a.lastRead(); lastID != "" {
 						var lastBook core.Book
@@ -980,10 +965,7 @@ func (a *App) view() {
 						}
 						if lastBook.ID != "" {
 							pct := a.progressBy[lastBook.ID]
-							// TODO(mygo 1.0): .Background(p.ElevatedSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Row().Style(style.Gap(14), style.Align(style.Center), style.Padding(12, 16), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(12)).Children(func() {
-								// TODO(mygo 1.0): .Shadow(p.BookShadow) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Width(38), style.Height(54), style.Overflow(style.Clip), style.Shadow(style.BoxShadow{X: 0, Y: 3, Blur: 10, Spread: -1, Color: p.BookShadow}), style.Radius(2, 4, 4, 2)).Children(func() {
 									renderBookCoverThumb(lastBook, a.coverFor(lastBook), 38, 54, p)
 								})
@@ -996,7 +978,6 @@ func (a *App) view() {
 										}
 										if pct > 0 {
 											ui.ProgressBar(pct).Style(style.Height(3), style.Width(140), style.Radius(2))
-											// TODO(mygo 1.0): .TextColor(p.TextTertiary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 											ui.Textf("%.0f%%", pct*100).Style(style.FontSize(11), style.TextColor(p.TextTertiary))
 										}
 									})
@@ -1010,7 +991,6 @@ func (a *App) view() {
 					}
 				}
 
-				// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				switch {
 				case len(a.books) == 0:
 					ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
@@ -1033,7 +1013,6 @@ func (a *App) view() {
 				case len(filtered) == 0:
 					ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
 						ui.Text(m.ShelfFilteredEmpty()).Style(style.FontSize(15), style.FontWeight(500), style.TextColor(style.Palette.TextMuted))
-						// TODO(mygo 1.0): this handler changes a.shelfFilter, a.query, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(m.CommonResetFilters()).Style(style.Padding(5, 14), style.Radius(8)).OnClick(func() {
 							defer touch()
 							a.shelfFilter = ""
@@ -1044,9 +1023,7 @@ func (a *App) view() {
 						})
 					})
 				default:
-					// TODO(mygo 1.0): ui.GridView takes the items and a key in 1.0, not a *GridState: ui.GridView(items, key, func(it T, r ui.ListRow) { … }).CellSize(minWidth, height)
-					ui.GridView(&a.grid, len(filtered), 164, 286, func(i int) {
-						b := filtered[i]
+					ui.GridView(filtered, func(b core.Book) string { return b.ID }, func(b core.Book, _ ui.ListRow) {
 						percent := a.progressBy[b.ID]
 						menu := func(menu *ui.Menu) {
 							menu.Item(m.BookInfoEllipsis()).OnClick(func() {
@@ -1058,7 +1035,6 @@ func (a *App) view() {
 								a.tagBook = b.ID
 								a.tagDraft = ""
 							})
-							// TODO(mygo 1.0): this handler changes a.editTitle, a.editAuthor, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 							menu.Item(m.BookEditInfoEllipsis()).OnClick(func() {
 								defer touch()
 								a.editBook, a.editTitle, a.editAuthor = b.ID, b.Title, b.Author
@@ -1081,14 +1057,12 @@ func (a *App) view() {
 							})
 						}
 						bookCoverCard(b, a.coverFor(b), percent, p, m, func() { a.openBook(b.ID) }, menu)
-					}).Style(style.Grow(1), style.Gap(22))
+					}).CellSize(164, 286).Style(style.Grow(1), style.Gap(22)).TrackScroll(a.shelfScroll)
 				}
 			})
 
 			// Quiet status footer.
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.status != "" || a.lastSync != "" {
-				// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 				ui.Row().Style(style.Padding(6, 28, 8, 28), style.Align(style.Center)).Children(func() {
 					if a.status != "" {
@@ -1096,7 +1070,6 @@ func (a *App) view() {
 					}
 					ui.Spacer()
 					if a.lastSync != "" {
-						// TODO(mygo 1.0): .TextColor(p.TextTertiary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(m.ShelfLastSynced(a.lastSync)).Style(style.FontSize(11.5), style.TextColor(p.TextTertiary))
 					}
 				})
@@ -1119,6 +1092,7 @@ func (a *App) createShelf() {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfCreateFailed(err.Error())
@@ -1155,6 +1129,7 @@ func (a *App) addTag() {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusTagAddFailed(err.Error())
@@ -1186,6 +1161,7 @@ func (a *App) moveBookShelf(bookID string) {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusMoveFailed(err.Error())
@@ -1240,6 +1216,7 @@ func (a *App) searchAll() {
 		defer a.jobs.Done()
 		hits, err := a.storage.Search(a.ctx, query)
 		a.window.Update(func() {
+			defer touch()
 			a.search = false
 			if err != nil {
 				a.status = a.bgm().StatusSearchFailed(err.Error())
@@ -1297,6 +1274,7 @@ func (a *App) performDeleteBook(book core.Book) {
 		}
 		books, loadErr := a.storage.Books(a.ctx)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if loadErr == nil {
 				a.books = books
@@ -1371,6 +1349,7 @@ func (a *App) finishImport(added int, fails []string) {
 		a.kickSync()
 	}
 	a.window.Update(func() {
+		defer touch()
 		a.busy = false
 		if loadErr == nil {
 			a.books = books
@@ -1399,25 +1378,20 @@ func formatDuration(seconds int64, m locales.Messages) string {
 func (a *App) statsView() {
 	p := paletteFor()
 	m := a.m()
-	// TODO(mygo 1.0): .Background(p.ElevatedSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(style.Gap(12), style.Padding(16, 18), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(12)).Children(func() {
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
 			ui.Text(m.StatsTitle()).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(style.Palette.Text))
 			ui.Spacer()
-			if ghostIconButton("stats-close", iconClose, m.StatsClose(), false, false) {
+			ghostIconButton("stats-close", iconClose, m.StatsClose(), false, false, func() {
 				a.statsOpen = false
-			}
+			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.statsLoading {
 			ui.Text(m.StatsLoading()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 			return
 		}
 		ui.Row().Style(style.Gap(12)).Children(func() {
 			kpi := func(label, value string) {
-				// TODO(mygo 1.0): .Background(p.Elevated) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(style.Grow(1), style.Gap(2), style.Padding(10, 14), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
 					ui.Text(label).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(style.Palette.TextMuted))
 					ui.Text(value).Style(style.FontSize(19), style.FontWeight(700), style.LetterSpacing(-0.3), style.TextColor(style.Palette.Text))
@@ -1426,7 +1400,6 @@ func (a *App) statsView() {
 			kpi(m.StatsTotal(), formatDuration(a.statsTotal, m))
 			kpi(m.StatsLast7Days(), formatDuration(a.statsWeek, m))
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(a.stats) == 0 {
 			ui.Text(m.StatsEmpty()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 			return
@@ -1438,7 +1411,6 @@ func (a *App) statsView() {
 			}
 		}
 		ui.Column().Style(style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, stat := range a.stats {
 				title := a.bookTitle(stat.BookID)
 				if title == "" {
@@ -1449,7 +1421,6 @@ func (a *App) statsView() {
 					ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 						ui.Text(title).Style(style.FontSize(12.5), style.FontWeight(500), style.Grow(1), style.SingleLine(true)).Key(fmt.Sprintf("stat-%d", i))
 						ui.Text(formatDuration(stat.Seconds, m)).Style(style.FontSize(12), style.TextColor(style.Palette.Text))
-						// TODO(mygo 1.0): .TextColor(p.TextTertiary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(m.StatsDays(stat.Days)).Style(style.FontSize(11.5), style.TextColor(p.TextTertiary), style.Width(56), style.TextAlign(style.End))
 					})
 					ui.ProgressBar(ratio).Style(style.Height(3), style.Radius(2))
@@ -1472,6 +1443,7 @@ func (a *App) toggleStats() {
 		total, err2 := a.storage.ReadingTotal(a.ctx)
 		week, err3 := a.storage.ReadingSince(a.ctx, 7)
 		a.window.Update(func() {
+			defer touch()
 			a.statsLoading = false
 			if err != nil || err2 != nil || err3 != nil {
 				a.status = a.bgm().StatsReadFailed()
@@ -1565,6 +1537,7 @@ func (a *App) markFinished(bookID string) {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusMarkFailed(err.Error())
@@ -1602,6 +1575,7 @@ func (a *App) performDeleteShelf(id string) {
 		}
 		shelves, loadErr := a.storage.Shelves(a.ctx)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfDeleteFailed(err.Error())
@@ -1636,6 +1610,7 @@ func (a *App) removeTag(name string) {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusTagRemoveFailed(err.Error())
@@ -1668,7 +1643,7 @@ func (a *App) importFromURL() {
 		}
 		a.finishImport(map[bool]int{true: 1, false: 0}[added], fails)
 		if added {
-			a.window.Update(func() { a.urlDraft = "" })
+			a.window.Update(func() { a.urlDraft = ""; touch() })
 		}
 	}()
 }
@@ -1688,6 +1663,7 @@ func (a *App) saveBookMeta() {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusBookMetaFailed(err.Error())
@@ -1773,6 +1749,7 @@ func (a *App) exportAllNotes() {
 			err = os.WriteFile(path, []byte(data), 0o600)
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusExportFailed(err.Error())
@@ -1801,6 +1778,7 @@ func (a *App) exportAllNotesJSON() {
 			err = os.WriteFile(path, append(data, '\n'), 0o600)
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusExportFailed(err.Error())
@@ -1841,6 +1819,7 @@ func (a *App) saveShelfName() {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfRenameFailed(err.Error())
@@ -1882,6 +1861,7 @@ func (a *App) reorderShelf(id string, dir int) {
 		}
 		shelves, _ := a.storage.Shelves(a.ctx)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfReorderFailed(err.Error())

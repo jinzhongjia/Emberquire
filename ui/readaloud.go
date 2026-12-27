@@ -293,8 +293,12 @@ func (a *App) tickReadAloud() {
 	}
 	a.readAloud.Tick()
 	if a.readAloud.IsPlaying() {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(60 * time.Millisecond)
+		// Ask for a frame later: a rebuild runs this again. Only one request is
+		// pending, so other redraws do not pile them up.
+		if readAloudTickCancel != nil {
+			readAloudTickCancel()
+		}
+		readAloudTickCancel = c.After(60*time.Millisecond, touch)
 	}
 }
 
@@ -316,7 +320,7 @@ func (a *App) revealReadAloud(entry readAloudEntry) {
 		a.pendingLandBlock = entry.Segment.Block
 		a.hasLandBlock = true
 		a.hasPendingScroll = false
-		a.readerScroll.Y = 0
+		resetReaderScroll()
 	}
 }
 

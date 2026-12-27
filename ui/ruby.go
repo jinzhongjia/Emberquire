@@ -99,13 +99,11 @@ func makeRubyRender(s render.NativeSpan, family string, size float32, fg, accent
 	ascent, descent := fontMetricsOr(baseFont, size)
 	above := rubYHeightForLine(rubyH, ascent, size)
 	below := max(descent, size*0.2)
-	// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
 	obj := ui.Span{
 		Text:          "\uFFFC",
 		ObjectWidth:   width,
 		ObjectHeight:  above,
 		ObjectDescent: below,
-		Lang:          s.Lang,
 	}
 	spec := rubyRender{
 		base:        s.Text,
@@ -147,25 +145,115 @@ func drawCenteredGlyphs(p *ui.Painter, text string, f ui.Font, x, width, baselin
 	p.Glyphs(glyphs, start, baseline, color)
 }
 
-// buildUISpansWithRuby builds inline spans for a block, replacing ruby spans
-// with inline objects and returning the draw map keyed by rune offset.
-func buildUISpansWithFamily(block render.NativeBlock, family string, size float32, fg, accent style.Color, cont bool, ruby bool) ([]ui.Span, map[int]rubyRender) {
+// nativeTextSpan builds the styled run of a plain (not ruby, not math) span.
+func nativeTextSpan(block render.NativeBlock, s render.NativeSpan, size float32, fg, accent style.Color) ui.Span {
 	mono := nativeFontFamily("mono")
+	attrs := []style.Attr{
+		style.Italic(s.Italic),
+		style.Underline(s.Underline),
+		style.Strikethrough(s.Strikethrough),
+	}
+	if s.FontFamily != "" {
+		attrs = append(attrs, style.Font(s.FontFamily))
+	}
+	if s.Bold {
+		attrs = append(attrs, style.FontWeight(700))
+	}
+	if s.Code {
+		if s.FontFamily == "" {
+			attrs = append(attrs, style.Font(mono))
+		}
+		attrs = append(attrs, style.FontSize(size*0.86), style.Background(fg.Alpha(0.06)), style.Radius(4), style.PaddingX(float32(4)))
+	}
+	if s.Sup {
+		attrs = append(attrs, style.FontSize(size*0.74), style.BaselineShift(size*0.32))
+	} else if s.Sub {
+		attrs = append(attrs, style.FontSize(size*0.74), style.BaselineShift(-size*0.18))
+	}
+	sp := ui.Span{Text: s.Text, Style: style.Of(attrs...)}
+	if s.TextTransform == "" && block.TextTransform != "" && s.Href == nil {
+		sp.Text = transformNativeText(sp.Text, block.TextTransform)
+	}
+	applyNativeSpanStyle(&sp, s, size, fg, accent)
+	return sp
+}
+
+// emitInlineObject makes the element standing in a RichText for an inline
+// object (ruby or math): a box of the object's size on the baseline, lowered
+// by its descent, painted by the spec.
+func emitInlineObject(obj ui.Span, spec rubyRender) {
+	below := obj.ObjectDescent
+	ui.Box().Style(style.Width(obj.ObjectWidth), style.Height(obj.ObjectHeight+below), style.BaselineShift(-below)).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			if spec.math != nil {
+				drawMathObject(p, r, *spec.math)
+			} else {
+				drawRubyObject(p, r, spec)
+			}
+		})
+}
+
+// emitSpan adds a run to the RichText being made; a run in a language of its
+// own goes in a RichText that sets it.
+func emitSpan(sp ui.Span, lang string) {
+	if lang == "" {
+		ui.Spans([]ui.Span{sp})
+		return
+	}
+	ui.RichText(func() { ui.Spans([]ui.Span{sp}) }).Lang(lang)
+}
+
+// richTextOf makes the RichText of spans built by buildUISpansLang: inline
+// objects become elements drawn by their entry of rubyMap.
+func richTextOf(spans []ui.Span, rubyMap map[int]rubyRender, langs []string) ui.Element {
+	return ui.RichText(func() {
+		pos := 0
+		for i, sp := range spans {
+			if sp.ObjectWidth > 0 {
+				if spec, ok := rubyMap[pos]; ok {
+					emitInlineObject(sp, spec)
+					pos++
+					continue
+				}
+			}
+			lang := ""
+			if i < len(langs) {
+				lang = langs[i]
+			}
+			emitSpan(sp, lang)
+			pos += utf8.RuneCountInString(sp.Text)
+		}
+	})
+}
+
+func buildUISpansWithFamily(block render.NativeBlock, family string, size float32, fg, accent style.Color, cont bool, ruby bool) ([]ui.Span, map[int]rubyRender) {
+	spans, rubyMap, _ := buildUISpansLang(block, family, size, fg, accent, cont, ruby)
+	return spans, rubyMap
+}
+
+// buildUISpansLang builds inline spans for a block, replacing ruby spans
+// with inline objects and returning the draw map keyed by rune offset, and
+// the language of each span ("" when it has none of its own).
+func buildUISpansLang(block render.NativeBlock, family string, size float32, fg, accent style.Color, cont bool, ruby bool) ([]ui.Span, map[int]rubyRender, []string) {
 	var spans []ui.Span
+	var langs []string
 	var rubyMap map[int]rubyRender
 	if ruby {
 		rubyMap = map[int]rubyRender{}
 	}
+	add := func(sp ui.Span, lang string) {
+		spans = append(spans, sp)
+		langs = append(langs, lang)
+	}
 	runePos := 0
 	if !cont && needsFirstLineIndent(block) {
-		spans = append(spans, ui.Span{Text: "\u3000\u3000"})
+		add(ui.Span{Text: "\u3000\u3000"}, "")
 		runePos += 2
 	}
 	if len(block.Spans) == 0 {
 		text := transformNativeText(block.Text, block.TextTransform)
-		// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
-		spans = append(spans, ui.Span{Text: text, Lang: block.Lang})
-		return spans, rubyMap
+		add(ui.Span{Text: text}, block.Lang)
+		return spans, rubyMap, langs
 	}
 	for _, s := range block.Spans {
 		if ruby && s.Math != nil && s.Href == nil {
@@ -174,7 +262,7 @@ func buildUISpansWithFamily(block render.NativeBlock, family string, size float3
 				if rubyMap != nil {
 					rubyMap[runePos] = rubyRender{math: &specCopy}
 				}
-				spans = append(spans, obj)
+				add(obj, "")
 				runePos++
 				continue
 			}
@@ -184,64 +272,19 @@ func buildUISpansWithFamily(block render.NativeBlock, family string, size float3
 			if rubyMap != nil {
 				rubyMap[runePos] = spec
 			}
-			spans = append(spans, obj)
+			add(obj, "")
 			runePos++
 			continue
 		}
-		// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
-		sp := ui.Span{
-			Text: s.Text,
-
-			Lang: s.Lang, Style: style.Of(style.Italic(s.Italic),
-				style.Underline(s.Underline),
-				style.Strikethrough(s.Strikethrough)),
-		}
-		if s.FontFamily != "" {
-			sp.Font = s.FontFamily
-		}
-		if s.Bold {
-			sp.Weight = 700
-		}
-		if s.Code {
-			if s.FontFamily == "" {
-				sp.Font = mono
-			}
-			sp.Size = size * 0.86
-			sp.Background = fg.Alpha(0.06)
-			sp.Radius = 4
-			sp.PaddingX = 4
-		}
-		if s.Sup {
-			sp.Size = size * 0.74
-			sp.BaselineShift = size * 0.32
-		} else if s.Sub {
-			sp.Size = size * 0.74
-			sp.BaselineShift = -size * 0.18
-		}
-		if s.TextTransform == "" && block.TextTransform != "" && s.Href == nil {
-			sp.Text = transformNativeText(sp.Text, block.TextTransform)
-		}
-		applyNativeSpanStyle(&sp, s, size, fg, accent)
+		sp := nativeTextSpan(block, s, size, fg, accent)
 		runePos += utf8.RuneCountInString(sp.Text)
-		spans = append(spans, sp)
+		add(sp, s.Lang)
 	}
-	return spans, rubyMap
+	return spans, rubyMap, langs
 }
 
 func buildUISpansFor(block render.NativeBlock, size float32, fg, accent style.Color, cont bool) []ui.Span {
 	family := effectiveBlockFamily(block, "")
 	spans, _ := buildUISpansWithFamily(block, family, size, fg, accent, cont, false)
 	return spans
-}
-
-func rubyDrawCallback(rubyMap map[int]rubyRender) func(*ui.Painter, int, ui.Rect) {
-	return func(p *ui.Painter, at int, r ui.Rect) {
-		if spec, ok := rubyMap[at]; ok {
-			if spec.math != nil {
-				drawMathObject(p, r, *spec.math)
-			} else {
-				drawRubyObject(p, r, spec)
-			}
-		}
-	}
 }

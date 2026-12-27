@@ -163,7 +163,7 @@ func (a *App) scrollAnchor(viewW float32, base float32, family string, leading f
 				heights[i] = 21
 			default:
 				layout, padTop, padBot, _ := shapeBlock(b, false, family, base, leading, contentW, fg, accent)
-				_, h := layout.Size()
+				h := layout.Height
 				h += padTop + padBot
 				if h <= 0 {
 					h = base * leading
@@ -173,7 +173,7 @@ func (a *App) scrollAnchor(viewW float32, base float32, family string, leading f
 		}
 		a.flowCache = flowLayoutCache{valid: true, key: key, heights: heights}
 	}
-	scrollY := a.readerScroll.Y
+	scrollY := readerScrollY()
 	if scrollY < 0 {
 		scrollY = 0
 	}
@@ -189,15 +189,15 @@ func (a *App) scrollAnchor(viewW float32, base float32, family string, leading f
 			off := 0
 			if b.Kind != "image" && b.Kind != "table" && b.Kind != "divider" && b.Kind != "math" && b.Kind != "audio" && b.Kind != "video" {
 				layout, padTop, _, _ := shapeBlock(b, false, family, base, leading, contentW, fg, accent)
-				lines := layout.Lines()
+				lines := layout.Lines
 				indent := blockIndentU16(b, false)
 				text := blockPlainString(b)
 				if len(lines) > 0 {
 					localText := local - padTop
 					chosen := -1
 					for li, ln := range lines {
-						if ln.Rect.Y+ln.Rect.H > localText || li == 0 {
-							if ln.Rect.Y+ln.Rect.H > localText {
+						if ln.Y+ln.Height > localText || li == 0 {
+							if ln.Y+ln.Height > localText {
 								chosen = li
 								break
 							}
@@ -256,7 +256,7 @@ func (a *App) layoutChangePreservesAnchor(key layoutKey, flowable bool) {
 	a.hasPendingScroll = false
 	if key.effCols == 1 && !key.vertical {
 		// Let the single-column ScrollIntoView land at the preserved block.
-		a.readerScroll.Y = 0
+		setReaderScrollY(0)
 	}
 }
 
@@ -307,7 +307,7 @@ func (a *App) captureAnchor(block, off int) {
 }
 
 func (a *App) scrollChanged() bool {
-	return a.lastScrollAnchor != a.readerScroll.Y
+	return a.lastScrollAnchor != readerScrollY()
 }
 
 var _ = render.NativeBlock{}

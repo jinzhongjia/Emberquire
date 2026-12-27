@@ -34,7 +34,7 @@ func (a *App) pushReaderHistory() {
 	a.readerHistory = append(a.readerHistory, readerLocation{
 		index:     a.reader.Position(),
 		spreadIdx: a.spreadIdx,
-		scrollY:   a.readerScroll.Y,
+		scrollY:   readerScrollY(),
 	})
 	const maxHistory = 50
 	if len(a.readerHistory) > maxHistory {
@@ -107,6 +107,7 @@ func (a *App) navigateReaderTarget(index int, fragment string, block, offset int
 			pages, pageErr = loadSpreadPages(session, index, a.columns)
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx != nil && a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -191,7 +192,7 @@ func (a *App) applyNavigationTarget(pages []*render.NativePage, index int, fragm
 		a.pendingLandOffset = targetOffset
 		a.hasLandBlock = true
 		a.hasPendingScroll = false
-		a.readerScroll.Y = 0
+		setReaderScrollY(0)
 		a.setAnchor(targetBlock, targetOffset)
 		// The target position is a user navigation event: allow its precise
 		// CFI to be persisted immediately rather than waiting for throttle.
@@ -313,42 +314,23 @@ func renderFootnoteDialog(a *App, m locales.Messages) {
 	_, fg, muted := readerPageColors(t, a.theme)
 	isDarkPaper := a.theme == "dark" || (a.theme == "" && t.Dark)
 	_, _, _, _, _, base, family, leading := a.readerStyleParams()
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.footnoteOpen in a *ui.Signal and pass it
-	ui.DialogBase(&a.footnoteOpen, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(backdropCol)
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Column is an attribute now: put s.Direction(s.Vertical) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(420).
-			Column().
-			Padding(18, 18, 14, 18).
-			Gap(10).
-			Background(p.Elevated).
-			Border(1, p.PopoverBorder).
-			Radius(14).
-			Shadow(0, 16, 44, -4, p.ShadowStrong)
+	ui.DialogBase(fieldSig(&a.footnoteOpen), func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(backdropCol))
+		panel.Style(s.Width(420), s.Direction(s.Vertical), s.Padding(18, 18, 14, 18), s.Gap(10),
+			s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.PopoverBorder), s.Radius(14),
+			s.Shadow(s.BoxShadow{Y: 16, Blur: 44, Spread: -4, Color: p.ShadowStrong}))
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			title := m.ReaderFootnote()
 			if strings.TrimSpace(a.footnoteTitle) != "" {
 				title += " · " + truncateLabel(a.footnoteTitle, 24)
 			}
-			// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(fg), s.Grow(1), s.SingleLine(true))
-			// TODO(mygo 1.0): this handler changes a.footnoteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(m.CommonClose()).Key("footnote-close").Style(s.FontSize(12), s.Padding(4, 10), s.Radius(7)).OnClick(func() {
 				defer touch()
 				a.footnoteOpen = false
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(a.footnoteBlocks) == 0 {
-			// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(m.ReaderFootnoteEmpty()).Style(s.FontSize(12.5), s.TextColor(muted), s.LineHeight(1.5), s.Width(s.Fill))
 			return
 		}

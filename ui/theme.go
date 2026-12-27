@@ -63,6 +63,12 @@ func emberTheme(mode, accent string) *ui.Theme {
 	case "dark":
 		dark = true
 	}
+	return emberThemeFor(dark, accent, c.Preferences())
+}
+
+// emberThemeFor builds the light or dark Emberquire theme with the accent
+// override and the desktop preferences applied.
+func emberThemeFor(dark bool, accent string, prefs ui.Preferences) *ui.Theme {
 	var t *ui.Theme
 	if dark {
 		t = &ui.Theme{
@@ -118,7 +124,6 @@ func emberTheme(mode, accent string) *ui.Theme {
 			FontSize:        13,
 		}
 	}
-	prefs := c.Preferences()
 	if accent != "" {
 		if col, ok := resolveAccentColor(accent, dark); ok {
 			t = t.WithAccent(col)

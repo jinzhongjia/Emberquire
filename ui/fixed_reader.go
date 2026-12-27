@@ -319,7 +319,6 @@ func (a *App) renderFixedView(viewW, viewH float32, effCols int, bg, fg, muted s
 		fullPageBox()
 	}
 
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if plan.Center >= 0 {
 		model := a.fixedModelAt(plan.Center)
 		if model == nil || model.page == nil || model.page.Fixed == nil {
@@ -332,7 +331,6 @@ func (a *App) renderFixedView(viewW, viewH float32, effCols int, bg, fg, muted s
 		}
 		pageW, pageH := fw*scale, fh*scale
 		if fit == "width" && pageH > availH+0.5 {
-			// TODO(mygo 1.0): .Background(matteBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(matteBg)).Children(func() {
 				ui.Column().Style(style.Padding(24), style.Gap(16), style.Align(style.Center)).Children(func() {
 					renderSlotBox(model, pageW, pageH, scale)
@@ -340,7 +338,6 @@ func (a *App) renderFixedView(viewW, viewH float32, effCols int, bg, fg, muted s
 			})
 			return
 		}
-		// TODO(mygo 1.0): .Background(matteBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Align(style.Center), style.Justify(style.Center), style.Background(matteBg)).Children(func() {
 			renderSlotBox(model, pageW, pageH, scale)
 		})
@@ -392,20 +389,16 @@ func (a *App) renderFixedView(viewW, viewH float32, effCols int, bg, fg, muted s
 			if left != nil {
 				renderSlotBox(left, leftW, leftH, scale)
 			} else {
-				// TODO(mygo 1.0): .Size(leftW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(leftW), style.Height(maxH))
 			}
 			if right != nil {
 				renderSlotBox(right, rightW, rightH, scale)
 			} else {
-				// TODO(mygo 1.0): .Size(rightW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(rightW), style.Height(maxH))
 			}
 		})
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if needScroll {
-		// TODO(mygo 1.0): .Background(matteBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(matteBg)).Children(func() {
 			ui.Column().Style(style.Padding(24), style.Gap(16), style.Align(style.Center)).Children(func() {
 				renderRow()
@@ -413,7 +406,6 @@ func (a *App) renderFixedView(viewW, viewH float32, effCols int, bg, fg, muted s
 		})
 		return
 	}
-	// TODO(mygo 1.0): .Background(matteBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Align(style.Center), style.Justify(style.Center), style.Background(matteBg)).Children(func() {
 		renderRow()
 	})
@@ -430,10 +422,9 @@ func (a *App) renderFixedPageSheet(model *fixedPageModel, pageW, pageH, scale fl
 	page := model.page
 	ui.Box().Style(style.Width(pageW), style.Height(pageH), style.Radius(4), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 28, Spread: -2, Color: shadowCol})).Children(func() {
 		ui.Box().Style(style.Width(pageW), style.Height(pageH), style.Radius(4), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(borderCol), style.Background(style.Hex("#ffffff"))).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if model.background != nil {
 				ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(pageW), style.Height(pageH), style.ZIndex(-100000)).Children(func() {
-					ui.Image(model.background).Fit(ui.FillBox).Style(style.Width(pageW), style.Height(pageH))
+					ui.Image(func() ui.ImageSource { return model.background }).Fit(ui.FillBox).Style(style.Width(pageW), style.Height(pageH))
 				})
 			}
 			var flowBlocks []int
@@ -479,29 +470,20 @@ func (a *App) renderFixedPageSheet(model *fixedPageModel, pageW, pageH, scale fl
 							}
 						}
 					}
-					// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .ZIndex(box.ZIndex) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.ZIndex(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					img := ui.Image(src).Fit(ui.FillBox).Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.ZIndex(box.ZIndex)).Role(ui.RoleImage)
+					img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.FillBox).Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.ZIndex(box.ZIndex)).Role(ui.RoleImage)
 					if b.Alt != "" {
 						img.Label(b.Alt).Tooltip(b.Alt)
 					}
 					if w > 0 && h > 0 {
-						// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
-						img.Size(w, h)
+						img.Style(style.Width(w), style.Height(h))
 					}
 					return
 				}
-				// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .ZIndex(box.ZIndex) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.ZIndex(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				col := ui.Column().Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.ZIndex(box.ZIndex))
 				if box.HasW {
-					// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-					col.Width(w)
+					col.Style(style.Width(w))
 				} else {
-					// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-					col.Width(max(float32(40), pageW-x))
+					col.Style(style.Width(max(float32(40), pageW-x)))
 				}
 				col.Children(func() {
 					a.renderFixedBlockContent(b, idx, model.blockImages, scale, family, leading, pageW, pageH, fg, muted, accent)
@@ -529,7 +511,6 @@ func (a *App) renderFixedBlockContent(b *render.NativeBlock, idx int, blockImage
 	if b == nil {
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b.Kind == "image" {
 		src := blockImages[idx]
 		if src == nil {
@@ -539,8 +520,7 @@ func (a *App) renderFixedBlockContent(b *render.NativeBlock, idx int, blockImage
 			return
 		}
 		drawW, drawH := fixedImageDrawSize(*b, src, pageW/scale, pageH/scale, scale)
-		// TODO(mygo 1.0): .Size(drawW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		img := ui.Image(src).Fit(ui.FillBox).Style(style.Width(drawW), style.Height(drawH)).Role(ui.RoleImage)
+		img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.FillBox).Style(style.Width(drawW), style.Height(drawH)).Role(ui.RoleImage)
 		if b.Alt != "" {
 			img.Label(b.Alt).Tooltip(b.Alt)
 		}
@@ -559,16 +539,13 @@ func (a *App) renderFixedBlockContent(b *render.NativeBlock, idx int, blockImage
 	if lh < 1.2 || lh > 3 {
 		lh = 1.45
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b.Kind == "heading" || b.Kind == "caption" || b.Kind == "paragraph" || b.Kind == "quote" || b.Kind == "list" || b.Kind == "code" {
 		if b.Kind == "code" {
-			// TODO(mygo 1.0): .FontSize(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(b.Text).Style(style.Font(nativeFontFamily("mono")), style.FontSize(size), style.TextColor(fg), style.LineHeight(1.5), style.Width(style.Fill))
 			return
 		}
 		el := a.renderBlockTextFor(*b, family, size, lh, fg, accent, b.Kind == "heading", false)
-		// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-		el.FillWidth()
+		el.Style(style.Width(style.Fill))
 		return
 	}
 	// Tables and dividers fall back to the regular native block renderer.

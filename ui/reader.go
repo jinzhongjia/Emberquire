@@ -76,26 +76,25 @@ func (a *App) readerView() {
 		prevKey, nextKey = ui.KeyRight, ui.KeyLeft
 	}
 	if !c.FocusTakesText() {
-		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
-		c.OnShortcut(0, prevKey, func() {
+		ui.Shortcut(0, prevKey, func() {
 			defer touch()
 			if !a.busy && canPrev {
 				a.stepPrev(effCols)
 			}
 		})
-		c.OnShortcut(0, nextKey, func() {
+		ui.Shortcut(0, nextKey, func() {
 			defer touch()
 			if !a.busy && canNext {
 				a.stepNext(effCols)
 			}
 		})
-		c.OnShortcut(ui.Alt, ui.KeyLeft, func() {
+		ui.Shortcut(ui.Alt, ui.KeyLeft, func() {
 			defer touch()
 			if !a.busy && len(a.readerHistory) > 0 {
 				a.readerBack()
 			}
 		})
-		c.OnShortcut(0, ui.KeyHome, func() {
+		ui.Shortcut(0, ui.KeyHome, func() {
 			defer touch()
 			if !a.busy && canPrev {
 				a.spreadIdx = 0
@@ -108,7 +107,7 @@ func (a *App) readerView() {
 				}
 			}
 		})
-		c.OnShortcut(0, ui.KeyEnd, func() {
+		ui.Shortcut(0, ui.KeyEnd, func() {
 			defer touch()
 			if !a.busy && canNext {
 				last := session.Count - 1
@@ -131,7 +130,7 @@ func (a *App) readerView() {
 			}
 		})
 	}
-	c.OnShortcut(0, ui.KeyEscape, func() {
+	ui.Shortcut(0, ui.KeyEscape, func() {
 		defer touch()
 		if a.footnoteOpen {
 			a.footnoteOpen = false
@@ -143,8 +142,7 @@ func (a *App) readerView() {
 	})
 	t := c.Theme()
 	p := paletteFor()
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-	bar := c.TitleBar()
+	bar := c.TitleBar().Get()
 	topBarH := max(float32(48), bar.Height)
 	leftPad := max(float32(16), bar.Left+12)
 	bg, fg, muted := readerPageColors(t, a.theme)
@@ -160,85 +158,77 @@ func (a *App) readerView() {
 	}
 	barBg, chromeBorder, controlHover := readerChromeColors(t, a.theme)
 
-	iconBtn := func(key string, icon *ui.SVG, label string, active, disabled bool) bool {
-		btn := ui.ButtonBase().Key(key).Label(label).Tooltip(label).Disabled(disabled).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
-		ic := muted
-		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	// chromeState is the look of a top-bar button: its background and the
+	// colour of its content, given whether the pointer is over it.
+	chromeState := func(hovered, active, disabled bool, base style.Color) (style.Color, style.Color) {
 		switch {
 		case active:
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			btn.Background(style.Palette.Accent.Alpha(0.16))
-			ic = style.Palette.Accent
-		case btn.Pressed() && !disabled:
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			btn.Background(controlHover)
-			ic = fg
-		case btn.Hovered() && !disabled:
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			btn.Background(controlHover)
-			ic = fg
+			return style.Palette.Accent.Alpha(0.16), style.Palette.Accent
+		case hovered && !disabled:
+			return controlHover, fg
 		}
-		btn.Children(func() {
-			// TODO(mygo 1.0): .TextColor(ic) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(icon).Style(style.Width(15), style.Height(15), style.TextColor(ic))
-		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		return btn.Clicked()
+		return style.Transparent, base
 	}
 
-	textBtn := func(key string, icon *ui.SVG, text string, trailingIcon *ui.SVG, active, disabled bool) bool {
+	iconBtn := func(key string, icon *ui.SVG, label string, active, disabled bool, onClick func()) {
+		btn := ui.ButtonBase().Key(key).Label(label).Tooltip(label).Disabled(disabled).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
+		hov := hoverSig(btn)
+		btn.Style(style.Background(func() style.Color {
+			bg, _ := chromeState(hov.Get(), active, disabled, muted)
+			return bg
+		}))
+		btn.Children(func() {
+			ui.Icon(icon).Style(style.Width(15), style.Height(15), style.TextColor(func() style.Color {
+				_, ic := chromeState(hov.Get(), active, disabled, muted)
+				return ic
+			}))
+		})
+		btn.OnClick(func() {
+			defer touch()
+			onClick()
+		})
+	}
+
+	textBtn := func(key string, icon *ui.SVG, text string, trailingIcon *ui.SVG, active, disabled bool, onClick func()) {
 		btn := ui.ButtonBase().Key(key).Disabled(disabled).Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Padding(4, 9), style.Radius(7))
-		color := muted
-		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		switch {
-		case active:
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			btn.Background(style.Palette.Accent.Alpha(0.16))
-			color = style.Palette.Accent
-		case btn.Pressed() && !disabled:
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			btn.Background(controlHover)
-			color = fg
-		case btn.Hovered() && !disabled:
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			btn.Background(controlHover)
-			color = fg
+		hov := hoverSig(btn)
+		btn.Style(style.Background(func() style.Color {
+			bg, _ := chromeState(hov.Get(), active, disabled, muted)
+			return bg
+		}))
+		color := func() style.Color {
+			_, c := chromeState(hov.Get(), active, disabled, muted)
+			return c
 		}
 		btn.Children(func() {
 			if icon != nil {
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(color))
 			}
 			if text != "" {
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(text).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(color), style.SingleLine(true))
 			}
 			if trailingIcon != nil {
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(trailingIcon).Style(style.Width(14), style.Height(14), style.TextColor(color))
 			}
 		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		return btn.Clicked()
+		btn.OnClick(func() {
+			defer touch()
+			onClick()
+		})
 	}
 
 	drawer := func(title string, width float32, rightBorder bool, headerExtra func(), build func()) {
 		drawerBody := func() {
-			// TODO(mygo 1.0): .Background(barBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(style.Width(width), style.Height(style.Fill), style.NoShrink(true), style.Background(barBg)).Children(func() {
 				ui.Row().Style(style.Padding(11, 14), style.Gap(6), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(title).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(fg), style.Grow(1), style.SingleLine(true))
 					if headerExtra != nil {
 						headerExtra()
 					}
-					if iconBtn("panel-close-"+a.panel, iconClose, m.ReaderClosePanel(), false, false) {
+					iconBtn("panel-close-"+a.panel, iconClose, m.ReaderClosePanel(), false, false, func() {
 						a.panel = ""
-					}
+					})
 				})
-				// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 				ui.ScrollView().Style(style.Grow(1)).Children(func() {
 					ui.Column().Style(style.Gap(6), style.Padding(12)).Children(build)
@@ -247,86 +237,82 @@ func (a *App) readerView() {
 		}
 		if rightBorder {
 			drawerBody()
-			// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(chromeBorder))
 		} else {
-			// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(chromeBorder))
 			drawerBody()
 		}
 	}
 
-	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(bg)).Children(func() {
 		// Minimalist unified top bar harmonized with the reading surface.
 		var settingsAnchor ui.Element
-		// TODO(mygo 1.0): .Height(topBarH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(barBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(leftPad) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Height(topBarH), style.NoShrink(true), style.Background(barBg), style.Padding(0, 14, 0, leftPad), style.Gap(6), style.Align(style.Center)).DragWindow().Children(func() {
-			if textBtn("back", iconBack, m.CommonBackToShelf(), nil, false, a.busy) {
+			textBtn("back", iconBack, m.CommonBackToShelf(), nil, false, a.busy, func() {
 				a.closeBook()
-			}
+			})
 			if len(a.readerHistory) > 0 {
-				if textBtn("reader-history-back", iconChevronLeft, m.ReaderBack(), nil, false, a.busy) {
+				textBtn("reader-history-back", iconChevronLeft, m.ReaderBack(), nil, false, a.busy, func() {
 					a.readerBack()
-				}
+				})
 			}
-			// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(1), style.Height(16), style.Background(chromeBorder), style.Margin(0, 4))
 			if len(session.TOC) > 0 {
-				if iconBtn("toc", iconTOC, m.ReaderTOC(), a.panel == "toc", false) {
+				iconBtn("toc", iconTOC, m.ReaderTOC(), a.panel == "toc", false, func() {
 					a.togglePanel("toc")
-				}
+				})
 			}
-			if iconBtn("marks", iconBookmark, m.ReaderBookmarks(), a.panel == "marks", false) {
+			iconBtn("marks", iconBookmark, m.ReaderBookmarks(), a.panel == "marks", false, func() {
 				a.togglePanel("marks")
-			}
-			if iconBtn("notes", iconNote, m.ReaderNotes(), a.panel == "notes", false) {
+			})
+			iconBtn("notes", iconNote, m.ReaderNotes(), a.panel == "notes", false, func() {
 				a.togglePanel("notes")
-			}
+			})
 
 			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 12)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(session.Book.Title).Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true)).Tooltip(session.Book.Title)
 			})
 
-			if iconBtn("find", iconSearch, m.ReaderFindInBook(), a.panel == "find", false) {
+			iconBtn("find", iconSearch, m.ReaderFindInBook(), a.panel == "find", false, func() {
 				a.togglePanel("find")
-			}
-			if textBtn("ai", iconAI, m.ReaderAI(), nil, a.panel == "ai", false) {
-				a.togglePanel("ai")
-			}
-			settingsAnchor = ui.ButtonBase().Key("settings").Label(m.ReaderSettings()).Tooltip(m.ReaderSettingsTooltip()).Style(style.Width(32), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
-			aaColor := muted
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			switch {
-			case a.settingsOpen:
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				settingsAnchor.Background(style.Palette.Accent.Alpha(0.16))
-				aaColor = style.Palette.Accent
-			case settingsAnchor.Hovered():
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				settingsAnchor.Background(controlHover)
-				aaColor = fg
-			}
-			settingsAnchor.Children(func() {
-				// TODO(mygo 1.0): .TextColor(aaColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("Aa").Style(style.FontSize(14), style.FontWeight(600), style.TextColor(aaColor))
 			})
-			// TODO(mygo 1.0): this handler changes a.settingsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			textBtn("ai", iconAI, m.ReaderAI(), nil, a.panel == "ai", false, func() {
+				a.togglePanel("ai")
+			})
+			settingsAnchor = ui.ButtonBase().Key("settings").Label(m.ReaderSettings()).Tooltip(m.ReaderSettingsTooltip()).Style(style.Width(32), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
+			settingsHover := hoverSig(settingsAnchor)
+			settingsLook := func() (style.Color, style.Color) {
+				switch {
+				case a.settingsOpen:
+					return style.Palette.Accent.Alpha(0.16), style.Palette.Accent
+				case settingsHover.Get():
+					return controlHover, fg
+				}
+				return style.Transparent, muted
+			}
+			settingsAnchor.Style(style.Background(func() style.Color {
+				bg, _ := settingsLook()
+				return bg
+			}))
+			settingsAnchor.Children(func() {
+				ui.Text("Aa").Style(style.FontSize(14), style.FontWeight(600), style.TextColor(func() style.Color {
+					_, col := settingsLook()
+					return col
+				}))
+			})
 			settingsAnchor.OnClick(func() {
 				defer touch()
 				a.settingsOpen = !a.settingsOpen
 			})
 			moreBtn := ui.ButtonBase().Key("reader-more").Label(m.CommonMoreActions()).Tooltip(m.CommonMoreActions()).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if moreBtn.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				moreBtn.Background(controlHover)
-			}
+			moreHover := hoverSig(moreBtn)
+			moreBtn.Style(style.Background(func() style.Color {
+				if moreHover.Get() {
+					return controlHover
+				}
+				return style.Transparent
+			}))
 			moreBtn.Children(func() {
-				// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(iconMore).Style(style.Width(15), style.Height(15), style.TextColor(muted))
 			})
 			moreBtn.PopoverMenuButton(func(menu *ui.Menu) {
@@ -358,20 +344,13 @@ func (a *App) readerView() {
 				})
 			}, appleMenuOpts(p))
 		})
-		// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 
 		// Apple Books-style visual Aa typography popover.
-		// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.settingsOpen in a *ui.Signal and pass it
-		ui.PopoverBase(settingsAnchor, &a.settingsOpen, func(panel ui.Element) {
+		ui.PopoverBase(settingsAnchor, fieldSig(&a.settingsOpen), func(panel ui.Element) {
 			styleApplePopover(panel, p)
-			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MarginTop is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-			panel.AttachTo(settingsAnchor, style.AnchorBottomEnd, style.AnchorTopEnd).MarginTop(8).Width(280).Gap(14)
+			panel.Style(style.Margin(8, 0, 0, 0), style.Width(280), style.Gap(14))
 			panel.Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if fixed {
 					ui.Column().Style(style.Gap(6)).Children(func() {
 						ui.Text(m.ReaderFixedFit()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
@@ -392,8 +371,7 @@ func (a *App) readerView() {
 								}
 								el := ui.ButtonBase().Key(o.key).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 0), style.Background(bgCol), style.Radius(6))
 								if active {
-									// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+									el.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowSubtle}))
 								}
 								el.Children(func() {
 									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
@@ -430,11 +408,7 @@ func (a *App) readerView() {
 						})
 						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							dec := ui.ButtonBase().Key("font-down").Disabled(a.busy || curSize <= 12).Style(style.Width(44), style.Height(30), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Palette.Surface), style.Radius(8))
-							// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-							if dec.Hovered() && !a.busy && curSize > 12 {
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-								dec.Background(style.Palette.SurfaceHover)
-							}
+							hoverBackground(dec, style.Palette.SurfaceHover, !a.busy && curSize > 12)
 							dec.Children(func() {
 								ui.Text("A−").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
@@ -443,21 +417,20 @@ func (a *App) readerView() {
 								a.setFontSize(math.Floor(curSize - 0.01))
 							})
 							ui.Row().Style(style.Grow(1), style.Height(30), style.Gap(5), style.Align(style.Center)).Children(func() {
-								// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.fontSizeDraft in a *ui.Signal and pass it
-								in := ui.TextInput(&a.fontSizeDraft).Key("font-size-input").Label(m.ReaderFontSize()).Style(style.Grow(1), style.Height(30), style.FontSize(12.5), style.TextAlign(style.Center))
-								// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-								// TODO(mygo 1.0): FocusLeft() is gone: run the code in .OnFocusLeave(func() { … })
-								if in.Submitted() || in.FocusLeft() {
+								draftSig := fieldSig(&a.fontSizeDraft)
+								ui.TextInput(draftSig).OnSubmit(func() {
+									defer touch()
+									a.fontSizeDraft = draftSig.Peek()
 									applyDraft()
-								}
+								}).Key("font-size-input").Label(m.ReaderFontSize()).Style(style.Grow(1), style.Height(30), style.FontSize(12.5), style.TextAlign(style.Center)).OnFocusLeave(func() {
+									defer touch()
+									a.fontSizeDraft = draftSig.Peek()
+									applyDraft()
+								})
 								ui.Text("px").Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 							})
 							inc := ui.ButtonBase().Key("font-up").Disabled(a.busy || curSize >= 36).Style(style.Width(44), style.Height(30), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Palette.Surface), style.Radius(8))
-							// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-							if inc.Hovered() && !a.busy && curSize < 36 {
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-								inc.Background(style.Palette.SurfaceHover)
-							}
+							hoverBackground(inc, style.Palette.SurfaceHover, !a.busy && curSize < 36)
 							inc.Children(func() {
 								ui.Text("A+").Style(style.FontSize(15), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
@@ -466,22 +439,19 @@ func (a *App) readerView() {
 								a.setFontSize(math.Ceil(curSize + 0.01))
 							})
 						})
-						// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep a.fontSlider in a *ui.Signal and pass it
-						// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-						if ui.Slider(&a.fontSlider, 12, 36).Style(style.Width(style.Fill)).Changed() {
+						fontSlider := ui.NewSignal(a.fontSlider)
+						ui.Slider(fontSlider, 12, 36).Style(style.Width(style.Fill)).OnChange(func() {
+							defer touch()
+							a.fontSlider = fontSlider.Peek()
 							a.setFontSize(math.Round(a.fontSlider))
-						}
+						})
 					})
 				} else {
 					ui.Column().Style(style.Gap(6)).Children(func() {
 						ui.Text(m.ReaderZoom()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 						ui.Row().Style(style.Background(style.Palette.Surface), style.Radius(10), style.Padding(3), style.Align(style.Center)).Children(func() {
 							dec := ui.ButtonBase().Key("font-down").Disabled(a.busy || a.scale <= 0.6).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(6, 0), style.Radius(7))
-							// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-							if dec.Hovered() && !a.busy && a.scale > 0.6 {
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-								dec.Background(style.Palette.SurfaceHover)
-							}
+							hoverBackground(dec, style.Palette.SurfaceHover, !a.busy && a.scale > 0.6)
 							dec.Children(func() {
 								ui.Text("A−").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
@@ -491,11 +461,7 @@ func (a *App) readerView() {
 							})
 							ui.Textf("%.0f%%", a.scale*100).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(46), style.TextAlign(style.Center))
 							inc := ui.ButtonBase().Key("font-up").Disabled(a.busy || a.scale >= 2).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(6, 0), style.Radius(7))
-							// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-							if inc.Hovered() && !a.busy && a.scale < 2 {
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-								inc.Background(style.Palette.SurfaceHover)
-							}
+							hoverBackground(inc, style.Palette.SurfaceHover, !a.busy && a.scale < 2)
 							inc.Children(func() {
 								ui.Text("A+").Style(style.FontSize(15), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
@@ -507,7 +473,6 @@ func (a *App) readerView() {
 					})
 				}
 
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if !fixed {
 					ui.Column().Style(style.Gap(6)).Children(func() {
 						ui.Text(m.ReaderPageLayout()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
@@ -530,8 +495,7 @@ func (a *App) readerView() {
 								}
 								el := ui.ButtonBase().Key(fmt.Sprintf("cols-%d", o.cols)).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 0), style.Background(bgCol), style.Radius(6))
 								if active {
-									// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+									el.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowSubtle}))
 								}
 								el.Children(func() {
 									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
@@ -545,7 +509,6 @@ func (a *App) readerView() {
 					})
 				}
 
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if flowable {
 					ui.Column().Style(style.Gap(6)).Children(func() {
 						ui.Text(m.ReaderWritingMode()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
@@ -568,8 +531,7 @@ func (a *App) readerView() {
 								}
 								el := ui.ButtonBase().Key("writing-"+o.id).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 0), style.Background(bgCol), style.Radius(6))
 								if active {
-									// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+									el.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowSubtle}))
 								}
 								el.Children(func() {
 									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
@@ -583,7 +545,6 @@ func (a *App) readerView() {
 					})
 				}
 
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if flowable {
 					ui.Column().Style(style.Gap(6)).Children(func() {
 						ui.Row().Style(style.Align(style.Center)).Children(func() {
@@ -611,11 +572,8 @@ func (a *App) readerView() {
 									border = style.Palette.Accent
 									bw = 2
 								}
-								// TODO(mygo 1.0): .Background(s.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								// TODO(mygo 1.0): .Border(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								el := ui.ButtonBase().Key("theme-"+s.id).Tooltip(s.tip).Label(s.tip).Style(style.Grow(1), style.Height(34), style.Align(style.Center), style.Justify(style.Center), style.Background(s.bg), style.BorderWidth(bw), style.BorderColor(border), style.Radius(8))
 								el.Children(func() {
-									// TODO(mygo 1.0): .TextColor(s.fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text("Aa").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(s.fg))
 								})
 								el.OnClick(func() {
@@ -647,7 +605,6 @@ func (a *App) readerView() {
 								}
 								el := ui.ButtonBase().Key("font-"+item.id).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(6, 0), style.Background(bgCol), style.BorderWidth(1), style.BorderColor(borderCol), style.Radius(8))
 								el.Children(func() {
-									// TODO(mygo 1.0): .Font(nativeFontFamily(item.id)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(item.label).Style(style.Font(nativeFontFamily(item.id)), style.FontSize(12.5), style.FontWeight(500), style.TextColor(fgCol))
 								})
 								el.OnClick(func() {
@@ -680,8 +637,7 @@ func (a *App) readerView() {
 								}
 								el := ui.ButtonBase().Key("leading-"+o.key).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 0), style.Background(bgCol), style.Radius(6))
 								if active {
-									// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+									el.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowSubtle}))
 								}
 								el.Children(func() {
 									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
@@ -700,13 +656,11 @@ func (a *App) readerView() {
 								ui.Text(m.ReaderPublisherStyles()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(style.Palette.Text))
 								ui.Text(m.ReaderPublisherStylesSub()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 							})
-							on := a.publisherStyles
-							// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-							// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-							// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-							if ui.Switch(&on).Key("toggle-publisher-styles").Label(m.ReaderPublisherStyles()).Changed() {
-								a.setPublisherStyles(on)
-							}
+							on := ui.NewSignal(a.publisherStyles)
+							ui.Switch(on, m.ReaderPublisherStyles()).Key("toggle-publisher-styles").OnChange(func() {
+								defer touch()
+								a.setPublisherStyles(on.Peek())
+							})
 						})
 					})
 
@@ -716,13 +670,11 @@ func (a *App) readerView() {
 								ui.Text(m.ReaderPublisherFonts()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(style.Palette.Text))
 								ui.Text(m.ReaderPublisherFontsSub()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 							})
-							on := a.publisherFonts
-							// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep on in a *ui.Signal and pass it
-							// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-							// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-							if ui.Switch(&on).Key("toggle-publisher-fonts").Label(m.ReaderPublisherFonts()).Changed() {
-								a.setPublisherFonts(on)
-							}
+							on := ui.NewSignal(a.publisherFonts)
+							ui.Switch(on, m.ReaderPublisherFonts()).Key("toggle-publisher-fonts").OnChange(func() {
+								defer touch()
+								a.setPublisherFonts(on.Peek())
+							})
 						})
 					})
 				}
@@ -731,7 +683,6 @@ func (a *App) readerView() {
 
 		// Main reading workspace: left drawer | edge-to-edge page | right AI drawer.
 		ui.Row().Style(style.Grow(1), style.Align(style.Stretch)).Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch a.panel {
 			case "toc":
 				if len(session.TOC) > 0 {
@@ -743,19 +694,14 @@ func (a *App) readerView() {
 							btn := ui.ButtonBase().Key(fmt.Sprintf("toc-%d", i)).Disabled(a.busy).Style(style.Width(style.Percent(100)), style.Direction(style.Horizontal), style.Align(style.Center), style.Padding(7, 10), style.Radius(7))
 							color := fg
 							weight := 400
-							// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-							switch {
-							case active:
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-								btn.Background(style.Palette.Accent.Alpha(0.14))
+							if active {
+								btn.Style(style.Background(style.Palette.Accent.Alpha(0.14)))
 								color = style.Palette.Accent
 								weight = 600
-							case btn.Hovered():
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-								btn.Background(controlHover)
+							} else {
+								hoverBackground(btn, controlHover, true)
 							}
 							btn.Children(func() {
-								// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(style.Weight(weight)), style.TextColor(color), style.SingleLine(true))
 							})
 							btn.OnClick(func() {
@@ -767,42 +713,36 @@ func (a *App) readerView() {
 				}
 			case "marks":
 				drawer(m.ReaderBookmarks(), 272, true, func() {
-					if iconBtn("add-mark-drawer", iconPlus, m.ReaderBookmarkThis(unitLong), false, a.busy) {
+					iconBtn("add-mark-drawer", iconPlus, m.ReaderBookmarkThis(unitLong), false, a.busy, func() {
 						a.addBookmark()
-					}
+					})
 				}, func() {
 					if len(a.marks) == 0 {
-						// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(m.ReaderNoBookmarks()).Style(style.FontSize(12.5), style.TextColor(muted), style.Padding(8, 2))
 					}
 					for _, mark := range a.marks {
 						mk := mark
-						// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Border(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Column().Style(style.Gap(6), style.Padding(8, 10), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(9)).Children(func() {
 							ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 								jump := ui.ButtonBase().Key("mark-"+mk.ID).Disabled(a.busy).Style(style.Grow(1), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(6))
 								jump.Children(func() {
 									ui.Icon(iconBookmark).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Accent))
-									// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(mk.Label).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
 								})
 								jump.OnClick(func() {
 									defer touch()
 									a.jumpLocator(mk.Locator, "")
 								})
-								if iconBtn("rename-"+mk.ID, iconEdit, m.ReaderRenameItem(mk.Label), a.editMark == mk.ID, a.busy) {
+								iconBtn("rename-"+mk.ID, iconEdit, m.ReaderRenameItem(mk.Label), a.editMark == mk.ID, a.busy, func() {
 									a.editMark, a.markDraft = mk.ID, mk.Label
-								}
-								if iconBtn("unmark-"+mk.ID, iconTrash, m.ReaderDeleteItem(mk.Label), false, a.busy) {
+								})
+								iconBtn("unmark-"+mk.ID, iconTrash, m.ReaderDeleteItem(mk.Label), false, a.busy, func() {
 									a.deleteBookmark(mk.ID)
-								}
+								})
 							})
 							if a.editMark == mk.ID {
-								// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.markDraft in a *ui.Signal and pass it
-								ui.TextInput(&a.markDraft).Placeholder(m.ReaderBookmarkNamePlaceholder())
+								ui.TextInput(fieldSig(&a.markDraft)).Placeholder(m.ReaderBookmarkNamePlaceholder())
 								ui.Row().Style(style.Gap(6), style.Justify(style.End)).Children(func() {
-									// TODO(mygo 1.0): this handler changes a.editMark, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 									ui.Button(m.CommonCancel()).Key("rencancel-"+mk.ID).Style(style.FontSize(12), style.Padding(3, 8)).OnClick(func() {
 										defer touch()
 										a.editMark = ""
@@ -818,32 +758,26 @@ func (a *App) readerView() {
 				})
 			case "find":
 				drawer(m.ReaderFindInBook(), 296, true, nil, func() {
-					// TODO(mygo 1.0): ui.SearchField takes a signal in 1.0, not a pointer: keep a.bookQuery in a *ui.Signal and pass it
-					el := ui.SearchField(&a.bookQuery).Placeholder(m.ReaderFindPlaceholder()).Label(m.ReaderFindInBook()).Style(style.Width(style.Percent(100)))
-					// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-					if el.Submitted() && !a.busy && !a.bookSearch && strings.TrimSpace(a.bookQuery) != "" {
-						a.searchBook()
-					}
+					bookQuery := fieldSig(&a.bookQuery)
+					ui.SearchField(bookQuery).OnSubmit(func() {
+						defer touch()
+						a.bookQuery = bookQuery.Peek()
+						if !a.busy && !a.bookSearch && strings.TrimSpace(a.bookQuery) != "" {
+							a.searchBook()
+						}
+					}).Placeholder(m.ReaderFindPlaceholder()).Label(m.ReaderFindInBook()).Style(style.Width(style.Percent(100)))
 					ui.PrimaryButton(m.ReaderFindGo()).Key("find-go").Disabled(a.busy || a.bookSearch || strings.TrimSpace(a.bookQuery) == "").Style(style.Width(style.Percent(100)), style.FontSize(12.5), style.Padding(5, 10)).OnClick(func() {
 						defer touch()
 						a.searchBook()
 					})
 					if a.bookSearch {
-						// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(m.ReaderFinding()).Style(style.FontSize(12.5), style.TextColor(muted))
 					}
 					for i, hit := range a.bookHits {
 						h := hit
-						// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Border(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						btn := ui.ButtonBase().Key(fmt.Sprintf("find-%d", i)).Disabled(a.busy).Style(style.Width(style.Percent(100)), style.Padding(8, 10), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(8), style.Direction(style.Horizontal), style.Align(style.Start))
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-						if btn.Hovered() {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							btn.Background(controlHover)
-						}
+						hoverBackground(btn, controlHover, true)
 						btn.Children(func() {
-							// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(h.Snippet).Style(style.FontSize(12), style.TextColor(fg), style.LineHeight(1.45), style.MaxLines(3))
 						})
 						btn.OnClick(func() {
@@ -859,11 +793,8 @@ func (a *App) readerView() {
 			case "notes":
 				drawer(m.ReaderNotes(), 304, true, nil, func() {
 					// Composer card at top.
-					// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(style.Gap(8), style.Padding(10), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(10)).Children(func() {
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.draftNote in a *ui.Signal and pass it
-						ui.TextInput(&a.draftNote).Placeholder(m.ReaderNotePlaceholder()).Label(m.ReaderNoteLabel()).Style(style.Width(style.Percent(100)))
+						ui.TextInput(fieldSig(&a.draftNote)).Placeholder(m.ReaderNotePlaceholder()).Label(m.ReaderNoteLabel()).Style(style.Width(style.Percent(100)))
 						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							for _, col := range []string{"yellow", "green", "blue", "pink"} {
 								cname := col
@@ -875,19 +806,19 @@ func (a *App) readerView() {
 								colorLabel := noteColorName(cname, m)
 								dot := ui.ButtonBase().Key("note-color-"+cname).Label(m.ReaderNoteColorLabel(colorLabel)).Tooltip(colorLabel).Style(style.Width(20), style.Height(20), style.Align(style.Center), style.Justify(style.Center), style.Radius(999), style.BorderWidth(1.5), style.BorderColor(ring))
 								dot.Children(func() {
-									// TODO(mygo 1.0): .Background(noteUIColor(cname)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Box().Style(style.Width(12), style.Height(12), style.Radius(999), style.Background(noteUIColor(cname)))
 								})
-								// TODO(mygo 1.0): this handler changes a.noteColor, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 								dot.OnClick(func() {
 									defer touch()
 									a.noteColor = cname
 								})
 							}
 							ui.Spacer()
-							// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-							if a.editNoteID != "" && ui.Button(m.CommonCancel()).Key("note-cancel").Style(style.FontSize(12), style.Padding(3, 8)).Clicked() {
-								a.editNoteID, a.draftNote, a.noteColor = "", "", ""
+							if a.editNoteID != "" {
+								ui.Button(m.CommonCancel()).Key("note-cancel").Style(style.FontSize(12), style.Padding(3, 8)).OnClick(func() {
+									defer touch()
+									a.editNoteID, a.draftNote, a.noteColor = "", "", ""
+								})
 							}
 							saveLabel := m.CommonSave()
 							if a.editNoteID != "" {
@@ -911,7 +842,6 @@ func (a *App) readerView() {
 						if a.hideAINotes {
 							label = m.ReaderNoteShowAI(aiNotes)
 						}
-						// TODO(mygo 1.0): this handler changes a.hideAINotes, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(label).Key("toggle-ai-notes").Style(style.FontSize(11.5), style.Padding(3, 8), style.Width(style.Percent(100))).OnClick(func() {
 							defer touch()
 							a.hideAINotes = !a.hideAINotes
@@ -926,10 +856,8 @@ func (a *App) readerView() {
 					}
 					if visible == 0 {
 						if len(a.notes) > 0 && a.hideAINotes {
-							// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(m.ReaderNoteAIHidden()).Style(style.FontSize(12.5), style.TextColor(muted), style.Padding(6, 2))
 						} else {
-							// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(m.ReaderNoNotes()).Style(style.FontSize(12.5), style.TextColor(muted), style.Padding(6, 2))
 						}
 					}
@@ -943,10 +871,7 @@ func (a *App) readerView() {
 							title = n.Text
 						}
 						title = noteSummaryTitle(title, 60, m)
-						// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Border(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Row().Style(style.Gap(8), style.Align(style.Stretch), style.Padding(8, 10), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(9)).Children(func() {
-							// TODO(mygo 1.0): .Background(noteUIColor(n.Color)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(style.Width(3), style.Background(noteUIColor(n.Color)), style.Radius(2))
 							ui.Column().Style(style.Grow(1), style.Gap(4)).Children(func() {
 								if n.Source == "ai" {
@@ -954,7 +879,6 @@ func (a *App) readerView() {
 								}
 								jump := ui.ButtonBase().Key("note-"+n.ID).Disabled(a.busy).Style(style.Width(style.Percent(100)), style.Direction(style.Horizontal))
 								jump.Children(func() {
-									// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(title).Style(style.FontSize(12.5), style.TextColor(fg), style.LineHeight(1.45))
 								})
 								jump.OnClick(func() {
@@ -962,12 +886,12 @@ func (a *App) readerView() {
 									a.jumpLocator(n.Locator, "")
 								})
 								ui.Row().Style(style.Gap(2), style.Justify(style.End)).Children(func() {
-									if iconBtn("ednote-"+n.ID, iconEdit, m.ReaderNoteEdit(), false, a.busy) {
+									iconBtn("ednote-"+n.ID, iconEdit, m.ReaderNoteEdit(), false, a.busy, func() {
 										a.editNoteID, a.draftNote, a.noteColor = n.ID, n.Note, n.Color
-									}
-									if iconBtn("unnote-"+n.ID, iconTrash, m.ReaderNoteDelete(), false, a.busy) {
+									})
+									iconBtn("unnote-"+n.ID, iconTrash, m.ReaderNoteDelete(), false, a.busy, func() {
 										a.deleteNote(n.ID)
-									}
+									})
 								})
 							})
 						})
@@ -979,24 +903,19 @@ func (a *App) readerView() {
 			a.nativePageView()
 
 			// Right-hand AI reading assistant inspector.
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.panel == "ai" {
-				// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(chromeBorder))
-				// TODO(mygo 1.0): .Background(barBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(style.Width(340), style.Height(style.Fill), style.NoShrink(true), style.Background(barBg)).Children(func() {
 					ui.Row().Style(style.Padding(11, 14), style.Gap(6), style.Align(style.Center)).Children(func() {
 						ui.Icon(iconAI).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent))
-						// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(m.ReaderAITitle()).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(fg), style.Grow(1))
-						if iconBtn("ai-new", iconPlus, m.ReaderAINewChat(), false, a.busy || a.aiBusy) {
+						iconBtn("ai-new", iconPlus, m.ReaderAINewChat(), false, a.busy || a.aiBusy, func() {
 							a.newChat()
-						}
-						if iconBtn("panel-close-ai", iconClose, m.ReaderAIClose(), false, false) {
+						})
+						iconBtn("panel-close-ai", iconClose, m.ReaderAIClose(), false, false, func() {
 							a.panel = ""
-						}
+						})
 					})
-					// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 
 					if len(a.convos) > 1 {
@@ -1007,18 +926,15 @@ func (a *App) readerView() {
 									active := cv.ID == a.convID
 									btn := ui.ButtonBase().Key("conv-"+cv.ID).Disabled(a.busy || a.aiBusy).Style(style.Padding(3, 9), style.Radius(999))
 									if active {
-										// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-										btn.Background(style.Palette.Accent.Alpha(0.16))
+										btn.Style(style.Background(style.Palette.Accent.Alpha(0.16)))
 									} else {
-										// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-										btn.Background(controlHover)
+										btn.Style(style.Background(controlHover))
 									}
 									btn.Children(func() {
 										cCol := muted
 										if active {
 											cCol = style.Palette.Accent
 										}
-										// TODO(mygo 1.0): .TextColor(cCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.Text(truncateLabel(cv.Title, 10)).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(cCol), style.SingleLine(true))
 									})
 									btn.OnClick(func() {
@@ -1032,16 +948,9 @@ func (a *App) readerView() {
 
 					ui.Row().Style(style.Gap(6), style.Padding(10, 12, 6, 12)).Children(func() {
 						quickBtn := func(key, label string, onClick func()) {
-							// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .Border(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							btn := ui.ButtonBase().Key(key).Disabled(a.busy || a.aiBusy).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 8), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(7))
-							// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-							if btn.Hovered() && !a.busy && !a.aiBusy {
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-								btn.Background(controlHover)
-							}
+							hoverBackground(btn, controlHover, !a.busy && !a.aiBusy)
 							btn.Children(func() {
-								// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Text(label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg))
 							})
 							btn.OnClick(func() {
@@ -1057,11 +966,8 @@ func (a *App) readerView() {
 						ui.Column().Style(style.Gap(10), style.Padding(8, 12, 12, 12)).Children(func() {
 							if len(a.chat) == 0 && !a.aiBusy && a.aiLive == "" {
 								ui.Column().Style(style.Padding(16, 8), style.Gap(6), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-									// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Icon(iconAI).Style(style.Width(22), style.Height(22), style.TextColor(muted))
-									// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(m.ReaderAIEmptyTitle()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(fg))
-									// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(m.ReaderAIEmptySub()).Style(style.FontSize(11.5), style.TextColor(muted))
 								})
 							}
@@ -1069,18 +975,13 @@ func (a *App) readerView() {
 								chatMsg := msg
 								if chatMsg.Role == "user" {
 									ui.Row().Style(style.Justify(style.End)).Children(func() {
-										// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.Box().Style(style.MaxWidth(260), style.Padding(8, 12), style.Background(style.Palette.Accent.Alpha(0.14)), style.Radius(12, 12, 3, 12)).Children(func() {
-											// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 											ui.Text(chatMsg.Content).Style(style.FontSize(12.5), style.TextColor(fg), style.LineHeight(1.45))
 										})
 									})
 									continue
 								}
-								// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								// TODO(mygo 1.0): .Border(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Column().Style(style.Gap(6), style.Padding(10, 12), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(12, 12, 12, 3)).Children(func() {
-									// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(chatMsg.Content).Style(style.FontSize(12.5), style.TextColor(fg), style.LineHeight(1.5))
 									if len(chatMsg.Citations) > 0 {
 										ui.Row().Style(style.Gap(5), style.Wrap(true)).Children(func() {
@@ -1106,29 +1007,26 @@ func (a *App) readerView() {
 								})
 							}
 							if a.aiLive != "" {
-								// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								// TODO(mygo 1.0): .Border(style.Palette.Accent.Alpha(0.35)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Padding(10, 12), style.Background(bg), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(0.35)), style.Radius(12, 12, 12, 3)).Children(func() {
-									// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text(a.aiLive).Style(style.FontSize(12.5), style.TextColor(fg), style.LineHeight(1.5))
 								})
 							} else if a.aiBusy {
-								// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Text(m.ReaderAIThinking()).Style(style.FontSize(12), style.TextColor(muted), style.Padding(4, 2))
 							}
 						})
 					})
 
 					// Pinned bottom prompt composer.
-					// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 					ui.Row().Style(style.Gap(8), style.Padding(10, 12), style.Align(style.Center)).Children(func() {
-						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.aiQuestion in a *ui.Signal and pass it
-						qEl := ui.TextInput(&a.aiQuestion).Placeholder(m.ReaderAIPlaceholder(unitLong)).Label(m.ReaderAIAskLabel()).Style(style.Grow(1))
-						// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
-						if qEl.Submitted() && !a.busy && !a.aiBusy && strings.TrimSpace(a.aiQuestion) != "" {
-							a.askAI()
-						}
+						aiQuestion := fieldSig(&a.aiQuestion)
+						ui.TextInput(aiQuestion).OnSubmit(func() {
+							defer touch()
+							a.aiQuestion = aiQuestion.Peek()
+							if !a.busy && !a.aiBusy && strings.TrimSpace(a.aiQuestion) != "" {
+								a.askAI()
+							}
+						}).Placeholder(m.ReaderAIPlaceholder(unitLong)).Label(m.ReaderAIAskLabel()).Style(style.Grow(1))
 						ui.PrimaryButton(m.ReaderAIAsk()).Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Style(style.FontSize(12.5), style.Padding(5, 11), style.Radius(7)).OnClick(func() {
 							defer touch()
 							a.askAI()
@@ -1139,25 +1037,16 @@ func (a *App) readerView() {
 		})
 
 		// Read-aloud media overlay transport.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if ra := a.readAloud; ra != nil {
-			// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 			cur, _ := ra.Current()
 			progress := m.ReaderReadAloudProgress(ra.Index()+1, ra.Len())
-			// TODO(mygo 1.0): .Background(barBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(style.Height(40), style.NoShrink(true), style.Background(barBg), style.Padding(0, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
 				prevBtn := ui.ButtonBase().Key("readaloud-prev").Label(m.ReaderReadAloudPrev()).Tooltip(m.ReaderReadAloudPrev()).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if prevBtn.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					prevBtn.Background(controlHover)
-				}
+				hoverBackground(prevBtn, controlHover, true)
 				prevBtn.Children(func() {
-					// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Icon(iconChevronLeft).Style(style.Width(14), style.Height(14), style.TextColor(fg))
 				})
-				// TODO(mygo 1.0): this handler changes a.status, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				prevBtn.OnClick(func() {
 					defer touch()
 					ra.Prev()
@@ -1169,7 +1058,6 @@ func (a *App) readerView() {
 				if ra.IsPlaying() {
 					playLabel = m.MediaPause()
 				}
-				// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				playBtn := ui.ButtonBase().Key("readaloud-toggle").Label(playLabel).Tooltip(playLabel).Style(style.Width(30), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7), style.Background(style.Palette.Accent.Alpha(0.14)))
 				playBtn.Children(func() {
 					glyph := "▶"
@@ -1185,34 +1073,22 @@ func (a *App) readerView() {
 					}
 				})
 				nextBtn := ui.ButtonBase().Key("readaloud-next").Label(m.ReaderReadAloudNext()).Tooltip(m.ReaderReadAloudNext()).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if nextBtn.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					nextBtn.Background(controlHover)
-				}
+				hoverBackground(nextBtn, controlHover, true)
 				nextBtn.Children(func() {
-					// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Icon(iconChevronRight).Style(style.Width(14), style.Height(14), style.TextColor(fg))
 				})
 				nextBtn.OnClick(func() {
 					defer touch()
 					ra.Next()
 				})
-				// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(progress).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
 				if cur.Segment.Fragment != "" {
-					// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(cur.Segment.Fragment).Style(style.FontSize(11.5), style.TextColor(muted), style.SingleLine(true))
 				}
 				ui.Spacer()
 				exitBtn := ui.ButtonBase().Key("readaloud-close").Label(m.ReaderReadAloudExit()).Tooltip(m.ReaderReadAloudExit()).Style(style.Padding(4, 9), style.Radius(7))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if exitBtn.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					exitBtn.Background(controlHover)
-				}
+				hoverBackground(exitBtn, controlHover, true)
 				exitBtn.Children(func() {
-					// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(m.ReaderReadAloudExit()).Style(style.FontSize(12), style.TextColor(muted))
 				})
 				exitBtn.OnClick(func() {
@@ -1223,7 +1099,6 @@ func (a *App) readerView() {
 		}
 
 		// Ultra-minimal bottom scrubber bar.
-		// TODO(mygo 1.0): .Background(chromeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 		posLabel := m.ReaderPosition(position+1, session.Count, unit)
 		if fixed {
@@ -1242,7 +1117,6 @@ func (a *App) readerView() {
 			}
 		}
 		rtlPages := a.pageRTL()
-		// TODO(mygo 1.0): .Background(barBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Height(42), style.NoShrink(true), style.Background(barBg), style.Padding(0, 16), style.Gap(12), style.Align(style.Center)).Children(func() {
 			leftKey, leftLabel, leftIcon, leftPrev := "previous", m.ReaderPrevious(unit), iconChevronLeft, true
 			rightKey, rightLabel, rightIcon, rightPrev := "next", m.ReaderNext(unit), iconChevronRight, false
@@ -1252,13 +1126,13 @@ func (a *App) readerView() {
 				rightKey, rightLabel, rightIcon, rightPrev = "previous", m.ReaderPrevious(unit), iconChevronRight, true
 			}
 			leftDisabled := a.busy || (!leftPrev && !canNext) || (leftPrev && !canPrev)
-			if textBtn(leftKey, leftIcon, leftLabel, nil, false, leftDisabled) {
+			textBtn(leftKey, leftIcon, leftLabel, nil, false, leftDisabled, func() {
 				if leftPrev {
 					a.stepPrev(effCols)
 				} else {
 					a.stepNext(effCols)
 				}
-			}
+			})
 			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(12)).Children(func() {
 				displayPos := position
 				if rtlPages {
@@ -1267,33 +1141,32 @@ func (a *App) readerView() {
 				if a.sliderFor != position || a.sliderRTL != rtlPages {
 					a.sliderFor, a.sliderPos, a.sliderRTL = position, float64(displayPos), rtlPages
 				}
-				// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep a.sliderPos in a *ui.Signal and pass it
-				// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if session.Count > 1 && ui.Slider(&a.sliderPos, 0, float64(session.Count-1)).Style(style.Width(200)).Changed() {
-					target := int(a.sliderPos + 0.5)
-					if rtlPages {
-						target = session.Count - 1 - target
-					}
-					target = linearTarget(session, target, position)
-					a.moveReader(target)
+				if session.Count > 1 {
+					sliderPos := fieldSig(&a.sliderPos)
+					ui.Slider(sliderPos, 0, float64(session.Count-1)).Style(style.Width(200)).OnChange(func() {
+						defer touch()
+						a.sliderPos = sliderPos.Peek()
+						target := int(a.sliderPos + 0.5)
+						if rtlPages {
+							target = session.Count - 1 - target
+						}
+						target = linearTarget(session, target, position)
+						a.moveReader(target)
+					})
 				}
-				// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(posLabel).Style(style.FontSize(12), style.TextColor(muted))
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.status != "" {
-				// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(a.status).Style(style.FontSize(11.5), style.TextColor(muted), style.SingleLine(true))
 			}
 			rightDisabled := a.busy || (!rightPrev && !canNext) || (rightPrev && !canPrev)
-			if textBtn(rightKey, nil, rightLabel, rightIcon, false, rightDisabled) {
+			textBtn(rightKey, nil, rightLabel, rightIcon, false, rightDisabled, func() {
 				if rightPrev {
 					a.stepPrev(effCols)
 				} else {
 					a.stepNext(effCols)
 				}
-			}
+			})
 		})
 	})
 }
@@ -1310,12 +1183,14 @@ func (a *App) openBookAt(id string, index int) {
 		defer a.jobs.Done()
 		if book, bookErr := a.storage.Book(a.ctx, id); bookErr == nil && book.Path == "" {
 			a.window.Update(func() {
+				defer touch()
 				if a.ctx.Err() == nil {
 					a.status = a.bgm().StatusDownloadingBook(book.Title)
 				}
 			})
 			if err := a.library.Download(a.ctx, a.syncClient(), id); err != nil {
 				a.window.Update(func() {
+					defer touch()
 					if a.ctx.Err() == nil {
 						a.busy = false
 						a.status = a.bgm().StatusDownloadFailed(err.Error())
@@ -1371,6 +1246,7 @@ func (a *App) openBookAt(id string, index int) {
 			}
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil {
 				return
 			}
@@ -1381,8 +1257,7 @@ func (a *App) openBookAt(id string, index int) {
 			}
 			a.active.Store(session)
 			a.landAtEnd = false
-			// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-			a.readerScroll = ui.ScrollState{}
+			resetReaderScroll()
 			a.readerHistory = nil
 			a.pendingNav = nil
 			a.hasLandBlock = false
@@ -1400,7 +1275,7 @@ func (a *App) openBookAt(id string, index int) {
 				a.pendingLandBlock, a.pendingLandOffset = restoreBlock, restoreOffset
 				a.hasLandBlock = true
 				a.hasPendingScroll = false
-				a.readerScroll.Y = 0
+				setReaderScrollY(0)
 				a.setAnchor(restoreBlock, restoreOffset)
 			} else {
 				a.setAnchor(0, 0)
@@ -1553,6 +1428,7 @@ func (a *App) moveReaderTarget(index, block, offset int, hasBlock, landAtEnd boo
 			pages, pageErr = loadSpreadPages(session, index, a.columns)
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1572,8 +1448,7 @@ func (a *App) moveReaderTarget(index, block, offset int, hasBlock, landAtEnd boo
 				}
 			} else {
 				a.landAtEnd = landAtEnd
-				// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-				a.readerScroll = ui.ScrollState{}
+				resetReaderScroll()
 				a.hasLandBlock = false
 				a.retryLandBlock = 0
 				a.hasPendingSpread = false
@@ -1676,6 +1551,7 @@ func (a *App) addBookmark() {
 		}
 		marks, loadErr := a.storage.Bookmarks(a.ctx, session.Book.ID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1708,6 +1584,7 @@ func (a *App) deleteBookmark(id string) {
 		}
 		marks, loadErr := a.storage.Bookmarks(a.ctx, session.Book.ID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1741,6 +1618,7 @@ func (a *App) searchBook() {
 			}
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1818,6 +1696,7 @@ func (a *App) summarizeToNote() {
 			}
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1914,6 +1793,7 @@ func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
 				text := a.streamText
 				a.streamMu.Unlock()
 				a.window.Update(func() {
+					defer touch()
 					if a.ctx.Err() != nil || a.reader != session {
 						return
 					}
@@ -1929,6 +1809,7 @@ func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
 		}
 		chat, _ := a.storage.Messages(a.ctx, convID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1991,6 +1872,7 @@ func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) (
 	}
 	if len(missing) > 0 {
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() == nil {
 				a.status = a.bgm().StatusEmbeddingIndex(len(missing))
 			}
@@ -2081,6 +1963,7 @@ func (a *App) addNote() {
 		}
 		notes, loadErr := a.storage.Annotations(a.ctx, session.Book.ID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -2113,6 +1996,7 @@ func (a *App) deleteNote(id string) {
 		}
 		notes, loadErr := a.storage.Annotations(a.ctx, session.Book.ID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -2147,6 +2031,7 @@ func (a *App) exportNotes() {
 			err = os.WriteFile(path, []byte(data), 0o600)
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusExportFailed(err.Error())
@@ -2449,8 +2334,7 @@ func (a *App) closeBook() {
 	a.landAtEnd = false
 	a.pageCache = pagePaginationCache{}
 	a.blockImages = nil
-	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-	a.readerScroll = ui.ScrollState{}
+	resetReaderScroll()
 	a.readerHistory = nil
 	a.pendingNav = nil
 	a.hasLandBlock = false
@@ -2501,6 +2385,7 @@ func (a *App) releaseSession(session *render.Session) {
 		defer a.jobs.Done()
 		err := session.Close()
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if a.status == "" {
 				a.status = a.bgm().StatusReturnedToShelf()
@@ -2527,6 +2412,7 @@ func (a *App) renameBookmark(id string) {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfRenameFailed(err.Error())
@@ -2556,6 +2442,7 @@ func (a *App) newChat() {
 		title := a.bgm().ReaderAINewChatTitle(time.Now().Format("15:04"))
 		conv, err := a.storage.CreateConversation(a.ctx, session.Book.ID, title)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusChatCreateFailed(err.Error())
@@ -2586,6 +2473,7 @@ func (a *App) selectChat(id string) {
 		defer a.jobs.Done()
 		msgs, err := a.storage.Messages(a.ctx, id)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusChatLoadFailed(err.Error())
@@ -2681,6 +2569,7 @@ func (a *App) reloadNativePage() {
 		defer a.jobs.Done()
 		pages, err := loadSpreadPages(session, start, cols)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -2815,6 +2704,7 @@ func (a *App) deleteChat(id string) {
 			convs, _ = a.storage.Conversations(a.ctx, session.Book.ID)
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusChatDeleteFailed(err.Error())

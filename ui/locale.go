@@ -7,11 +7,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// windowContext returns the current window's context, or nil outside the
+// window's thread (background goroutines, where ui.Current panics).
+func windowContext() (c *ui.Context) {
+	defer func() {
+		if recover() != nil {
+			c = nil
+		}
+	}()
+	return ui.Current()
+}
+
 // activeLocale returns the effective BCP 47 locale tag for UI rendering or
 // background status messages: explicit user override, then the active window
 // or tester locale, then the app locale, defaulting to Simplified Chinese.
 func (a *App) activeLocale() string {
-	c := ui.Current()
+	c := windowContext()
 	if a.lang != "" {
 		return a.lang
 	}
@@ -34,7 +45,6 @@ func (a *App) m() locales.Messages {
 
 // bgm returns typed localized messages for background goroutines.
 func (a *App) bgm() locales.Messages {
-	// TODO(mygo 1.0): activeLocale reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	return locales.In(a.activeLocale())
 }
 

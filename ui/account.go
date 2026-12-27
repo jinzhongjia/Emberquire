@@ -23,8 +23,8 @@ func (a *App) accountView() {
 	c := ui.Current()
 	p := paletteFor()
 	m := a.m()
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-	bar := c.TitleBar()
+	// Read inside the root Dynamic, so a title bar change rebuilds the view.
+	bar := c.TitleBar().Get()
 	topBarH := max(float32(52), bar.Height)
 	leftPad := max(float32(16), bar.Left+12)
 
@@ -32,13 +32,9 @@ func (a *App) accountView() {
 		ui.Text(label).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Padding(0, 0, 0, 4))
 	}
 	group := func(build func()) {
-		// TODO(mygo 1.0): .Background(p.Elevated) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Shadow(p.ShadowSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(style.Width(style.Fill), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(12), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: p.ShadowSubtle})).Children(build)
 	}
 	footnote := func(text string) {
-		// TODO(mygo 1.0): .TextColor(p.TextTertiary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(text).Style(style.FontSize(11.5), style.TextColor(p.TextTertiary), style.LineHeight(1.45), style.Padding(0, 4))
 	}
 	formRow := func(label string, build func()) {
@@ -53,30 +49,22 @@ func (a *App) accountView() {
 		successText = style.Hex("#1e8e3e")
 	}
 
-	// TODO(mygo 1.0): .Background(p.SettingsBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.SettingsBg)).Children(func() {
 		// Unified macOS toolbar header.
-		// TODO(mygo 1.0): .Height(topBarH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(leftPad) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(p.ElevatedSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Height(topBarH), style.NoShrink(true), style.Padding(0, 20, 0, leftPad), style.Gap(10), style.Align(style.Center), style.Background(p.ElevatedSubtle)).DragWindow().Children(func() {
-			if ghostTextButton("back-shelf", iconBack, m.CommonBackToShelf(), false, a.busy) {
+			ghostTextButton("back-shelf", iconBack, m.CommonBackToShelf(), false, a.busy, func() {
 				a.screen = "shelf"
-			}
-			// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			})
 			ui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Hairline), style.Margin(0, 2))
 			ui.Text(m.SettingsTitle()).Style(style.FontSize(15), style.FontWeight(600), style.TextColor(style.Palette.Text), style.LetterSpacing(-0.2))
 			ui.Spacer()
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.account != "" {
-				// TODO(mygo 1.0): .Background(style.Palette.Success.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Padding(3, 10), style.Radius(999), style.Background(style.Palette.Success.Alpha(0.14))).Children(func() {
 					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(999), style.Background(style.Palette.Success))
 					ui.Text(m.SettingsSignedIn()).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(successText))
 				})
 			}
 		})
-		// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
@@ -90,7 +78,6 @@ func (a *App) accountView() {
 							ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Padding(11, 16)).Children(func() {
 								ui.Text(m.SettingsAppearance()).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(style.Palette.Text), style.Grow(1))
 								ui.Row().Style(style.Background(style.Palette.Surface), style.Radius(8), style.Padding(3), style.Gap(2)).Children(func() {
-									// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 									for _, opt := range []struct {
 										id, label string
 									}{
@@ -106,17 +93,15 @@ func (a *App) accountView() {
 										active := a.appTheme == o.id
 										btn := ui.ButtonBase().Key(key).Style(style.Padding(4, 11), style.Radius(6), style.Align(style.Center), style.Justify(style.Center))
 										fgCol := style.Palette.TextMuted
-										// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 										if active {
-											// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-											// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-											btn.Background(p.Elevated).Shadow(0, 1, 3, 0, p.ShadowSubtle)
+											btn.Style(style.Background(p.Elevated), style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowSubtle}))
 											fgCol = style.Palette.Text
-										} else if btn.Hovered() {
-											fgCol = style.Palette.Text
+										} else {
+											btn.Style(style.Hover(style.TextColor(style.Palette.Text)))
 										}
+										btn.Style(style.TextColor(fgCol))
 										btn.Children(func() {
-											ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol), style.SingleLine(true))
+											ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true))
 										})
 										btn.OnClick(func() {
 											defer touch()
@@ -126,7 +111,6 @@ func (a *App) accountView() {
 								})
 							})
 							ui.Box().Style(style.Width(style.Fill), style.Padding(0, 16)).Children(func() {
-								// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 							})
 
@@ -159,13 +143,11 @@ func (a *App) accountView() {
 									}
 									autoDot := ui.ButtonBase().Key("app-accent-auto").Label(m.SettingsAccentAuto()).Tooltip(m.SettingsAccentAuto()).Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(999), style.BorderWidth(1.5), style.BorderColor(autoRing))
 									autoDot.Children(func() {
-										// TODO(mygo 1.0): .Border(p.PopoverBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.Box().Style(style.Width(16), style.Height(16), style.Radius(999), style.BorderWidth(1), style.BorderColor(p.PopoverBorder), ui.GradientFill(ui.LinearGradient{
 											Angle: 135,
 											From:  style.Hex("#007aff"),
 											To:    style.Hex("#34c759"),
 										}), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-											// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 											if autoActive {
 												ui.Box().Style(style.Width(6), style.Height(6), style.Radius(999), style.Background(style.Hex("#ffffff")))
 											}
@@ -175,7 +157,6 @@ func (a *App) accountView() {
 										defer touch()
 										a.setAppAccent("")
 									})
-									// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 									for _, sw := range accentSwatches {
 										s := sw
 										col := s.lightColor
@@ -190,7 +171,6 @@ func (a *App) accountView() {
 										tip := accentName(s.id)
 										dot := ui.ButtonBase().Key("app-accent-"+s.id).Label(tip).Tooltip(tip).Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(999), style.BorderWidth(1.5), style.BorderColor(ring))
 										dot.Children(func() {
-											// TODO(mygo 1.0): .Background(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 											ui.Box().Style(style.Width(16), style.Height(16), style.Radius(999), style.Background(col), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 												if active {
 													ui.Box().Style(style.Width(6), style.Height(6), style.Radius(999), style.Background(style.Hex("#ffffff")))
@@ -205,7 +185,6 @@ func (a *App) accountView() {
 								})
 							})
 							ui.Box().Style(style.Width(style.Fill), style.Padding(0, 16)).Children(func() {
-								// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 							})
 
@@ -227,10 +206,7 @@ func (a *App) accountView() {
 									}
 								}, appleMenuOpts(p)).Key("language-picker")
 
-								// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-								// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-								// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-								langBtn.FontSize(12.5).Padding(4, 10).Radius(7)
+								langBtn.Style(style.FontSize(12.5), style.Padding(4, 10), style.Radius(7))
 							})
 						})
 						footnote(m.SettingsAppearanceFootnote())
@@ -240,7 +216,6 @@ func (a *App) accountView() {
 					ui.Column().Style(style.Gap(7)).Children(func() {
 						sectionLabel(m.SettingsSectionAccount())
 						group(func() {
-							// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 							if a.account != "" {
 								initial := m.CommonUnknown()
 								runes := []rune(strings.TrimSpace(a.account))
@@ -248,7 +223,6 @@ func (a *App) accountView() {
 									initial = strings.ToUpper(string(runes[0]))
 								}
 								ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Padding(14, 16)).Children(func() {
-									// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Column().Style(style.Width(36), style.Height(36), style.Align(style.Center), style.Justify(style.Center), style.Radius(999), style.Background(style.Palette.Accent.Alpha(0.14))).Children(func() {
 										ui.Text(initial).Style(style.FontSize(15), style.FontWeight(700), style.TextColor(style.Palette.Accent))
 									})
@@ -269,40 +243,36 @@ func (a *App) accountView() {
 								})
 							} else {
 								formRow(m.SettingsServer(), func() {
-									// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.syncServer in a *ui.Signal and pass it
-									ui.TextInput(&a.syncServer).Placeholder("https://sync.example.com/v1").Label(m.SettingsServer()).Style(style.Grow(1))
+									ui.TextInput(bindString(&a.syncServer)).Placeholder("https://sync.example.com/v1").Label(m.SettingsServer()).Style(style.Grow(1))
 								})
-								// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
+								emailSig := bindString(&a.syncEmail)
+								codeSig := bindString(&a.syncCode)
 								formRow(m.SettingsEmail(), func() {
-									// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.syncEmail in a *ui.Signal and pass it
-									ui.TextInput(&a.syncEmail).Placeholder("you@example.com").Label(m.SettingsEmail()).Style(style.Grow(1))
+									ui.TextInput(emailSig).Placeholder("you@example.com").Label(m.SettingsEmail()).Style(style.Grow(1))
 								})
 								if a.codeSent {
-									// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 									formRow(m.SettingsCode(), func() {
-										// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.syncCode in a *ui.Signal and pass it
-										ui.TextInput(&a.syncCode).Placeholder(m.SettingsCodePlaceholder()).Label(m.SettingsCode()).Style(style.Width(160))
+										ui.TextInput(codeSig).Placeholder(m.SettingsCodePlaceholder()).Label(m.SettingsCode()).Style(style.Width(160))
 									})
 								}
-								// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 								ui.Row().Style(style.Gap(8), style.Padding(11, 16), style.Justify(style.End), style.Align(style.Center)).Children(func() {
-									ui.Button(m.SettingsSendCode()).Key("send-code").Disabled(a.busy || strings.TrimSpace(a.syncEmail) == "").Style(style.FontSize(12.5), style.Padding(5, 12), style.Radius(7)).OnClick(func() {
+									ui.Button(m.SettingsSendCode()).Key("send-code").Disabled(func() bool { return a.busy || strings.TrimSpace(emailSig.Get()) == "" }).Style(style.FontSize(12.5), style.Padding(5, 12), style.Radius(7)).OnClick(func() {
 										defer touch()
 										a.sendCode()
 									})
-									// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-									if a.codeSent && ui.PrimaryButton(m.SettingsSignIn()).Key("login").Disabled(a.busy || len(strings.TrimSpace(a.syncCode)) != 6).Style(style.FontSize(12.5), style.Padding(5, 14), style.Radius(7)).Clicked() {
-										a.verifyCode()
+									if a.codeSent {
+										ui.PrimaryButton(m.SettingsSignIn()).Key("login").Disabled(func() bool { return a.busy || len(strings.TrimSpace(codeSig.Get())) != 6 }).Style(style.FontSize(12.5), style.Padding(5, 14), style.Radius(7)).OnClick(func() {
+											defer touch()
+											a.verifyCode()
+										})
 									}
 								})
 							}
 
-							// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 							if a.syncKey != nil || (a.e2eeChecked && a.syncKey == nil) {
-								// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 								ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Padding(12, 16)).Children(func() {
 									ui.Icon(iconLock).Style(style.Width(15), style.Height(15), style.TextColor(style.Palette.TextMuted))
@@ -311,7 +281,6 @@ func (a *App) accountView() {
 											ui.Text(m.SettingsE2EEEnabled()).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(style.Palette.Text))
 											ui.Text(m.SettingsE2EEEnabledSub()).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 										})
-										// TODO(mygo 1.0): .Background(style.Palette.Success.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.Row().Style(style.Gap(5), style.Align(style.Center), style.Padding(3, 9), style.Radius(999), style.Background(style.Palette.Success.Alpha(0.14))).Children(func() {
 											ui.Icon(iconCheck).Style(style.Width(11), style.Height(11), style.TextColor(successText))
 											ui.Text(m.SettingsE2EEUnlocked()).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(successText))
@@ -321,9 +290,9 @@ func (a *App) accountView() {
 										if a.e2eeEnabled {
 											label = m.SettingsE2EEUnlock()
 										}
-										// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.passphrase in a *ui.Signal and pass it
-										ui.TextInput(&a.passphrase).Placeholder(m.SettingsPassphrasePlaceholder()).Label(m.SettingsPassphraseLabel()).Style(style.Grow(1))
-										ui.Button(label).Key("e2ee").Disabled(a.busy || a.passphrase == "").Style(style.FontSize(12.5), style.Padding(5, 11), style.Radius(7)).OnClick(func() {
+										passSig := bindString(&a.passphrase)
+										ui.TextInput(passSig).Placeholder(m.SettingsPassphrasePlaceholder()).Label(m.SettingsPassphraseLabel()).Style(style.Grow(1))
+										ui.Button(label).Key("e2ee").Disabled(func() bool { return a.busy || passSig.Get() == "" }).Style(style.FontSize(12.5), style.Padding(5, 11), style.Radius(7)).OnClick(func() {
 											defer touch()
 											a.e2ee()
 										})
@@ -339,7 +308,6 @@ func (a *App) accountView() {
 					})
 
 					// Section 2: Devices & Book File Upload.
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.account != "" {
 						ui.Column().Style(style.Gap(7)).Children(func() {
 							sectionLabel(m.SettingsSectionDevices())
@@ -350,21 +318,18 @@ func (a *App) accountView() {
 										ui.Text(m.SettingsUploadBooks()).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(style.Palette.Text))
 										ui.Text(m.SettingsUploadBooksSub()).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 									})
-									// TODO(mygo 1.0): ui.Switch takes a signal in 1.0, not a pointer: keep uploadOn in a *ui.Signal and pass it
-									// TODO(mygo 1.0): ui.Switch takes a label in 1.0, as Checkbox does: ui.Switch(on, "Label")
-									// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-									if ui.Switch(&uploadOn).Key("toggle-upload-books").Disabled(a.busy).Changed() {
+									ui.Switch(ui.NewSignal(uploadOn), "").Label(m.SettingsUploadBooks()).Key("toggle-upload-books").Disabled(a.busy).OnChange(func() {
+										defer touch()
 										a.toggleBookUpload()
-									}
+									})
 								})
-								// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 								ui.Row().Style(style.Padding(11, 16, 8, 16), style.Align(style.Center)).Children(func() {
 									ui.Text(m.SettingsDevicesTitle()).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
 									ui.Spacer()
-									if ghostTextButton("devices-refresh", iconSync, m.CommonRefresh(), false, a.busy) {
+									ghostTextButton("devices-refresh", iconSync, m.CommonRefresh(), false, a.busy, func() {
 										a.loadDevices()
-									}
+									})
 								})
 								if len(a.devices) == 0 {
 									ui.Text(m.SettingsDevicesEmpty()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted), style.Padding(0, 16, 14, 16))
@@ -373,7 +338,6 @@ func (a *App) accountView() {
 									d := device
 									if i > 0 {
 										ui.Box().Style(style.Width(style.Fill), style.Padding(0, 16)).Children(func() {
-											// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 											ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 										})
 									}
@@ -387,7 +351,6 @@ func (a *App) accountView() {
 											ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 												ui.Text(d.Name).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(style.Palette.Text), style.SingleLine(true))
 												if d.Current {
-													// TODO(mygo 1.0): .Background(style.Palette.Accent.Alpha(0.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 													ui.Text(m.SettingsDeviceCurrent()).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(style.Palette.Accent), style.Padding(1, 6), style.Radius(999), style.Background(style.Palette.Accent.Alpha(0.12)))
 												}
 											})
@@ -410,34 +373,24 @@ func (a *App) accountView() {
 						sectionLabel(m.SettingsSectionAI())
 						group(func() {
 							formRow(m.SettingsAIBaseURL(), func() {
-								// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.aiBase in a *ui.Signal and pass it
-								ui.TextInput(&a.aiBase).Placeholder("https://api.openai.com/v1").Label(m.SettingsAIBaseURL()).Style(style.Grow(1))
+								ui.TextInput(bindString(&a.aiBase)).Placeholder("https://api.openai.com/v1").Label(m.SettingsAIBaseURL()).Style(style.Grow(1))
 							})
-							// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 							formRow(m.SettingsAIModel(), func() {
-								// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.aiModel in a *ui.Signal and pass it
-								ui.TextInput(&a.aiModel).Placeholder("gpt-4o-mini").Label(m.SettingsAIModel()).Style(style.Grow(1))
+								ui.TextInput(bindString(&a.aiModel)).Placeholder("gpt-4o-mini").Label(m.SettingsAIModel()).Style(style.Grow(1))
 							})
-							// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 							formRow(m.SettingsAISummaryModel(), func() {
-								// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.aiSummary in a *ui.Signal and pass it
-								ui.TextInput(&a.aiSummary).Placeholder(m.SettingsAISummaryPlaceholder()).Label(m.SettingsAISummaryModel()).Style(style.Grow(1))
+								ui.TextInput(bindString(&a.aiSummary)).Placeholder(m.SettingsAISummaryPlaceholder()).Label(m.SettingsAISummaryModel()).Style(style.Grow(1))
 							})
-							// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 							formRow(m.SettingsAIEmbedModel(), func() {
-								// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.aiEmbed in a *ui.Signal and pass it
-								ui.TextInput(&a.aiEmbed).Placeholder(m.SettingsAIEmbedPlaceholder()).Label(m.SettingsAIEmbedModel()).Style(style.Grow(1))
+								ui.TextInput(bindString(&a.aiEmbed)).Placeholder(m.SettingsAIEmbedPlaceholder()).Label(m.SettingsAIEmbedModel()).Style(style.Grow(1))
 							})
-							// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 							formRow(m.SettingsAIKey(), func() {
-								// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.aiKey in a *ui.Signal and pass it
-								ui.TextInput(&a.aiKey).Placeholder("sk-…").Label(m.SettingsAIKey()).Style(style.Grow(1))
+								ui.TextInput(bindString(&a.aiKey)).Placeholder("sk-…").Label(m.SettingsAIKey()).Style(style.Grow(1))
 							})
-							// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 							ui.Row().Style(style.Padding(11, 16), style.Justify(style.End)).Children(func() {
 								ui.PrimaryButton(m.SettingsAISave()).Key("ai-save").Disabled(a.busy).Style(style.FontSize(12.5), style.Padding(5, 14), style.Radius(7)).OnClick(func() {
@@ -449,7 +402,6 @@ func (a *App) accountView() {
 						footnote(m.SettingsAIFootnote())
 					})
 
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if a.lastSync != "" || a.status != "" {
 						ui.Row().Style(style.Align(style.Center), style.Padding(0, 4)).Children(func() {
 							if a.status != "" {
@@ -457,7 +409,6 @@ func (a *App) accountView() {
 							}
 							ui.Spacer()
 							if a.lastSync != "" {
-								// TODO(mygo 1.0): .TextColor(p.TextTertiary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Text(m.ShelfLastSynced(a.lastSync)).Style(style.FontSize(11.5), style.TextColor(p.TextTertiary))
 							}
 						})
@@ -479,6 +430,7 @@ func (a *App) sendCode() {
 		defer a.jobs.Done()
 		resp, err := a.accountClient().AuthCode(a.ctx, strings.TrimSpace(a.syncEmail))
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			switch {
 			case err != nil:
@@ -520,6 +472,7 @@ func (a *App) verifyCode() {
 			}
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			switch {
 			case err != nil:
@@ -576,6 +529,7 @@ func (a *App) startSync() {
 	engine.OnSync = func() {
 		books, err := a.storage.Books(context.Background())
 		a.window.Update(func() {
+			defer touch()
 			if err == nil {
 				a.books = books
 			}
@@ -612,6 +566,7 @@ func (a *App) syncNow() {
 		uploadErr := a.uploadPendingBooks()
 		books, _ := a.storage.Books(a.ctx)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if books != nil {
 				a.books = books
@@ -732,6 +687,7 @@ func (a *App) logout() {
 			_ = a.storage.SetSetting(a.ctx, k, "")
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			a.account, a.accessToken, a.refreshToken, a.lastSync = "", "", "", ""
 			a.devices = nil
@@ -756,6 +712,7 @@ func (a *App) loadDevices() {
 		defer a.jobs.Done()
 		devices, err := client.Devices(a.ctx)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusDevicesLoadFailed(err.Error())
@@ -785,6 +742,7 @@ func (a *App) revokeDevice(id string) {
 			devices, _ = client.Devices(a.ctx)
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusRevokeFailed(err.Error())
@@ -814,6 +772,7 @@ func (a *App) toggleBookUpload() {
 		}
 		err := a.storage.SetSetting(a.ctx, "sync.upload_books", value)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusUploadSettingFailed(err.Error())
@@ -847,6 +806,7 @@ func (a *App) saveAIConfig() {
 			}
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusBookMetaFailed(err.Error())
@@ -870,6 +830,7 @@ func (a *App) prepareSync() {
 		defer a.jobs.Done()
 		info, err := client.GetKey(a.ctx)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil {
 				return
 			}
@@ -968,6 +929,7 @@ func (a *App) e2ee() {
 			}
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusE2EESetupFailed(err.Error())

@@ -423,13 +423,11 @@ func makeMathInlineRender(s render.NativeSpan, family string, size float32, fg, 
 	}
 	color := spanTextColor(s, fg, accent)
 	const pad = float32(1.5)
-	// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
 	obj := ui.Span{
 		Text:          "\uFFFC",
 		ObjectWidth:   box.w + pad*2,
 		ObjectHeight:  box.ascent,
 		ObjectDescent: box.descent,
-		Lang:          s.Lang,
 	}
 	return obj, mathRender{layout: box, color: color}, true
 }
@@ -447,7 +445,6 @@ func drawMathObject(p *ui.Painter, r ui.Rect, spec mathRender) {
 func (a *App) renderMathBlock(block render.NativeBlock, family string, base float32, fg, muted, accent style.Color) ui.Element {
 	size := base * 1.04
 	box := layoutMathDisplay(block, family, size)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if box == nil || box.w <= 0 {
 		return ui.Text(block.Text).
 			Style(style.Font(effectiveBlockFamily(block, family)), style.FontSize(base), style.TextColor(fg), style.Width(style.Fill)).Label(block.Text).
@@ -467,10 +464,7 @@ func (a *App) renderMathBlock(block render.NativeBlock, family string, base floa
 	}
 	boxW := box.w + base*0.5
 	boxH := box.height() + base*0.4
-	// TODO(mygo 1.0): .Padding(padTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	el := ui.Row().Style(style.Width(style.Fill), style.Justify(align), style.Padding(padTop, 0, padBot, 4)).Children(func() {
-		// TODO(mygo 1.0): .Width(boxW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(boxH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(boxW), style.Height(boxH)).Label(block.Text).Role(ui.RoleImage).Draw(func(p *ui.Painter, r ui.Rect) {
 			if box.draw == nil {
 				return
@@ -480,9 +474,7 @@ func (a *App) renderMathBlock(block render.NativeBlock, family string, base floa
 		})
 	})
 	if bg, ok := parseNativeColor(block.BackgroundColor); ok {
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Background(bg).Radius(8)
+		el.Style(style.Background(bg), style.Radius(8))
 	}
 	return el
 }

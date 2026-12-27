@@ -104,9 +104,9 @@ func (a *App) drawerWidth() float32 {
 
 func (a *App) readerCanvasSize() (viewW, viewH float32) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW, winH := c.Size()
-	topBarH := max(float32(48), c.TitleBar().Height) + 1
+	win := c.Size().Get()
+	winW, winH := win.Width, win.Height
+	topBarH := max(float32(48), c.TitleBar().Get().Height) + 1
 	const bottomBarH = float32(43)
 	viewW = max(float32(360), winW-a.drawerWidth())
 	viewH = max(float32(200), winH-topBarH-bottomBarH)
@@ -233,8 +233,7 @@ func parseNativeColor(s string) (style.Color, bool) {
 			}
 			a = av * 17
 		}
-		// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-		return style.Color{R: r * 17, G: g * 17, B: b * 17, A: a}, true
+		return style.RGBA(r*17, g*17, b*17, float32(a)/255), true
 	case 6, 8:
 		r, ok1 := parse(0, 2)
 		g, ok2 := parse(2, 4)
@@ -250,8 +249,7 @@ func parseNativeColor(s string) (style.Color, bool) {
 			}
 			a = av
 		}
-		// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-		return style.Color{R: r, G: g, B: b, A: a}, true
+		return style.RGBA(r, g, b, float32(a)/255), true
 	}
 	return style.Transparent, false
 }
@@ -306,34 +304,30 @@ func transformNativeText(text, mode string) string {
 }
 
 func applyNativeSpanStyle(sp *ui.Span, s render.NativeSpan, size float32, fg, accent style.Color) {
+	var attrs []style.Attr
 	if c, ok := parseNativeColor(s.Color); ok {
-		sp.Color = c
+		attrs = append(attrs, style.TextColor(c))
 	}
 	if c, ok := parseNativeColor(s.BackgroundColor); ok {
-		sp.Background = c
+		attrs = append(attrs, style.Background(c))
 	}
 	if s.SmallCaps {
-		if sp.Features == "" {
-			sp.Features = "smcp"
-		} else {
-			sp.Features += ",smcp"
-		}
+		attrs = append(attrs, style.FontFeatures("smcp"))
 	}
 	if s.TextTransform != "" {
 		sp.Text = transformNativeText(sp.Text, s.TextTransform)
 	}
-	if s.Lang != "" {
-		sp.Lang = s.Lang
-	}
 	if s.LetterSpacing != 0 {
-		sp.LetterSpacing = size * s.LetterSpacing
-		sp.NoLetterSpacing = true
+		attrs = append(attrs, style.LetterSpacing(size*s.LetterSpacing))
 	}
 	if s.Link {
 		if s.Color == "" {
-			sp.Color = accent
+			attrs = append(attrs, style.TextColor(accent))
 		}
-		sp.Underline = true
+		attrs = append(attrs, style.Underline(true))
+	}
+	if len(attrs) > 0 {
+		sp.Style = style.Of(append([]style.Attr{sp.Style}, attrs...)...)
 	}
 }
 
@@ -360,21 +354,18 @@ func parseBlockBorderColor(block render.NativeBlock, fallback style.Color) (widt
 }
 
 func applyBlockTextDecor(el ui.Element, block render.NativeBlock, size float32, fallback style.Color) ui.Element {
+	var attrs []style.Attr
 	if c, ok := parseNativeColor(block.TextColor); ok {
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		el.TextColor(c)
+		attrs = append(attrs, style.TextColor(c))
 	}
 	if c, ok := parseNativeColor(block.BackgroundColor); ok {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		el.Background(c)
+		attrs = append(attrs, style.Background(c))
 	}
 	if block.LineHeight > 0 {
-		// TODO(mygo 1.0): .LineHeight is an attribute now: put s.LineHeight(…) in the element's Style, given a signal or a function of the state
-		el.LineHeight(block.LineHeight)
+		attrs = append(attrs, style.LineHeight(block.LineHeight))
 	}
 	if block.LetterSpacing != 0 {
-		// TODO(mygo 1.0): .LetterSpacing is an attribute now: put s.LetterSpacing(…) in the element's Style, given a signal or a function of the state
-		el.LetterSpacing(block.LetterSpacing * size)
+		attrs = append(attrs, style.LetterSpacing(block.LetterSpacing*size))
 	}
 	if block.Direction == "rtl" {
 		el.Direction(ui.RightToLeft)
@@ -383,16 +374,16 @@ func applyBlockTextDecor(el ui.Element, block render.NativeBlock, size float32, 
 		el.Lang(block.Lang)
 	}
 	if block.MarginLeft != 0 {
-		// TODO(mygo 1.0): .MarginLeft is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		el.MarginLeft(block.MarginLeft)
+		attrs = append(attrs, style.MarginLeft(block.MarginLeft))
 	}
 	if block.MarginRight != 0 {
-		// TODO(mygo 1.0): .MarginRight is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		el.MarginRight(block.MarginRight)
+		attrs = append(attrs, style.MarginRight(block.MarginRight))
 	}
 	if w, c, ok := parseBlockBorderColor(block, fallback); ok {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		el.Border(w, c)
+		attrs = append(attrs, style.BorderWidth(w), style.BorderColor(c))
+	}
+	if len(attrs) > 0 {
+		el.Style(attrs...)
 	}
 	return el
 }
@@ -403,8 +394,7 @@ func applyBlockPadding(el ui.Element, block render.NativeBlock, top, right, bott
 	bottom += block.PaddingBottom
 	left += block.PaddingLeft
 	if top != 0 || right != 0 || bottom != 0 || left != 0 {
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		el.Padding(top, right, bottom, left)
+		el.Style(style.Padding(top, right, bottom, left))
 	}
 	return el
 }
@@ -420,34 +410,28 @@ func blockHasLinks(block render.NativeBlock) bool {
 
 // interactiveRichText builds a RichText whose clickable spans are inline
 // Link children, so each link keeps its own hit area and keyboard focus while
-// wrapping with the paragraph. Ruby spans become inline objects drawn with
-// DrawObjects.
+// wrapping with the paragraph. Ruby spans become inline elements drawn by
+// their spec.
 func (a *App) interactiveRichText(block render.NativeBlock, family string, size float32, fg, accent style.Color, cont bool) ui.Element {
 	mono := nativeFontFamily("mono")
-	rt := ui.RichText(func() {})
-	rubyMap := map[int]rubyRender{}
-	runePos := 0
-	rt.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	return ui.RichText(func() {
+		runePos := 0
 		if !cont && needsFirstLineIndent(block) {
 			ui.RichText(func() { ui.Text("\u3000\u3000") })
 			runePos += 2
 		}
 		for _, s := range block.Spans {
 			if s.Math != nil && s.Href == nil {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if obj, spec, ok := makeMathInlineRender(s, family, size, fg, accent); ok {
 					specCopy := spec
-					rubyMap[runePos] = rubyRender{math: &specCopy}
-					ui.Spans([]ui.Span{obj})
+					emitInlineObject(obj, rubyRender{math: &specCopy})
 					runePos++
 					continue
 				}
 			}
 			if len(s.Ruby) > 0 && s.Href == nil {
 				obj, spec := makeRubyRender(s, family, size, fg, accent)
-				rubyMap[runePos] = spec
-				ui.Spans([]ui.Span{obj})
+				emitInlineObject(obj, spec)
 				runePos++
 				continue
 			}
@@ -461,50 +445,35 @@ func (a *App) interactiveRichText(block render.NativeBlock, family string, size 
 				if s.Code {
 					linkFamily = mono
 				}
-				// TODO(mygo 1.0): .Underline is an attribute now: put s.Underline(true) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Font is an attribute now: put s.Font(…) in the element's Style, given a signal or a function of the state
-				link.Font(linkFamily).FontSize(size).TextColor(accent).Underline()
+				attrs := []style.Attr{style.Font(linkFamily), style.FontSize(size), style.TextColor(accent), style.Underline(true)}
 				if col, ok := parseNativeColor(s.Color); ok {
-					// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-					link.TextColor(col)
+					attrs = append(attrs, style.TextColor(col))
 				}
 				if bcol, ok := parseNativeColor(s.BackgroundColor); ok {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					link.Background(bcol)
+					attrs = append(attrs, style.Background(bcol))
 				}
 				if s.Bold {
-					// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-					link.FontWeight(700)
+					attrs = append(attrs, style.FontWeight(700))
 				}
 				if s.Italic {
-					// TODO(mygo 1.0): .Italic is an attribute now: put s.Italic(true) in the element's Style, given a signal or a function of the state
-					link.Italic()
+					attrs = append(attrs, style.Italic(true))
 				}
 				if s.Strikethrough {
-					// TODO(mygo 1.0): .Strikethrough is an attribute now: put s.Strikethrough(true) in the element's Style, given a signal or a function of the state
-					link.Strikethrough()
+					attrs = append(attrs, style.Strikethrough(true))
 				}
 				if s.Code {
-					// TODO(mygo 1.0): .PaddingX is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-					link.FontSize(size * 0.86).Background(fg.Alpha(0.06)).Radius(4).PaddingX(4)
+					attrs = append(attrs, style.FontSize(size*0.86), style.Background(fg.Alpha(0.06)), style.Radius(4), style.PaddingX(float32(4)))
 				}
 				if s.Sup || s.Sub {
-					// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-					link.FontSize(size * 0.74)
+					attrs = append(attrs, style.FontSize(size*0.74))
 				}
 				if s.LetterSpacing != 0 {
-					// TODO(mygo 1.0): .LetterSpacing is an attribute now: put s.LetterSpacing(…) in the element's Style, given a signal or a function of the state
-					link.LetterSpacing(size * s.LetterSpacing)
+					attrs = append(attrs, style.LetterSpacing(size*s.LetterSpacing))
 				}
 				if s.SmallCaps {
-					// TODO(mygo 1.0): .FontFeatures() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid
-					link.FontFeatures("smcp")
+					attrs = append(attrs, style.FontFeatures("smcp"))
 				}
+				link.Style(attrs...)
 				if s.Lang != "" {
 					link.Lang(s.Lang)
 				}
@@ -515,53 +484,13 @@ func (a *App) interactiveRichText(block render.NativeBlock, family string, size 
 				runePos += utf8.RuneCountInString(text)
 				continue
 			}
-			// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
-			span := ui.Span{Text: s.Text, Lang: s.Lang}
-			if s.FontFamily != "" {
-				span.Font = s.FontFamily
-			}
-			if s.Bold {
-				span.Weight = 700
-			}
-			if s.Italic {
-				span.Italic = true
-			}
-			if s.Underline {
-				span.Underline = true
-			}
-			if s.Strikethrough {
-				span.Strikethrough = true
-			}
-			if s.Code {
-				if s.FontFamily == "" {
-					span.Font = mono
-				}
-				span.Size = size * 0.86
-				span.Background = fg.Alpha(0.06)
-				span.Radius = 4
-				span.PaddingX = 4
-			}
-			if s.Sup {
-				span.Size = size * 0.74
-				span.BaselineShift = size * 0.32
-			} else if s.Sub {
-				span.Size = size * 0.74
-				span.BaselineShift = -size * 0.18
-			}
-			if s.TextTransform == "" && block.TextTransform != "" && s.Href == nil {
-				span.Text = transformNativeText(span.Text, block.TextTransform)
-			}
-			applyNativeSpanStyle(&span, s, size, fg, accent)
+			span := nativeTextSpan(block, s, size, fg, accent)
 			runePos += utf8.RuneCountInString(span.Text)
-			ui.Spans([]ui.Span{span})
+			emitSpan(span, s.Lang)
 		}
 	})
-	if len(rubyMap) > 0 {
-		// TODO(mygo 1.0): DrawObjects is gone: make the object an element inside the RichText, where it stands among the words, as ui.Box().Style(s.Width(w), s.Height(h)).Draw(fn)
-		rt.DrawObjects(rubyDrawCallback(rubyMap))
-	}
-	return rt
 }
+
 func effectiveBlockFamily(block render.NativeBlock, userFamily string) string {
 	if block.FontFamily != "" {
 		return block.FontFamily
@@ -573,17 +502,12 @@ func (a *App) renderBlockTextFor(block render.NativeBlock, family string, size, 
 	family = effectiveBlockFamily(block, family)
 	useRich := len(block.Spans) > 0 || (!cont && needsFirstLineIndent(block))
 	var el ui.Element
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case blockHasLinks(block):
 		el = a.interactiveRichText(block, family, size, fg, accent, cont)
 	case useRich:
-		spans, rubyMap := buildUISpansWithFamily(block, family, size, fg, accent, cont, true)
-		el = ui.Spans(spans)
-		if len(rubyMap) > 0 {
-			// TODO(mygo 1.0): DrawObjects is gone: make the object an element inside the RichText, where it stands among the words, as ui.Box().Style(s.Width(w), s.Height(h)).Draw(fn)
-			el.DrawObjects(rubyDrawCallback(rubyMap))
-		}
+		spans, rubyMap, langs := buildUISpansLang(block, family, size, fg, accent, cont, true)
+		el = richTextOf(spans, rubyMap, langs)
 	default:
 		el = ui.Text(transformNativeText(block.Text, block.TextTransform))
 	}
@@ -593,21 +517,14 @@ func (a *App) renderBlockTextFor(block render.NativeBlock, family string, size, 
 		}
 	}
 	rtl := block.Direction == "rtl"
-	// TODO(mygo 1.0): .TextAlign is an attribute now: put s.TextAlign(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .LineHeight is an attribute now: put s.LineHeight(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Font is an attribute now: put s.Font(…) in the element's Style, given a signal or a function of the state
-	el.Font(family).FontSize(size).TextColor(fg).LineHeight(leading).FillWidth().TextAlign(textAlignForDir(block.Align, rtl))
+	attrs := []style.Attr{style.Font(family), style.FontSize(size), style.TextColor(fg), style.LineHeight(leading), style.Width(style.Fill), style.TextAlign(textAlignForDir(block.Align, rtl))}
 	if bold || block.Bold {
-		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-		el.FontWeight(700)
+		attrs = append(attrs, style.FontWeight(700))
 	}
 	if block.Italic {
-		// TODO(mygo 1.0): .Italic is an attribute now: put s.Italic(true) in the element's Style, given a signal or a function of the state
-		el.Italic()
+		attrs = append(attrs, style.Italic(true))
 	}
+	el.Style(attrs...)
 	el = applyBlockTextDecor(el, block, size, fg)
 	return el
 }
@@ -622,10 +539,8 @@ func (a *App) renderNativeBlock(frag pageFragment, base float32, family string, 
 	switch block.Kind {
 	case "image":
 		src := blockImages[frag.origIdx]
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src == nil {
 			if block.Alt != "" {
-				// TODO(mygo 1.0): .TextAlign(textAlignFor(block.Align)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextAlign(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(block.Alt).Style(style.Font(family), style.FontSize(base*0.82), style.TextColor(muted), style.Width(style.Fill), style.TextAlign(textAlignFor(block.Align))).Label(block.Alt)
 			}
 			return
@@ -637,12 +552,9 @@ func (a *App) renderNativeBlock(frag pageFragment, base float32, family string, 
 		}
 		padTop := max(float32(8), block.MarginTop) + block.PaddingTop
 		padBot := max(float32(6), block.MarginBottom) + block.PaddingBottom
-		// TODO(mygo 1.0): .Justify(align) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Justify(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(padTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Width(style.Fill), style.Justify(align), style.Padding(padTop, block.PaddingRight, padBot, block.PaddingLeft)).Children(func() {
 			renderImg := func() {
-				// TODO(mygo 1.0): .Size(drawW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				el := ui.Image(src).Fit(ui.Contain).Style(style.Width(drawW), style.Height(drawH)).Role(ui.RoleImage)
+				el := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(style.Width(drawW), style.Height(drawH)).Role(ui.RoleImage)
 				if block.Alt != "" {
 					el.Tooltip(block.Alt).Label(block.Alt)
 				}
@@ -663,8 +575,7 @@ func (a *App) renderNativeBlock(frag pageFragment, base float32, family string, 
 		key := fmt.Sprintf("%s:%d:%d", a.reader.Token, a.reader.Position(), frag.origIdx)
 		el := a.renderMediaBlock(a.reader, block, key, base, family, fg, muted, accent)
 		if c2, ok := parseNativeColor(block.BackgroundColor); ok {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			el.Background(c2)
+			el.Style(style.Background(c2))
 		}
 	case "heading":
 		factor := headingFactor(block)
@@ -675,8 +586,7 @@ func (a *App) renderNativeBlock(frag pageFragment, base float32, family string, 
 		padBot := max(float32(4), block.MarginBottom)
 		el := a.renderBlockTextFor(block, family, base*factor, 1.34, fg, accent, true, false)
 		if block.LetterSpacing == 0 {
-			// TODO(mygo 1.0): .LetterSpacing is an attribute now: put s.LetterSpacing(…) in the element's Style, given a signal or a function of the state
-			el.LetterSpacing(-0.25)
+			el.Style(style.LetterSpacing(-0.25))
 		}
 		el = applyBlockPadding(el, block, padTop, 0, padBot, 0)
 	case "caption":
@@ -697,9 +607,7 @@ func (a *App) renderNativeBlock(frag pageFragment, base float32, family string, 
 		}
 		padTop += block.PaddingTop
 		padBot += block.PaddingBottom
-		// TODO(mygo 1.0): .Padding(padTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Gap(14), style.Align(style.Stretch), style.Width(style.Fill), style.Padding(padTop, block.PaddingRight, padBot, block.PaddingLeft)).Children(func() {
-			// TODO(mygo 1.0): .Background(fg.Alpha(0.22)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(style.Width(3), style.Background(fg.Alpha(0.22)), style.Radius(2))
 			a.renderBlockTextFor(block, family, base*0.95, leading, muted, accent, false, frag.cont).Style(style.Italic(true), style.Grow(1))
 		})
@@ -708,7 +616,6 @@ func (a *App) renderNativeBlock(frag pageFragment, base float32, family string, 
 		if !block.OrderedList && block.ListStyleType == "" && block.ListMarker == "" {
 			marker = "•"
 		}
-		// TODO(mygo 1.0): .Padding(block.PaddingTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Gap(10), style.Align(style.Start), style.Width(style.Fill), style.Padding(block.PaddingTop, block.PaddingRight, block.PaddingBottom, block.PaddingLeft)).Children(func() {
 			if frag.cont {
 				ui.Box().Style(style.Width(8), style.NoShrink(true))
@@ -724,26 +631,19 @@ func (a *App) renderNativeBlock(frag pageFragment, base float32, family string, 
 		if block.FontFamily != "" {
 			codeFamily = block.FontFamily
 		}
-		// TODO(mygo 1.0): .Font(codeFamily) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(14 + block.PaddingTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(fg.Alpha(0.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		code := ui.Text(block.Text).
 			Style(style.Font(codeFamily), style.FontSize(base*0.82), style.TextColor(fg), style.LineHeight(1.55), style.Width(style.Fill), style.Padding(14+block.PaddingTop, 16+block.PaddingRight, 14+block.PaddingBottom, 16+block.PaddingLeft), style.Background(fg.Alpha(0.05)), style.Radius(8))
 		applyBlockTextDecor(code, block, base*0.82, fg)
 	case "table":
-		// TODO(mygo 1.0): .Border(fg.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		tableCol := ui.Column().Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.14)), style.Radius(8), style.Overflow(style.Clip), style.Padding(0), style.Gap(0))
 		if bg, ok := parseNativeColor(block.BackgroundColor); ok {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			tableCol.Background(bg)
+			tableCol.Style(style.Background(bg))
 		}
 		if w, col, ok := parseBlockBorderColor(block, fg); ok {
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			tableCol.Border(w, col)
+			tableCol.Style(style.BorderWidth(w), style.BorderColor(col))
 		}
 		if block.PaddingTop != 0 || block.PaddingRight != 0 || block.PaddingBottom != 0 || block.PaddingLeft != 0 {
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			tableCol.Padding(block.PaddingTop, block.PaddingRight, block.PaddingBottom, block.PaddingLeft)
+			tableCol.Style(style.Padding(block.PaddingTop, block.PaddingRight, block.PaddingBottom, block.PaddingLeft))
 		}
 		tableFamily := effectiveBlockFamily(block, family)
 		tableCol.Children(func() {
@@ -760,27 +660,22 @@ func (a *App) renderNativeBlock(frag pageFragment, base float32, family string, 
 					rowBg = fg.Alpha(0.025)
 				}
 				if rIdx > 0 {
-					// TODO(mygo 1.0): .Background(fg.Alpha(0.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(fg.Alpha(0.10)))
 				}
 				ui.Row().Style(style.Width(style.Fill), style.Background(rowBg)).Children(func() {
 					for cIdx, cell := range row {
 						if cIdx > 0 {
-							// TODO(mygo 1.0): .Background(fg.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(fg.Alpha(0.08)))
 						}
-						// TODO(mygo 1.0): .Font(tableFamily) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						txt := ui.Text(cell).Style(style.Font(tableFamily), style.FontSize(base*0.86), style.TextColor(fg), style.LineHeight(1.45), style.Grow(1), style.Padding(8, 10))
 						if isHead {
-							// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-							txt.FontWeight(600)
+							txt.Style(style.FontWeight(600))
 						}
 					}
 				})
 			}
 		})
 	case "divider":
-		// TODO(mygo 1.0): .Background(fg.Alpha(0.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(fg.Alpha(0.12)), style.Margin(10, 0))
 	default:
 		size := base
@@ -868,36 +763,29 @@ func renderTableCellGrid(block render.NativeBlock, family string, base float32, 
 			rowBg = fg.Alpha(0.025)
 		}
 		if rIdx > 0 {
-			// TODO(mygo 1.0): .Background(fg.Alpha(0.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(fg.Alpha(0.10)))
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Background(rowBg), style.Align(style.Start)).Children(func() {
 			first := true
 			for _, d := range draw {
 				if !first {
-					// TODO(mygo 1.0): .Background(fg.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(fg.Alpha(0.08)))
 				}
 				first = false
 				if d.phantom {
-					// TODO(mygo 1.0): .Grow(float32(d.colSpan)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Grow(float32(d.colSpan)), style.Padding(8, 10))
 					continue
 				}
 				cell := d.cell
-				// TODO(mygo 1.0): .Grow(float32(d.colSpan)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				txt := ui.Text(cell.Text).Style(style.Font(family), style.FontSize(base*0.86), style.TextColor(fg), style.LineHeight(1.45), style.Grow(float32(d.colSpan)), style.Padding(8, 10))
 				if cell.Header || isHead {
-					// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-					txt.FontWeight(600)
+					txt.Style(style.FontWeight(600))
 				}
 				switch strings.ToLower(cell.Align) {
 				case "center":
-					// TODO(mygo 1.0): .TextAlign is an attribute now: put s.TextAlign(…) in the element's Style, given a signal or a function of the state
-					txt.TextAlign(style.Center)
+					txt.Style(style.TextAlign(style.Center))
 				case "right":
-					// TODO(mygo 1.0): .TextAlign is an attribute now: put s.TextAlign(…) in the element's Style, given a signal or a function of the state
-					txt.TextAlign(style.End)
+					txt.Style(style.TextAlign(style.End))
 				}
 				if d.rowSpan > 1 {
 					txt.Tooltip(cell.Text)
@@ -1001,21 +889,17 @@ func spreadForBlockOffset(cols []pageColumn, blockIdx, runeOffset, effCols int) 
 
 func renderBitmapSheet(src ui.ImageSource, availW, availH float32, shadowCol, borderCol style.Color) {
 	imgW, imgH := ui.ImageSize(src)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if imgW > 0 && imgH > 0 {
 		fit := min(availW/imgW, availH/imgH)
 		drawW, drawH := imgW*fit, imgH*fit
-		// TODO(mygo 1.0): .Size(drawW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(drawW), style.Height(drawH), style.Radius(4), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 28, Spread: -2, Color: shadowCol})).Children(func() {
-			// TODO(mygo 1.0): .Size(drawW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(drawW), style.Height(drawH), style.Radius(4), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(borderCol)).Children(func() {
-				// TODO(mygo 1.0): .Size(drawW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Image(src).Fit(ui.FillBox).Style(style.Width(drawW), style.Height(drawH))
+				ui.Image(func() ui.ImageSource { return src }).Fit(ui.FillBox).Style(style.Width(drawW), style.Height(drawH))
 			})
 		})
 		return
 	}
-	ui.Image(src).Fit(ui.Contain).Style(style.MaxWidth(availW), style.MaxHeight(availH))
+	ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(style.MaxWidth(availW), style.MaxHeight(availH))
 }
 
 // pageTapZones adds invisible left and right tap regions over the reading
@@ -1077,7 +961,6 @@ func (a *App) nativePageView() {
 	viewW, viewH := a.readerCanvasSize()
 	effCols := effectiveColumns(a.columns, viewW)
 
-	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(bg)).Children(func() {
 		if a.page.Fixed != nil && len(a.fixedPages) > 0 {
 			a.hasLandBlock = false
@@ -1085,7 +968,6 @@ func (a *App) nativePageView() {
 			a.pageTapZones(viewW, effCols)
 			return
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.pageImage != nil {
 			matteBg := bg.Mix(fg, 0.04)
 			shadowCol := style.RGBA(0, 0, 0, 0.16)
@@ -1103,7 +985,6 @@ func (a *App) nativePageView() {
 			availW := max(float32(120), viewW-48)
 			availH := max(float32(120), viewH-48)
 
-			// TODO(mygo 1.0): .Background(matteBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Align(style.Center), style.Justify(style.Center), style.Background(matteBg)).Children(func() {
 				if show <= 1 {
 					renderBitmapSheet(imgs[0], availW, availH, shadowCol, borderCol)
@@ -1135,7 +1016,6 @@ func (a *App) nativePageView() {
 			return
 		}
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if effCols >= 2 {
 			cols := a.ensurePagination(viewW, viewH, effCols)
 			outerX, gutter, padTop, padBot, footerH, colW, _ := spreadGeometry(viewW, viewH, effCols)
@@ -1145,16 +1025,11 @@ func (a *App) nativePageView() {
 				dividerColor = fg.Alpha(0.10)
 			}
 
-			// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Padding(padTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(bg), style.Padding(padTop, outerX, padBot, outerX)).Children(func() {
 				ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
 					for slot := 0; slot < effCols; slot++ {
 						if slot > 0 {
-							// TODO(mygo 1.0): .Width(gutter) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .Padding(footerH + 8) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Row().Style(style.Width(gutter), style.Height(style.Fill), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Padding(8, 0, footerH+8, 0)).Children(func() {
-								// TODO(mygo 1.0): .Background(dividerColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(dividerColor))
 							})
 						}
@@ -1162,14 +1037,10 @@ func (a *App) nativePageView() {
 						if a.pageRTL() {
 							colIdx = a.spreadIdx*effCols + (effCols - 1 - slot)
 						}
-						// TODO(mygo 1.0): .Width(colW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Column().Style(style.Width(colW), style.Height(style.Fill), style.NoShrink(true)).Children(func() {
 							ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip), style.Gap(10)).Children(func() {
 								if len(a.page.Blocks) == 0 {
 									if slot == 0 {
-										// TODO(mygo 1.0): .Font(family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-										// TODO(mygo 1.0): .FontSize(base * 0.85) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-										// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.Text(a.m().ReaderLoadingPage()).Style(style.Font(family), style.FontSize(base*0.85), style.TextColor(muted))
 									}
 									return
@@ -1181,10 +1052,8 @@ func (a *App) nativePageView() {
 									a.renderNativeBlock(frag, base, family, leading, colW, maxImgH, fg, muted, style.Palette.Accent, isDarkPaper, a.blockImages, j == 0)
 								}
 							})
-							// TODO(mygo 1.0): .Height(footerH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Row().Style(style.Height(footerH), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 								if len(a.page.Blocks) > 0 && colIdx < len(cols) {
-									// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Textf("%d / %d", colIdx+1, len(cols)).
 										Style(style.FontSize(11), style.TextColor(muted), style.Opacity(0.65))
 								}
@@ -1207,7 +1076,7 @@ func (a *App) nativePageView() {
 		}
 		contentW := max(float32(280), viewW-2*padH)
 		if a.hasPendingScroll {
-			a.readerScroll.Y = a.pendingScrollY
+			setReaderScrollY(a.pendingScrollY)
 			a.hasPendingScroll = false
 		}
 		landBlock := -1
@@ -1223,7 +1092,7 @@ func (a *App) nativePageView() {
 			a.retryLandBlock = landBlock
 			a.retryLandOffset = landOffset
 		} else if a.retryLandBlock > 0 {
-			if a.readerScroll.Y == 0 {
+			if readerScrollY() == 0 {
 				landBlock = a.retryLandBlock
 				landOffset = a.retryLandOffset
 			}
@@ -1232,34 +1101,28 @@ func (a *App) nativePageView() {
 		}
 		if landBlock >= 0 {
 			a.setAnchor(landBlock, landOffset)
-			a.lastScrollAnchor = a.readerScroll.Y
+			a.lastScrollAnchor = readerScrollY()
 			a.hasLastScrollAnchor = true
 			a.preserveLandAnchor = true
 		} else if a.preserveLandAnchor {
-			if a.readerScroll.Y != a.lastScrollAnchor {
-				a.lastScrollAnchor = a.readerScroll.Y
+			if readerScrollY() != a.lastScrollAnchor {
+				a.lastScrollAnchor = readerScrollY()
 			}
 			a.preserveLandAnchor = false
-		} else if !a.hasLastScrollAnchor || a.readerScroll.Y != a.lastScrollAnchor {
+		} else if !a.hasLastScrollAnchor || readerScrollY() != a.lastScrollAnchor {
 			block, off := a.scrollAnchor(viewW, base, family, leading, fg, muted, style.Palette.Accent, isDarkPaper)
 			a.setAnchor(block, off)
-			a.lastScrollAnchor = a.readerScroll.Y
+			a.lastScrollAnchor = readerScrollY()
 			a.hasLastScrollAnchor = true
 		}
 		a.scheduleProgress(false)
 
-		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(&a.readerScroll).Children(func() {
-			// TODO(mygo 1.0): .Padding(padH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(readerScrollState).Children(func() {
 			ui.Column().Style(style.Gap(12), style.Padding(44, padH, 56, padH), style.Width(style.Fill)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(a.page.Blocks) == 0 {
-					// TODO(mygo 1.0): .Font(family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .FontSize(base * 0.85) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(a.m().ReaderLoadingPage()).Style(style.Font(family), style.FontSize(base*0.85), style.TextColor(muted))
 					return
 				}
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, block := range a.page.Blocks {
 					if i == landBlock {
 						anchor := ui.Column().Key("reader-land-block").Style(style.Width(style.Fill))
@@ -1271,9 +1134,7 @@ func (a *App) nativePageView() {
 					}
 					a.renderNativeBlock(pageFragment{block: block, origIdx: i}, base, family, leading, contentW, 520, fg, muted, style.Palette.Accent, isDarkPaper, a.blockImages, false)
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.reader != nil {
-					// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Textf("%d / %d", a.reader.Position()+1, a.reader.Count).
 						Style(style.FontSize(11.5), style.TextColor(muted), style.Opacity(0.75), style.AlignSelf(style.Center), style.Padding(24, 0, 8, 0))
 				}

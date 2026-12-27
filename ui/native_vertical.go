@@ -116,15 +116,11 @@ func (a *App) renderVerticalContent(bg, fg, muted s.Color, base float32, family 
 	rtl := a.pageRTL()
 	verticalRL := a.verticalRL()
 
-	// TODO(mygo 1.0): .Padding(padTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg), s.Padding(padTop, outerX, padBot, outerX)).Children(func() {
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			for slot := 0; slot < effCols; slot++ {
 				if slot > 0 {
-					// TODO(mygo 1.0): .Width(gutter) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Padding(footerH + 8) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(s.Width(gutter), s.Height(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Padding(8, 0, footerH+8, 0)).Children(func() {
-						// TODO(mygo 1.0): .Background(fg.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(fg.Alpha(0.08)))
 					})
 				}
@@ -132,10 +128,8 @@ func (a *App) renderVerticalContent(bg, fg, muted s.Color, base float32, family 
 				if rtl {
 					pageIdx = a.spreadIdx*effCols + (effCols - 1 - slot)
 				}
-				// TODO(mygo 1.0): .Width(colW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(s.Width(colW), s.Height(s.Fill), s.NoShrink(true)).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(a.page.Blocks) == 0 {
 							if slot == 0 {
 								ui.Text(a.m().ReaderLoadingPage()).Style(s.Font(family), s.FontSize(base*0.85), s.TextColor(muted))
@@ -149,14 +143,9 @@ func (a *App) renderVerticalContent(bg, fg, muted s.Color, base float32, family 
 						ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 							drawVerticalPage(p, r, page, cfg, layout.LinePitch, verticalRL, a.blockImages)
 						})
-						// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						for li, lb := range verticalLinkBoxes(page, colW, layout.LinePitch, verticalRL) {
 							linkBox := lb
 							span := render.NativeSpan{Text: linkBox.Text, Link: true, Href: &linkBox.Href, Note: linkBox.Note}
-							// TODO(mygo 1.0): .Left(linkBox.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .Top(linkBox.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .Width(linkBox.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .Height(linkBox.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Key(fmt.Sprintf("vlink-%d-%d", pageIdx, li)).
 								Label(linkBox.Text).Role(ui.RoleLink).Style(s.Cursor(s.CursorPointer), s.Position(s.Absolute), s.Left(linkBox.X), s.Top(linkBox.Y), s.Width(linkBox.W), s.Height(linkBox.H)).
 								OnClick(func() {
@@ -165,9 +154,7 @@ func (a *App) renderVerticalContent(bg, fg, muted s.Color, base float32, family 
 								})
 						}
 					})
-					// TODO(mygo 1.0): .Height(footerH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(s.Height(footerH), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if len(a.page.Blocks) > 0 && pageIdx < pageCount {
 							ui.Textf("%d / %d", pageIdx+1, pageCount).
 								Style(s.FontSize(11), s.TextColor(muted), s.Opacity(0.65))
