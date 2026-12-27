@@ -201,11 +201,12 @@ func TestSettingsAppearanceAndLanguageClick(t *testing.T) {
 		t.Fatalf("language menu button not found in %v", tt.AccessAll())
 	}
 	tt.ClickAt(ui.Point{X: langInfo.Bounds.X + langInfo.Bounds.W/2, Y: langInfo.Bounds.Y + langInfo.Bounds.H/2})
-	menu := tt.Menu()
-	if !slices.Contains(menu, "English") || !slices.Contains(menu, "简体中文") {
-		t.Fatalf("language menu did not open properly: %v", menu)
+	tt.Frame()
+	// PopoverMenuButton draws its menu inside the window, so its items are texts.
+	if !tt.HasExactText("English") || !tt.HasExactText("简体中文") {
+		t.Fatalf("language menu did not open properly: %v", tt.Texts())
 	}
-	if err := tt.ChooseMenuItem("English"); err != nil {
+	if err := tt.Click("English"); err != nil {
 		t.Fatalf("choose English: %v", err)
 	}
 	if a.lang != "en" || !tt.HasText("Settings & Sync") {

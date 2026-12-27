@@ -291,6 +291,8 @@ func TestReaderInternalLinkScrollsSingleColumnAnchor(t *testing.T) {
 		t.Fatalf("click internal link: %v", err)
 	}
 	frame(tt)
+	tt.Frame()
+	tt.Frame()
 	if app.reader.Position() != 1 {
 		t.Fatalf("position after link = %d", app.reader.Position())
 	}

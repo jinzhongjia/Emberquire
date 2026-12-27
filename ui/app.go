@@ -58,7 +58,6 @@ type App struct {
 	pageGen             int
 	pageCache           pagePaginationCache
 	verticalCache       verticalLayoutCache
-	readerScroll        *ui.ScrollState // made in New; use rscroll() / scrollY() to read it
 	readerHistory       []readerLocation
 	pendingNav          *pendingNavigation
 	pendingLandBlock    int
@@ -203,7 +202,7 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, fontSize: 18, columns: 1, writingMode: "auto", publisherFonts: true, fixedFit: "page",
-		shelfScroll: ui.NewScrollState(), readerScroll: ui.NewScrollState()}
+		shelfScroll: ui.NewScrollState()}
 	if value, err := storage.Setting(ctx, "reader.font_size"); err == nil {
 		if px, perr := strconv.ParseFloat(value, 64); perr == nil && px >= 12 && px <= 36 {
 			a.fontSize = clampFontSize(px)
@@ -265,18 +264,10 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 
 // rscroll returns the reader's scroll state, making it for an App built
 // without New.
-func (a *App) rscroll() *ui.ScrollState {
-	if a.readerScroll == nil {
-		a.readerScroll = ui.NewScrollState()
-	}
-	return a.readerScroll
-}
-
 // scrollY returns how far the reader is scrolled without making the view
 // depend on it (every scroll would rebuild the whole tree otherwise).
 func (a *App) scrollY() float32 {
-	st := a.rscroll()
-	return ui.Untrack(st.Y)
+	return ui.Untrack(readerScrollState.Y)
 }
 
 // refreshShelfData reloads shelf metadata and per-book membership.
