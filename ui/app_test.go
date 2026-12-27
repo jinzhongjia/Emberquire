@@ -166,7 +166,7 @@ func TestCustomConfirmDialog(t *testing.T) {
 	a.askConfirm("删除分组「测试」？", "分组内的书籍不会被删除，将回到未归档。", "删除", "取消", true, func() {
 		confirmed = true
 	})
-	tt.Frame()
+	frame(tt)
 	if err := tt.Click("删除"); err != nil {
 		t.Fatalf("click confirm: %v", err)
 	}

@@ -48,7 +48,7 @@ func TestNativeReaderCSSBlockAndTableRendering(t *testing.T) {
 		}},
 	}})
 	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"H", "left", "right1", "right2", "IV.", "HELLO STYLED", "RED"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing rendered %q: %v", want, tt.Texts())

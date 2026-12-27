@@ -138,7 +138,7 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 	app := openPublisherStylesApp(t, false)
 	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.SetLocale("zh-Hans")
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("出版商样式") || !tt.HasText("对比度足够时采用书内配色") {
 		t.Fatalf("publisher styles setting not shown: %v", tt.Texts())
 	}
@@ -160,7 +160,7 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 		t.Fatalf("switch should start off: %+v", info)
 	}
 	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
-	tt.Frame()
+	frame(tt)
 	if !app.publisherStyles {
 		t.Fatal("switch did not enable publisher styles")
 	}
@@ -193,7 +193,7 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 
 	// English localization of the new setting.
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("Publisher Styles") || !tt.HasText("Use book colors when contrast is sufficient") {
 		t.Fatalf("English publisher styles strings missing: %v", tt.Texts())
 	}
@@ -204,7 +204,7 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 		t.Fatalf("English switch missing: %+v", tt.AccessAll())
 	}
 	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
-	tt.Frame()
+	frame(tt)
 	if app.publisherStyles {
 		t.Fatal("switch did not disable publisher styles")
 	}

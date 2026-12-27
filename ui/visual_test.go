@@ -128,7 +128,7 @@ func TestVisualViews(t *testing.T) {
 		tt := ui.NewTester(func() { reactive(a.view) }, 1180, 760)
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
-		tt.Frame()
+		frame(tt)
 		if !tt.HasText("设计心理学") || !tt.HasText("百年孤独") {
 			t.Fatalf("%s missing books: %v", tc.name, tt.Texts())
 		}
@@ -139,14 +139,14 @@ func TestVisualViews(t *testing.T) {
 	empty := &App{}
 	tt := ui.NewTester(func() { reactive(empty.view) }, 1180, 760)
 	tt.SetScale(2)
-	tt.Frame()
+	frame(tt)
 	saveTestPNG(t, outDir, "library-empty.png", tt)
 
 	// Reader Light (with TOC + Aa popover)
 	rLight := sampleReaderApp("light", "toc", true)
 	tt = ui.NewTester(func() { reactive(rLight.view) }, 1180, 760)
 	tt.SetScale(2)
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("第一章 日用品中的心理学") {
 		t.Fatalf("reader light missing heading: %v", tt.Texts())
 	}
@@ -156,7 +156,7 @@ func TestVisualViews(t *testing.T) {
 	rSepia := sampleReaderApp("sepia", "ai", false)
 	tt = ui.NewTester(func() { reactive(rSepia.view) }, 1180, 760)
 	tt.SetScale(2)
-	tt.Frame()
+	frame(tt)
 	saveTestPNG(t, outDir, "reader-sepia-ai.png", tt)
 
 	// Reader Dark (focused reading)
@@ -164,14 +164,14 @@ func TestVisualViews(t *testing.T) {
 	tt = ui.NewTester(func() { reactive(rDark.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.SetDark(true)
-	tt.Frame()
+	frame(tt)
 	saveTestPNG(t, outDir, "reader-dark.png", tt)
 
 	// Reader Notes drawer
 	rNotes := sampleReaderApp("light", "notes", false)
 	tt = ui.NewTester(func() { reactive(rNotes.view) }, 1180, 760)
 	tt.SetScale(2)
-	tt.Frame()
+	frame(tt)
 	saveTestPNG(t, outDir, "reader-notes.png", tt)
 
 	// Account & Settings Light & Dark
@@ -194,7 +194,7 @@ func TestVisualViews(t *testing.T) {
 		tt := ui.NewTester(func() { reactive(acct.view) }, 1180, 760)
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
-		tt.Frame()
+		frame(tt)
 		if !tt.HasText("设置与同步") || !tt.HasText("MacBook Pro") {
 			t.Fatalf("%s missing settings content: %v", tc.name, tt.Texts())
 		}
@@ -211,7 +211,7 @@ func TestVisualViews(t *testing.T) {
 		tt := ui.NewTester(func() { reactive(dlgApp.view) }, 1180, 760)
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
-		tt.Frame()
+		frame(tt)
 		if !tt.HasText("删除《Maple Tree Algorithm Notes》？") {
 			t.Fatalf("%s missing dialog title: %v", tc.name, tt.Texts())
 		}
@@ -223,14 +223,14 @@ func TestVisualViews(t *testing.T) {
 	tt = ui.NewTester(func() { reactive(enLib.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	saveTestPNG(t, outDir, "library-en.png", tt)
 
 	enReader := sampleReaderApp("light", "toc", true)
 	tt = ui.NewTester(func() { reactive(enReader.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	saveTestPNG(t, outDir, "reader-en.png", tt)
 
 	enAcct := sampleLibraryApp(t)
@@ -249,7 +249,7 @@ func TestVisualViews(t *testing.T) {
 	tt = ui.NewTester(func() { reactive(enAcct.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	saveTestPNG(t, outDir, "account-en.png", tt)
 
 	// Rich EPUB rendering (centered multi-line heading, SVG ornament, 2em indent, diagram PNG + caption)
@@ -291,7 +291,7 @@ func TestVisualViews(t *testing.T) {
 		tt = ui.NewTester(func() { reactive(richApp.view) }, 1180, 760)
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
-		tt.Frame()
+		frame(tt)
 		saveTestPNG(t, outDir, tc.name, tt)
 	}
 
@@ -322,7 +322,7 @@ func TestVisualViews(t *testing.T) {
 		tt = ui.NewTester(func() { reactive(spreadApp.view) }, float32(tc.w), float32(tc.h))
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
-		tt.Frame()
+		frame(tt)
 		saveTestPNG(t, outDir, tc.name, tt)
 	}
 
@@ -344,7 +344,7 @@ func TestVisualViews(t *testing.T) {
 	}, 0)
 	tt = ui.NewTester(func() { reactive(pdfSpreadApp.view) }, 1280, 780)
 	tt.SetScale(2)
-	tt.Frame()
+	frame(tt)
 	saveTestPNG(t, outDir, "reader-pdf-2p.png", tt)
 
 	// Raster EPUB ornament + diagram crisp Retina scaling check
@@ -374,6 +374,6 @@ func TestVisualViews(t *testing.T) {
 	rasterApp.setNativePage(&render.NativePage{Blocks: rasterBlocks})
 	tt = ui.NewTester(func() { reactive(rasterApp.view) }, 1280, 780)
 	tt.SetScale(2)
-	tt.Frame()
+	frame(tt)
 	saveTestPNG(t, outDir, "reader-spread-raster.png", tt)
 }

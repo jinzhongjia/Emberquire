@@ -52,7 +52,7 @@ func TestMathLayoutAndNativeMathAccessibility(t *testing.T) {
 	}
 
 	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 760)
-	tt.Frame()
+	frame(tt)
 	if tt.Image() == nil {
 		t.Fatal("math page produced no frame")
 	}
@@ -74,7 +74,7 @@ func TestMediaAudioControlsPlayPauseAndFallback(t *testing.T) {
 	app.audioEngine = backend
 	app.openVideo = opener.open
 	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 1600)
-	tt.Frame()
+	frame(tt)
 	if len(backend.opens) != 1 {
 		t.Fatalf("playable audio open count = %d (must skip external/unsupported), opens=%v", len(backend.opens), backend.opens)
 	}
@@ -103,7 +103,7 @@ func TestMediaAudioControlsPlayPauseAndFallback(t *testing.T) {
 		t.Fatalf("play button missing: %+v", tt.AccessAll())
 	}
 	clickAccessInfo(tt, playInfo)
-	tt.Frame()
+	frame(tt)
 	if !player.Playing() {
 		t.Fatal("play button did not start audio")
 	}
@@ -112,7 +112,7 @@ func TestMediaAudioControlsPlayPauseAndFallback(t *testing.T) {
 	}
 	// Simulate progress and verify the slider/time readout update.
 	player.pos = time.Second
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("0:01") {
 		t.Fatalf("progress time not updated: %v", tt.Texts())
 	}
@@ -121,7 +121,7 @@ func TestMediaAudioControlsPlayPauseAndFallback(t *testing.T) {
 		t.Fatal("pause button missing")
 	}
 	clickAccessInfo(tt, pauseInfo)
-	tt.Frame()
+	frame(tt)
 	if player.Playing() {
 		t.Fatal("pause button did not pause audio")
 	}
@@ -162,7 +162,7 @@ func TestMediaAudioControlsPlayPauseAndFallback(t *testing.T) {
 	// last visible play button.
 	videoPlay := playButtons[len(playButtons)-1]
 	clickAccessInfo(tt, videoPlay)
-	tt.Frame()
+	frame(tt)
 	if opener.calls != 1 || opener.last == nil {
 		t.Fatalf("video open calls = %d", opener.calls)
 	}
@@ -178,7 +178,7 @@ func TestMediaAudioControlsPlayPauseAndFallback(t *testing.T) {
 		t.Fatalf("video pause button missing: %+v", tt.AccessAll())
 	}
 	clickAccessInfo(tt, pauseInfo)
-	tt.Frame()
+	frame(tt)
 	if handle.playing {
 		t.Fatal("video pause did not pause fake player")
 	}
@@ -208,7 +208,7 @@ func TestMediaNoResourceFallbackAndUnsupportedExport(t *testing.T) {
 		`<item id="opus" href="track.opus" media-type="audio/opus"/>`, files)
 	app, _, _, _ := openStage7AppAt(t, data, 0)
 	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
-	tt.Frame()
+	frame(tt)
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "音频: 接入音频"); !ok {
 		t.Fatalf("no-resource card missing: %+v", tt.AccessAll())
 	}
@@ -240,7 +240,7 @@ func TestMediaNoResourceFallbackAndUnsupportedExport(t *testing.T) {
 		t.Fatalf("no enabled system-player button: %+v", tt.AccessAll())
 	}
 	clickAccessInfo(tt, *enabledOpen)
-	tt.Frame()
+	frame(tt)
 	urls := tt.OpenedURLs()
 	if len(urls) != 1 || !strings.HasSuffix(urls[0], ".opus") {
 		t.Fatalf("opened URLs = %v", urls)
@@ -256,7 +256,7 @@ func TestVideoPosterAndNoAutoplay(t *testing.T) {
 	opener := &fakeVideoOpener{}
 	app.openVideo = opener.open
 	tt := ui.NewTester(func() { reactive(app.view) }, 980, 760)
-	tt.Frame()
+	frame(tt)
 	if _, ok := tt.AccessByRole(ui.RoleImage, "封面说明"); !ok {
 		t.Fatalf("poster role/label missing: %+v", tt.AccessAll())
 	}
@@ -268,7 +268,7 @@ func TestVideoPosterAndNoAutoplay(t *testing.T) {
 		t.Fatalf("video play button missing: %+v", tt.AccessAll())
 	}
 	clickAccessInfo(tt, play)
-	tt.Frame()
+	frame(tt)
 	if opener.calls != 1 || opener.last == nil || !opener.last.playing {
 		t.Fatalf("video did not start on click: calls=%d handle=%+v", opener.calls, opener.last)
 	}
@@ -399,7 +399,7 @@ func TestReadAloudUIHighlightNavigationAndClose(t *testing.T) {
 		t.Fatalf("initial highlight = chapter %d block %d", app.readAloudChapter, app.readAloudBlock)
 	}
 	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("朗读 1 / 3") {
 		t.Fatalf("read-aloud bar missing: %v", tt.Texts())
 	}
@@ -416,7 +416,7 @@ func TestReadAloudUIHighlightNavigationAndClose(t *testing.T) {
 	// page's audio card opens another player through the same backend.
 	player := backend.players[0]
 	player.pos = time.Second
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("朗读 2 / 3") || !app.isReadAloudHighlighted(1, block2) {
 		t.Fatalf("highlight/bar did not advance: texts=%v chapter=%d block=%d", tt.Texts(), app.readAloudChapter, app.readAloudBlock)
 	}
@@ -426,7 +426,7 @@ func TestReadAloudUIHighlightNavigationAndClose(t *testing.T) {
 	}
 	clickAccessInfo(tt, nextInfo)
 	for i := 0; i < 4 && session.Position() != 2; i++ {
-		tt.Frame()
+		frame(tt)
 	}
 	if session.Position() != 2 {
 		t.Fatalf("cross-chapter read-aloud did not navigate: position=%d", session.Position())
@@ -443,7 +443,7 @@ func TestReadAloudUIHighlightNavigationAndClose(t *testing.T) {
 		t.Fatalf("pause button missing: %+v", tt.AccessAll())
 	}
 	clickAccessInfo(tt, playInfo)
-	tt.Frame()
+	frame(tt)
 	if player.playing || app.readAloud.IsPlaying() {
 		t.Fatal("pause button did not pause read-aloud")
 	}
@@ -456,7 +456,7 @@ func TestReadAloudUIHighlightNavigationAndClose(t *testing.T) {
 		t.Fatalf("exit button missing: %+v", tt.AccessAll())
 	}
 	clickAccessInfo(tt, exitInfo)
-	tt.Frame()
+	frame(tt)
 	if app.readAloud != nil {
 		t.Fatal("read-aloud not stopped after exit")
 	}
@@ -479,7 +479,7 @@ func TestBookInfoDialogAccessibilityGrouping(t *testing.T) {
 		t.Fatalf("book info payload = %+v", app.infoData)
 	}
 	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{
 		"书籍信息", "无障碍信息", "阅读方式", "视觉", "朗读与听觉", "导航", "危险提示", "认证与规范", "无障碍摘要",
 		"替代文本", "详细描述", "音频描述", "目录", "结构导航", "无已知危险", "EPUB 无障碍 1.1",
@@ -494,14 +494,14 @@ func TestBookInfoDialogAccessibilityGrouping(t *testing.T) {
 		t.Fatalf("close button missing: %+v", tt.AccessAll())
 	}
 	clickAccessInfo(tt, closeInfo)
-	tt.Frame()
+	frame(tt)
 	if app.infoOpen || app.infoData != nil {
 		t.Fatalf("book info dialog still open: open=%v data=%+v", app.infoOpen, app.infoData)
 	}
 	// English localization of the same data.
 	app.lang = "en"
 	app.openBookInfo(session.Book.ID)
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{
 		"Book Info", "Accessibility", "Ways of Reading", "Visual", "Read Aloud & Auditory", "Navigation",
 		"Hazards", "Conformance", "Alternative Text", "Audio Description", "No Known Hazards",

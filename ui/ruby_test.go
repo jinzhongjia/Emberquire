@@ -70,7 +70,7 @@ func TestRubyDrawObjectsPaintsBaseAndNotes(t *testing.T) {
 		el := app.renderBlockTextFor(block, nativeFontFamily("serif"), 22, 1.85, s.Hex("#1d1d1f"), s.Hex("#0a84ff"), false, false)
 		_ = el
 	}, 600, 260)
-	tt.Frame()
+	frame(tt)
 	if tt.Image() == nil {
 		t.Fatal("ruby view produced no frame")
 	}

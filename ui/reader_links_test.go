@@ -139,7 +139,7 @@ func TestReaderInternalLinkNavigationAndBack(t *testing.T) {
 	if err := tt.Click("跳转目标"); err != nil {
 		t.Fatalf("click internal link: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.reader.Position() != 1 {
 		t.Fatalf("position after link = %d, want 1", app.reader.Position())
 	}
@@ -159,7 +159,7 @@ func TestReaderInternalLinkNavigationAndBack(t *testing.T) {
 	if err := tt.Click("返回"); err != nil {
 		t.Fatalf("click back: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.reader.Position() != 0 || len(app.readerHistory) != 0 {
 		t.Fatalf("after back position=%d history=%+v", app.reader.Position(), app.readerHistory)
 	}
@@ -178,7 +178,7 @@ func TestReaderFootnotePopup(t *testing.T) {
 	if err := tt.Click("[1]"); err != nil {
 		t.Fatalf("click footnote ref: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if !app.footnoteOpen {
 		t.Fatal("footnote popup did not open")
 	}
@@ -188,7 +188,7 @@ func TestReaderFootnotePopup(t *testing.T) {
 	if err := tt.Click("关闭"); err != nil {
 		t.Fatalf("close footnote: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.footnoteOpen {
 		t.Fatal("footnote popup still open")
 	}
@@ -199,7 +199,7 @@ func TestReaderFootnotePopup(t *testing.T) {
 	if err := tt.Click("[2]"); err != nil {
 		t.Fatalf("click cross-chapter footnote ref: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if !app.footnoteOpen || !tt.HasText("跨章脚注内容") {
 		t.Fatalf("cross-chapter footnote missing: open=%v texts=%v", app.footnoteOpen, tt.Texts())
 	}
@@ -215,7 +215,7 @@ func TestReaderTOCFragmentAndBackRestoresSpread(t *testing.T) {
 	if err := tt.Click("第二章"); err != nil {
 		t.Fatalf("click TOC chapter: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.reader.Position() != 1 || app.spreadIdx != 0 {
 		t.Fatalf("TOC jump position=%d spread=%d", app.reader.Position(), app.spreadIdx)
 	}
@@ -223,14 +223,14 @@ func TestReaderTOCFragmentAndBackRestoresSpread(t *testing.T) {
 		t.Fatalf("fixture chapter should span multiple spreads, got %d", app.spreadTotal)
 	}
 	app.stepNext(2)
-	tt.Frame()
+	frame(tt)
 	if app.spreadIdx != 1 {
 		t.Fatalf("stepNext spread = %d", app.spreadIdx)
 	}
 	if err := tt.Click("第二章 目标锚点"); err != nil {
 		t.Fatalf("click TOC fragment entry: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.reader.Position() != 1 {
 		t.Fatalf("fragment jump position = %d", app.reader.Position())
 	}
@@ -246,7 +246,7 @@ func TestReaderTOCFragmentAndBackRestoresSpread(t *testing.T) {
 	if err := tt.Click("返回"); err != nil {
 		t.Fatalf("click back after fragment jump: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.reader.Position() != 1 || app.spreadIdx != 1 {
 		t.Fatalf("back did not restore section/spread: pos=%d spread=%d", app.reader.Position(), app.spreadIdx)
 	}
@@ -261,7 +261,7 @@ func TestReaderExternalLinkConfirmation(t *testing.T) {
 	if err := tt.Click("外部链接"); err != nil {
 		t.Fatalf("click external link: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if !app.confirm.open {
 		t.Fatal("external link confirmation did not open")
 	}
@@ -274,7 +274,7 @@ func TestReaderExternalLinkConfirmation(t *testing.T) {
 	if err := tt.Click("打开"); err != nil {
 		t.Fatalf("confirm external link: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.confirm.open {
 		t.Fatal("confirmation still open")
 	}
@@ -290,7 +290,7 @@ func TestReaderInternalLinkScrollsSingleColumnAnchor(t *testing.T) {
 	if err := tt.Click("跳转目标"); err != nil {
 		t.Fatalf("click internal link: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.reader.Position() != 1 {
 		t.Fatalf("position after link = %d", app.reader.Position())
 	}

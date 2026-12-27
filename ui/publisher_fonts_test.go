@@ -145,7 +145,7 @@ func TestPublisherFontsSwitchChangesReaderFamily(t *testing.T) {
 	}
 	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.SetLocale("zh-Hans")
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("使用书内字体") || !tt.HasText("有嵌入字体时使用书内字体") {
 		t.Fatalf("publisher fonts setting not shown: %v", tt.Texts())
 	}
@@ -173,7 +173,7 @@ func TestPublisherFontsSwitchChangesReaderFamily(t *testing.T) {
 
 	// Toggle off: reader falls back to the user font.
 	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
-	tt.Frame()
+	frame(tt)
 	if app.publisherFonts || session.PublisherFonts() {
 		t.Fatal("switch did not disable publisher fonts")
 	}
@@ -189,7 +189,7 @@ func TestPublisherFontsSwitchChangesReaderFamily(t *testing.T) {
 
 	// English localization and toggle back on.
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("Use Embedded Fonts") || !tt.HasText("Use fonts embedded in the book when available") {
 		t.Fatalf("English publisher fonts strings missing: %v", tt.Texts())
 	}
@@ -201,7 +201,7 @@ func TestPublisherFontsSwitchChangesReaderFamily(t *testing.T) {
 		t.Fatalf("switch should be off: %+v", info)
 	}
 	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
-	tt.Frame()
+	frame(tt)
 	if !app.publisherFonts || !session.PublisherFonts() {
 		t.Fatal("switch did not re-enable publisher fonts")
 	}

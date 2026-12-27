@@ -25,7 +25,7 @@ func TestEnglishAndChineseViews(t *testing.T) {
 	lib := sampleLibraryApp(t)
 	tt := ui.NewTester(func() { reactive(lib.view) }, 1180, 760)
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"All Books", "Collections", "Continue Reading", "Import Books", "6 books", "Reading Stats"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing English library string %q in %v", want, tt.Texts())
@@ -36,7 +36,7 @@ func TestEnglishAndChineseViews(t *testing.T) {
 	rdr := sampleReaderApp("light", "toc", true)
 	tt = ui.NewTester(func() { reactive(rdr.view) }, 1180, 760)
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"Library", "Contents", "Font Size", "Appearance", "Theme: Light", "Font", "Line Height"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing English reader string %q in %v", want, tt.Texts())
@@ -48,14 +48,14 @@ func TestEnglishAndChineseViews(t *testing.T) {
 	acct.screen = "account"
 	tt = ui.NewTester(func() { reactive(acct.view) }, 1180, 760)
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"Settings & Sync", "Appearance & Language", "Language", "System Default", "Cloud Sync Account", "AI Reading Assistant (Optional)"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing English settings string %q in %v", want, tt.Texts())
 		}
 	}
 	tt.SetLocale("zh-Hans")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"设置与同步", "外观与语言", "语言", "跟随系统", "云同步账号"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing Chinese settings string %q in %v", want, tt.Texts())
@@ -113,7 +113,7 @@ func TestAppearanceAndAccentControls(t *testing.T) {
 		t.Fatalf("missing zh-Hans Settings label in sidebar: %v", tt.Texts())
 	}
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("Settings") {
 		t.Fatalf("missing en Settings label in sidebar: %v", tt.Texts())
 	}
@@ -157,7 +157,7 @@ func TestAppearanceAndAccentControls(t *testing.T) {
 		}
 	}
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"Appearance & Language", "Appearance", "Accent Color", "Language", "Light", "Dark"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing English %q in %v", want, tt.Texts())

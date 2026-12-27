@@ -62,7 +62,7 @@ func TestMathLayoutConstructs(t *testing.T) {
 				box.draw(p, r.X+8, r.Y+8+box.ascent, s.Hex("#101010"))
 			})
 		}, 120, 80)
-		tt.Frame()
+		frame(tt)
 		img := tt.Image()
 		if img == nil {
 			t.Fatalf("%s produced no image", name)

@@ -35,7 +35,7 @@ func renderDirectionPage(t *testing.T, blocks []render.NativeBlock) *ui.Tester {
 		page: render.NativePage{WritingMode: "horizontal-tb", PageDirection: "ltr", Blocks: blocks},
 	}
 	tt := ui.NewTester(func() { reactive(a.view) }, 800, 500)
-	tt.Frame()
+	frame(tt)
 	return tt
 }
 
