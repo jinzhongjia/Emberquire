@@ -357,6 +357,7 @@ func renderBookInfoDialog(a *App, m locales.Messages) {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(m.BookInfoTitle()).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(s.Palette.Text), s.Grow(1), s.SingleLine(true))
 			ui.Button(m.CommonClose()).Key("bookinfo-close").Label(m.CommonClose()).Style(s.FontSize(12), s.Padding(4, 10), s.Radius(7)).OnClick(func() {
+				defer touch()
 				a.closeBookInfo()
 			})
 		})

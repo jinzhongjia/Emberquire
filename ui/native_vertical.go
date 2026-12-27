@@ -159,7 +159,10 @@ func (a *App) renderVerticalContent(bg, fg, muted s.Color, base float32, family 
 							// TODO(mygo 1.0): .Height(linkBox.H) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Key(fmt.Sprintf("vlink-%d-%d", pageIdx, li)).
 								Label(linkBox.Text).Role(ui.RoleLink).Style(s.Cursor(s.CursorPointer), s.Position(s.Absolute), s.Left(linkBox.X), s.Top(linkBox.Y), s.Width(linkBox.W), s.Height(linkBox.H)).
-								OnClick(func() { a.handleLinkClick(span) })
+								OnClick(func() {
+									defer touch()
+									a.handleLinkClick(span)
+								})
 						}
 					})
 					// TODO(mygo 1.0): .Height(footerH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

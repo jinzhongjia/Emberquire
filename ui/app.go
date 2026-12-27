@@ -369,9 +369,10 @@ func (a *App) Run() error {
 			Title: "Emberquire", Width: 1180, Height: 760, MinWidth: 760, MinHeight: 520,
 			TitleBarStyle: mygo.TitleBarHiddenInset,
 			Vibrancy:      mygo.VibrancySidebar,
-			StateKey:      "main", Content: ui.View(a.view),
+			StateKey:      "main", Content: ui.View(func() { reactive(a.view) }),
 		})
 		a.window.OnFileDrop(func(e *mygo.FileDropEvent) {
+			defer touch()
 			if a.reader != nil || a.screen != "" || a.busy {
 				return
 			}
@@ -463,6 +464,7 @@ func (a *App) view() {
 	m := a.m()
 	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
+		defer touch()
 		if !a.busy && a.reader == nil {
 			a.screen = "account"
 			a.loadDevices()
@@ -596,17 +598,21 @@ func (a *App) view() {
 						}
 						item.ContextMenu(func(menu *ui.Menu) {
 							menu.Item(m.ShelfMoveUp()).OnClick(func() {
+								defer touch()
 								a.reorderShelf(s.ID, -1)
 							})
 							menu.Item(m.ShelfMoveDown()).OnClick(func() {
+								defer touch()
 								a.reorderShelf(s.ID, 1)
 							})
 							// TODO(mygo 1.0): this handler changes a.renameShelf, a.shelfDraft, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 							menu.Item(m.ShelfRenameEllipsis()).OnClick(func() {
+								defer touch()
 								a.renameShelf, a.shelfDraft = s.ID, s.Name
 							})
 							menu.Separator()
 							menu.Item(m.ShelfDeleteCollection()).OnClick(func() {
+								defer touch()
 								a.deleteShelf(s.ID)
 							})
 						})
@@ -623,6 +629,7 @@ func (a *App) view() {
 					})
 					// TODO(mygo 1.0): this handler changes a.newShelfOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					addShelfAnchor.OnClick(func() {
+						defer touch()
 						a.newShelfOpen = !a.newShelfOpen
 					})
 				})
@@ -650,9 +657,11 @@ func (a *App) view() {
 					ui.TextInput(&a.newShelf).Placeholder(m.ShelfCollectionPlaceholder()).Label(m.ShelfCollectionLabel()).Style(style.Width(220))
 					ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 						ui.Button(m.CommonCancel()).OnClick(func() {
+							defer touch()
 							a.newShelfOpen = false
 						})
 						ui.PrimaryButton(m.CommonCreate()).Key("shelf-new").Disabled(a.busy || strings.TrimSpace(a.newShelf) == "").OnClick(func() {
+							defer touch()
 							a.newShelfOpen = false
 							a.createShelf()
 						})
@@ -681,6 +690,7 @@ func (a *App) view() {
 					ui.Text(m.ShelfReadingStats()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(statsCol))
 				})
 				statsBtn.OnClick(func() {
+					defer touch()
 					a.toggleStats()
 				})
 				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
@@ -702,6 +712,7 @@ func (a *App) view() {
 					})
 					// TODO(mygo 1.0): this handler changes a.screen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					acctBtn.OnClick(func() {
+						defer touch()
 						a.screen = "account"
 						a.loadDevices()
 					})
@@ -736,16 +747,20 @@ func (a *App) view() {
 					s := shelf
 					ui.PopoverMenuButton(m.CommonManage(), func(menu *ui.Menu) {
 						menu.Item(m.ShelfMoveUp()).OnClick(func() {
+							defer touch()
 							a.reorderShelf(s.ID, -1)
 						})
 						menu.Item(m.ShelfMoveDown()).OnClick(func() {
+							defer touch()
 							a.reorderShelf(s.ID, 1)
 						})
 						menu.Item(m.ShelfRenameEllipsis()).OnClick(func() {
+							defer touch()
 							a.renameShelf, a.shelfDraft = s.ID, s.Name
 						})
 						menu.Separator()
 						menu.Item(m.ShelfDeleteCollection()).OnClick(func() {
+							defer touch()
 							a.deleteShelf(s.ID)
 						})
 					}, appleMenuOpts(p)).Style(style.FontSize(12.5), style.Padding(4, 9), style.Radius(7))
@@ -754,6 +769,7 @@ func (a *App) view() {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.formatFilter != "" {
 					ui.Button(m.ShelfFormatFilterPill(strings.ToUpper(a.formatFilter))).Key("clear-format").Style(style.FontSize(12), style.Padding(3, 9), style.Radius(999)).OnClick(func() {
+						defer touch()
 						a.setFormat("")
 					})
 				}
@@ -779,16 +795,19 @@ func (a *App) view() {
 							{"progress", m.ShelfSortProgress()},
 						} {
 							menu.Item(opt.label).Radio(a.sortBy == opt.value).OnClick(func() {
+								defer touch()
 								a.setSort(opt.value)
 							})
 						}
 					})
 					menu.Submenu(m.ShelfFormat(), func(menu *ui.Menu) {
 						menu.Item(m.CommonAll()).Radio(a.formatFilter == "").OnClick(func() {
+							defer touch()
 							a.setFormat("")
 						})
 						for _, format := range formatOrder {
 							menu.Item(strings.ToUpper(format)).Radio(a.formatFilter == format).OnClick(func() {
+								defer touch()
 								a.setFormat(format)
 							})
 						}
@@ -796,13 +815,16 @@ func (a *App) view() {
 					menu.Separator()
 					// TODO(mygo 1.0): this handler changes a.urlOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					menu.Item(m.ShelfImportFromURLEllipsis()).OnClick(func() {
+						defer touch()
 						a.urlOpen = true
 					})
 					menu.Separator()
 					menu.Item(m.ShelfExportMarkdown()).OnClick(func() {
+						defer touch()
 						a.exportAllNotes()
 					})
 					menu.Item(m.ShelfExportJSON()).OnClick(func() {
+						defer touch()
 						a.exportAllNotesJSON()
 					})
 				}, appleMenuOpts(p))
@@ -811,6 +833,7 @@ func (a *App) view() {
 				// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
 				moreAnchor.FontSize(13).Padding(5, 10).Radius(7)
 				ui.PrimaryButton(m.ShelfImportBooks()).Disabled(a.busy).Style(style.FontSize(13), style.Padding(5, 12), style.Radius(8)).OnClick(func() {
+					defer touch()
 					a.importBooks()
 				})
 			})
@@ -826,9 +849,11 @@ func (a *App) view() {
 					ui.TextInput(&a.urlDraft).Placeholder(m.ShelfURLPlaceholder()).Label(m.ShelfURLLabel()).Style(style.Width(280))
 					ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 						ui.Button(m.CommonCancel()).OnClick(func() {
+							defer touch()
 							a.urlOpen = false
 						})
 						ui.PrimaryButton(m.ShelfImport()).Key("url-import").Disabled(a.busy || strings.TrimSpace(a.urlDraft) == "").OnClick(func() {
+							defer touch()
 							a.urlOpen = false
 							a.importFromURL()
 						})
@@ -848,16 +873,19 @@ func (a *App) view() {
 						for _, name := range a.tagsBy[a.tagBook] {
 							n := name
 							ui.Button("#"+n+" ×").Key("untag-"+n).Disabled(a.busy).Style(style.FontSize(12), style.Radius(999), style.Padding(2, 9)).OnClick(func() {
+								defer touch()
 								a.removeTag(n)
 							})
 						}
 						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.tagDraft in a *ui.Signal and pass it
 						ui.TextInput(&a.tagDraft).Placeholder(m.BookTagPlaceholder()).Style(style.Width(140))
 						ui.PrimaryButton(m.CommonAdd()).Key("tag-add").Disabled(a.busy || strings.TrimSpace(a.tagDraft) == "").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.addTag()
 						})
 						// TODO(mygo 1.0): this handler changes a.tagBook, a.tagDraft, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(m.CommonCancel()).Key("tag-cancel").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.tagBook, a.tagDraft = "", ""
 						})
 					})
@@ -871,9 +899,11 @@ func (a *App) view() {
 						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.shelfDraft in a *ui.Signal and pass it
 						ui.TextInput(&a.shelfDraft).Placeholder(m.ShelfCollectionPlaceholder()).Style(style.Width(180))
 						ui.PrimaryButton(m.ShelfSaveCollectionName()).Key("shelf-rename-save").Disabled(a.busy || strings.TrimSpace(a.shelfDraft) == "").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.saveShelfName()
 						})
 						ui.Button(m.ShelfCancelRename()).Key("shelf-rename-cancel").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.renameShelf = ""
 						})
 					})
@@ -889,10 +919,12 @@ func (a *App) view() {
 						// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.editAuthor in a *ui.Signal and pass it
 						ui.TextInput(&a.editAuthor).Placeholder(m.BookAuthorPlaceholder()).Style(style.Width(160))
 						ui.PrimaryButton(m.BookSaveInfo()).Key("meta-save").Disabled(a.busy || strings.TrimSpace(a.editTitle) == "").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.saveBookMeta()
 						})
 						// TODO(mygo 1.0): this handler changes a.editBook, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(m.CommonCancel()).Key("meta-cancel").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.editBook = ""
 						})
 					})
@@ -927,6 +959,7 @@ func (a *App) view() {
 							ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Padding(6, 10), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(8)).Children(func() {
 								ui.Text(h.Book.Title+" · "+h.Snippet).Style(style.FontSize(12.5), style.Grow(1), style.SingleLine(true))
 								ui.Button(m.ShelfOpenBook(h.Book.Title)).Key(fmt.Sprintf("hit-%d", i)).Disabled(a.busy).Style(style.FontSize(12), style.Padding(3, 9)).OnClick(func() {
+									defer touch()
 									a.openBookAt(h.Book.ID, h.Index())
 								})
 							})
@@ -969,6 +1002,7 @@ func (a *App) view() {
 									})
 								})
 								ui.PrimaryButton(m.ShelfContinueReading()).Key("continue").Disabled(a.busy).Style(style.FontSize(13), style.Padding(6, 14), style.Radius(8)).OnClick(func() {
+									defer touch()
 									a.openBook(lastBook.ID)
 								})
 							})
@@ -987,9 +1021,11 @@ func (a *App) view() {
 						ui.Text(m.ShelfEmptySubtitle()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 						ui.Row().Style(style.Gap(10), style.Padding(6, 0, 0, 0)).Children(func() {
 							ui.PrimaryButton(m.ShelfImportBooks()).Disabled(a.busy).Style(style.Padding(6, 16), style.Radius(8)).OnClick(func() {
+								defer touch()
 								a.importBooks()
 							})
 							ui.Button(m.ShelfImportFromURL()).Disabled(a.busy).Style(style.Padding(6, 14), style.Radius(8)).OnClick(func() {
+								defer touch()
 								a.urlOpen = true
 							})
 						})
@@ -999,6 +1035,7 @@ func (a *App) view() {
 						ui.Text(m.ShelfFilteredEmpty()).Style(style.FontSize(15), style.FontWeight(500), style.TextColor(style.Palette.TextMuted))
 						// TODO(mygo 1.0): this handler changes a.shelfFilter, a.query, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(m.CommonResetFilters()).Style(style.Padding(5, 14), style.Radius(8)).OnClick(func() {
+							defer touch()
 							a.shelfFilter = ""
 							a.query = ""
 							if a.formatFilter != "" {
@@ -1013,27 +1050,33 @@ func (a *App) view() {
 						percent := a.progressBy[b.ID]
 						menu := func(menu *ui.Menu) {
 							menu.Item(m.BookInfoEllipsis()).OnClick(func() {
+								defer touch()
 								a.openBookInfo(b.ID)
 							})
 							menu.Item(m.BookTagsEllipsis()).OnClick(func() {
+								defer touch()
 								a.tagBook = b.ID
 								a.tagDraft = ""
 							})
 							// TODO(mygo 1.0): this handler changes a.editTitle, a.editAuthor, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 							menu.Item(m.BookEditInfoEllipsis()).OnClick(func() {
+								defer touch()
 								a.editBook, a.editTitle, a.editAuthor = b.ID, b.Title, b.Author
 							})
 							_, nextName := a.nextShelfID(b.ID)
 							menu.Item(m.BookMoveTo(truncateLabel(nextName, 8))).OnClick(func() {
+								defer touch()
 								a.moveBookShelf(b.ID)
 							})
 							if percent > 0 && percent < 1 {
 								menu.Item(m.BookMarkFinished()).OnClick(func() {
+									defer touch()
 									a.markFinished(b.ID)
 								})
 							}
 							menu.Separator()
 							menu.Item(m.BookDeleteEllipsis()).OnClick(func() {
+								defer touch()
 								a.deleteBook(b)
 							})
 						}

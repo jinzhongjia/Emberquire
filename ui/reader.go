@@ -78,21 +78,25 @@ func (a *App) readerView() {
 	if !c.FocusTakesText() {
 		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 		c.OnShortcut(0, prevKey, func() {
+			defer touch()
 			if !a.busy && canPrev {
 				a.stepPrev(effCols)
 			}
 		})
 		c.OnShortcut(0, nextKey, func() {
+			defer touch()
 			if !a.busy && canNext {
 				a.stepNext(effCols)
 			}
 		})
 		c.OnShortcut(ui.Alt, ui.KeyLeft, func() {
+			defer touch()
 			if !a.busy && len(a.readerHistory) > 0 {
 				a.readerBack()
 			}
 		})
 		c.OnShortcut(0, ui.KeyHome, func() {
+			defer touch()
 			if !a.busy && canPrev {
 				a.spreadIdx = 0
 				first := 0
@@ -105,6 +109,7 @@ func (a *App) readerView() {
 			}
 		})
 		c.OnShortcut(0, ui.KeyEnd, func() {
+			defer touch()
 			if !a.busy && canNext {
 				last := session.Count - 1
 				if v, ok := session.LastLinear(); ok {
@@ -127,6 +132,7 @@ func (a *App) readerView() {
 		})
 	}
 	c.OnShortcut(0, ui.KeyEscape, func() {
+		defer touch()
 		if a.footnoteOpen {
 			a.footnoteOpen = false
 			return
@@ -310,6 +316,7 @@ func (a *App) readerView() {
 			})
 			// TODO(mygo 1.0): this handler changes a.settingsOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			settingsAnchor.OnClick(func() {
+				defer touch()
 				a.settingsOpen = !a.settingsOpen
 			})
 			moreBtn := ui.ButtonBase().Key("reader-more").Label(m.CommonMoreActions()).Tooltip(m.CommonMoreActions()).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
@@ -324,9 +331,11 @@ func (a *App) readerView() {
 			})
 			moreBtn.PopoverMenuButton(func(menu *ui.Menu) {
 				menu.Item(m.ReaderFindInBook()).OnClick(func() {
+					defer touch()
 					a.togglePanel("find")
 				})
 				menu.Item(m.ReaderBookmarkThis(unitLong)).Disabled(a.busy).OnClick(func() {
+					defer touch()
 					a.addBookmark()
 				})
 				menu.Separator()
@@ -335,13 +344,16 @@ func (a *App) readerView() {
 					readAloudLabel = m.ReaderStopReadAloud()
 				}
 				menu.Item(readAloudLabel).Disabled(a.busy).OnClick(func() {
+					defer touch()
 					a.toggleReadAloud()
 				})
 				menu.Item(m.BookInfoEllipsis()).OnClick(func() {
+					defer touch()
 					a.openBookInfo(session.Book.ID)
 				})
 				menu.Separator()
 				menu.Item(m.ReaderExportNotes()).Disabled(a.busy).OnClick(func() {
+					defer touch()
 					a.exportNotes()
 				})
 			}, appleMenuOpts(p))
@@ -387,6 +399,7 @@ func (a *App) readerView() {
 									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
 								})
 								el.OnClick(func() {
+									defer touch()
 									a.setFixedFit(o.id)
 								})
 							}
@@ -426,6 +439,7 @@ func (a *App) readerView() {
 								ui.Text("A−").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
 							dec.OnClick(func() {
+								defer touch()
 								a.setFontSize(math.Floor(curSize - 0.01))
 							})
 							ui.Row().Style(style.Grow(1), style.Height(30), style.Gap(5), style.Align(style.Center)).Children(func() {
@@ -448,6 +462,7 @@ func (a *App) readerView() {
 								ui.Text("A+").Style(style.FontSize(15), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
 							inc.OnClick(func() {
+								defer touch()
 								a.setFontSize(math.Ceil(curSize + 0.01))
 							})
 						})
@@ -471,6 +486,7 @@ func (a *App) readerView() {
 								ui.Text("A−").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
 							dec.OnClick(func() {
+								defer touch()
 								a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading)
 							})
 							ui.Textf("%.0f%%", a.scale*100).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(46), style.TextAlign(style.Center))
@@ -484,6 +500,7 @@ func (a *App) readerView() {
 								ui.Text("A+").Style(style.FontSize(15), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
 							inc.OnClick(func() {
+								defer touch()
 								a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading)
 							})
 						})
@@ -520,6 +537,7 @@ func (a *App) readerView() {
 									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
 								})
 								el.OnClick(func() {
+									defer touch()
 									a.setColumns(o.cols)
 								})
 							}
@@ -557,6 +575,7 @@ func (a *App) readerView() {
 									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
 								})
 								el.OnClick(func() {
+									defer touch()
 									a.setWritingMode(o.id)
 								})
 							}
@@ -600,6 +619,7 @@ func (a *App) readerView() {
 									ui.Text("Aa").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(s.fg))
 								})
 								el.OnClick(func() {
+									defer touch()
 									a.changeStyle(a.scale, s.id, a.font, a.leading)
 								})
 							}
@@ -631,6 +651,7 @@ func (a *App) readerView() {
 									ui.Text(item.label).Style(style.Font(nativeFontFamily(item.id)), style.FontSize(12.5), style.FontWeight(500), style.TextColor(fgCol))
 								})
 								el.OnClick(func() {
+									defer touch()
 									a.changeStyle(a.scale, a.theme, item.id, a.leading)
 								})
 							}
@@ -666,6 +687,7 @@ func (a *App) readerView() {
 									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
 								})
 								el.OnClick(func() {
+									defer touch()
 									a.changeStyle(a.scale, a.theme, a.font, o.value)
 								})
 							}
@@ -737,6 +759,7 @@ func (a *App) readerView() {
 								ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(style.Weight(weight)), style.TextColor(color), style.SingleLine(true))
 							})
 							btn.OnClick(func() {
+								defer touch()
 								a.jumpReader(e.Index, e.Fragment)
 							})
 						}
@@ -765,6 +788,7 @@ func (a *App) readerView() {
 									ui.Text(mk.Label).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
 								})
 								jump.OnClick(func() {
+									defer touch()
 									a.jumpLocator(mk.Locator, "")
 								})
 								if iconBtn("rename-"+mk.ID, iconEdit, m.ReaderRenameItem(mk.Label), a.editMark == mk.ID, a.busy) {
@@ -780,9 +804,11 @@ func (a *App) readerView() {
 								ui.Row().Style(style.Gap(6), style.Justify(style.End)).Children(func() {
 									// TODO(mygo 1.0): this handler changes a.editMark, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 									ui.Button(m.CommonCancel()).Key("rencancel-"+mk.ID).Style(style.FontSize(12), style.Padding(3, 8)).OnClick(func() {
+										defer touch()
 										a.editMark = ""
 									})
 									ui.PrimaryButton(m.CommonSave()).Key("rensave-"+mk.ID).Disabled(a.busy || a.markDraft == "").Style(style.FontSize(12), style.Padding(3, 8)).OnClick(func() {
+										defer touch()
 										a.renameBookmark(mk.ID)
 									})
 								})
@@ -799,6 +825,7 @@ func (a *App) readerView() {
 						a.searchBook()
 					}
 					ui.PrimaryButton(m.ReaderFindGo()).Key("find-go").Disabled(a.busy || a.bookSearch || strings.TrimSpace(a.bookQuery) == "").Style(style.Width(style.Percent(100)), style.FontSize(12.5), style.Padding(5, 10)).OnClick(func() {
+						defer touch()
 						a.searchBook()
 					})
 					if a.bookSearch {
@@ -820,6 +847,7 @@ func (a *App) readerView() {
 							ui.Text(h.Snippet).Style(style.FontSize(12), style.TextColor(fg), style.LineHeight(1.45), style.MaxLines(3))
 						})
 						btn.OnClick(func() {
+							defer touch()
 							if h.CFI != "" {
 								a.jumpLocator(core.Locator{Kind: session.Book.Format, CFI: h.CFI, SpineIndex: h.Index()}, a.bookSearchQuery)
 							} else {
@@ -852,6 +880,7 @@ func (a *App) readerView() {
 								})
 								// TODO(mygo 1.0): this handler changes a.noteColor, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 								dot.OnClick(func() {
+									defer touch()
 									a.noteColor = cname
 								})
 							}
@@ -865,6 +894,7 @@ func (a *App) readerView() {
 								saveLabel = m.CommonUpdate()
 							}
 							ui.PrimaryButton(saveLabel).Key("save-note").Disabled(a.busy).Style(style.FontSize(12), style.Padding(4, 11)).OnClick(func() {
+								defer touch()
 								a.addNote()
 							})
 						})
@@ -883,6 +913,7 @@ func (a *App) readerView() {
 						}
 						// TODO(mygo 1.0): this handler changes a.hideAINotes, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 						ui.Button(label).Key("toggle-ai-notes").Style(style.FontSize(11.5), style.Padding(3, 8), style.Width(style.Percent(100))).OnClick(func() {
+							defer touch()
 							a.hideAINotes = !a.hideAINotes
 						})
 					}
@@ -927,6 +958,7 @@ func (a *App) readerView() {
 									ui.Text(title).Style(style.FontSize(12.5), style.TextColor(fg), style.LineHeight(1.45))
 								})
 								jump.OnClick(func() {
+									defer touch()
 									a.jumpLocator(n.Locator, "")
 								})
 								ui.Row().Style(style.Gap(2), style.Justify(style.End)).Children(func() {
@@ -990,6 +1022,7 @@ func (a *App) readerView() {
 										ui.Text(truncateLabel(cv.Title, 10)).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(cCol), style.SingleLine(true))
 									})
 									btn.OnClick(func() {
+										defer touch()
 										a.selectChat(cv.ID)
 									})
 								}
@@ -1012,6 +1045,7 @@ func (a *App) readerView() {
 								ui.Text(label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg))
 							})
 							btn.OnClick(func() {
+								defer touch()
 								onClick()
 							})
 						}
@@ -1057,6 +1091,7 @@ func (a *App) readerView() {
 													label = m.ReaderAIExcerpt(ct.ChunkID)
 												}
 												ui.Button("↗ "+truncateLabel(label, 14)).Key(fmt.Sprintf("cite-%s-%d", chatMsg.ID, i)).Disabled(a.busy).Style(style.FontSize(11), style.Padding(2, 7), style.Radius(999)).OnClick(func() {
+													defer touch()
 													if index, convErr := strconv.Atoi(ct.ChunkID); convErr == nil {
 														if ct.CFI != "" {
 															a.jumpLocator(core.Locator{Kind: "epub", CFI: ct.CFI, SpineIndex: index}, "")
@@ -1095,6 +1130,7 @@ func (a *App) readerView() {
 							a.askAI()
 						}
 						ui.PrimaryButton(m.ReaderAIAsk()).Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Style(style.FontSize(12.5), style.Padding(5, 11), style.Radius(7)).OnClick(func() {
+							defer touch()
 							a.askAI()
 						})
 					})
@@ -1123,6 +1159,7 @@ func (a *App) readerView() {
 				})
 				// TODO(mygo 1.0): this handler changes a.status, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				prevBtn.OnClick(func() {
+					defer touch()
 					ra.Prev()
 					if ra.Err() != nil {
 						a.status = m.ReaderReadAloudFailed(ra.Err().Error())
@@ -1142,6 +1179,7 @@ func (a *App) readerView() {
 					ui.Text(glyph).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(style.Palette.Accent))
 				})
 				playBtn.OnClick(func() {
+					defer touch()
 					if err := ra.Toggle(); err != nil {
 						a.status = m.ReaderReadAloudFailed(err.Error())
 					}
@@ -1157,6 +1195,7 @@ func (a *App) readerView() {
 					ui.Icon(iconChevronRight).Style(style.Width(14), style.Height(14), style.TextColor(fg))
 				})
 				nextBtn.OnClick(func() {
+					defer touch()
 					ra.Next()
 				})
 				// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -1177,6 +1216,7 @@ func (a *App) readerView() {
 					ui.Text(m.ReaderReadAloudExit()).Style(style.FontSize(12), style.TextColor(muted))
 				})
 				exitBtn.OnClick(func() {
+					defer touch()
 					a.stopReadAloud()
 				})
 			})

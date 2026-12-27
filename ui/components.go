@@ -319,6 +319,7 @@ func renderConfirmDialog(m *confirmModal, p applePalette, msg locales.Messages) 
 				ui.Text(label).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(s.Palette.AccentText))
 			})
 			btn.OnClick(func() {
+				defer touch()
 				onClick()
 			})
 		}
@@ -373,6 +374,7 @@ func renderConfirmDialog(m *confirmModal, p applePalette, msg locales.Messages) 
 					ui.Text(confirmLabel).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(dangerText))
 				})
 				delBtn.OnClick(func() {
+					defer touch()
 					renderConfirm()
 				})
 				renderPrimary("dialog-cancel", cancelLabel, renderCancel)
@@ -397,6 +399,7 @@ func renderConfirmDialog(m *confirmModal, p applePalette, msg locales.Messages) 
 				ui.Text(cancelLabel).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(s.Palette.Text))
 			})
 			cancelBtn.OnClick(func() {
+				defer touch()
 				renderCancel()
 			})
 			renderPrimary("dialog-confirm", confirmLabel, renderConfirm)

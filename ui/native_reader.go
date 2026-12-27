@@ -509,6 +509,7 @@ func (a *App) interactiveRichText(block render.NativeBlock, family string, size 
 					link.Lang(s.Lang)
 				}
 				link.OnClick(func() {
+					defer touch()
 					a.handleLinkClick(s)
 				})
 				runePos += utf8.RuneCountInString(text)
@@ -1032,12 +1033,14 @@ func (a *App) pageTapZones(viewW float32, effCols int) {
 			z := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(zoneW))
 			if next {
 				z.OnClick(func() {
+					defer touch()
 					if !a.busy {
 						a.stepNext(effCols)
 					}
 				})
 			} else {
 				z.OnClick(func() {
+					defer touch()
 					if !a.busy {
 						a.stepPrev(effCols)
 					}
@@ -1048,12 +1051,14 @@ func (a *App) pageTapZones(viewW float32, effCols int) {
 		z := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Right(0), style.Top(0), style.Bottom(0), style.Width(zoneW))
 		if next {
 			z.OnClick(func() {
+				defer touch()
 				if !a.busy {
 					a.stepNext(effCols)
 				}
 			})
 		} else {
 			z.OnClick(func() {
+				defer touch()
 				if !a.busy {
 					a.stepPrev(effCols)
 				}

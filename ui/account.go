@@ -119,6 +119,7 @@ func (a *App) accountView() {
 											ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol), style.SingleLine(true))
 										})
 										btn.OnClick(func() {
+											defer touch()
 											a.setAppTheme(o.id)
 										})
 									}
@@ -171,6 +172,7 @@ func (a *App) accountView() {
 										})
 									})
 									autoDot.OnClick(func() {
+										defer touch()
 										a.setAppAccent("")
 									})
 									// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -196,6 +198,7 @@ func (a *App) accountView() {
 											})
 										})
 										dot.OnClick(func() {
+											defer touch()
 											a.setAppAccent(s.id)
 										})
 									}
@@ -211,12 +214,14 @@ func (a *App) accountView() {
 								ui.Text(m.SettingsLanguage()).Style(style.FontSize(13), style.FontWeight(500), style.TextColor(style.Palette.Text), style.Grow(1))
 								langBtn := ui.PopoverMenuButton(languageDisplayName(a.lang, m), func(menu *ui.Menu) {
 									menu.Item(m.SettingsLangAuto()).Radio(a.lang == "").OnClick(func() {
+										defer touch()
 										a.setLanguage("")
 									})
 									menu.Separator()
 									for _, tag := range locales.Catalog.Languages() {
 										lang := tag
 										menu.Item(languageDisplayName(lang, m)).Radio(a.lang == lang).OnClick(func() {
+											defer touch()
 											a.setLanguage(lang)
 										})
 									}
@@ -254,9 +259,11 @@ func (a *App) accountView() {
 										}
 									})
 									ui.PrimaryButton(m.ShelfSyncNow()).Key("sync-now").Disabled(a.busy).Style(style.FontSize(12.5), style.Padding(5, 12), style.Radius(7)).OnClick(func() {
+										defer touch()
 										a.syncNow()
 									})
 									ui.Button(m.SettingsSignOut()).Key("logout").Disabled(a.busy).Style(style.FontSize(12.5), style.Padding(5, 11), style.Radius(7)).OnClick(func() {
+										defer touch()
 										a.logout()
 									})
 								})
@@ -283,6 +290,7 @@ func (a *App) accountView() {
 								ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 								ui.Row().Style(style.Gap(8), style.Padding(11, 16), style.Justify(style.End), style.Align(style.Center)).Children(func() {
 									ui.Button(m.SettingsSendCode()).Key("send-code").Disabled(a.busy || strings.TrimSpace(a.syncEmail) == "").Style(style.FontSize(12.5), style.Padding(5, 12), style.Radius(7)).OnClick(func() {
+										defer touch()
 										a.sendCode()
 									})
 									// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
@@ -316,6 +324,7 @@ func (a *App) accountView() {
 										// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.passphrase in a *ui.Signal and pass it
 										ui.TextInput(&a.passphrase).Placeholder(m.SettingsPassphrasePlaceholder()).Label(m.SettingsPassphraseLabel()).Style(style.Grow(1))
 										ui.Button(label).Key("e2ee").Disabled(a.busy || a.passphrase == "").Style(style.FontSize(12.5), style.Padding(5, 11), style.Radius(7)).OnClick(func() {
+											defer touch()
 											a.e2ee()
 										})
 									}
@@ -386,6 +395,7 @@ func (a *App) accountView() {
 										})
 										if !d.Current {
 											ui.Button(m.SettingsDeviceRevoke()).Key("revoke-"+d.ID).Disabled(a.busy).Style(style.FontSize(12), style.Padding(3, 10), style.TextColor(style.Palette.Danger), style.Radius(6)).OnClick(func() {
+												defer touch()
 												a.revokeDevice(d.ID)
 											})
 										}
@@ -431,6 +441,7 @@ func (a *App) accountView() {
 							ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 							ui.Row().Style(style.Padding(11, 16), style.Justify(style.End)).Children(func() {
 								ui.PrimaryButton(m.SettingsAISave()).Key("ai-save").Disabled(a.busy).Style(style.FontSize(12.5), style.Padding(5, 14), style.Radius(7)).OnClick(func() {
+									defer touch()
 									a.saveAIConfig()
 								})
 							})

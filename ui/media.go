@@ -361,6 +361,7 @@ func (a *App) mediaControlRow(session *render.Session, st *mediaBlockState, bloc
 		ui.Text(glyph).Style(style.FontSize(base*0.82), style.FontWeight(600), style.TextColor(accent))
 	})
 	playBtn.OnClick(func() {
+		defer touch()
 		toggle()
 	})
 	durSec := st.duration.Seconds()

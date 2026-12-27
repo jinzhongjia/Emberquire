@@ -342,6 +342,7 @@ func renderFootnoteDialog(a *App, m locales.Messages) {
 			ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(fg), s.Grow(1), s.SingleLine(true))
 			// TODO(mygo 1.0): this handler changes a.footnoteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			ui.Button(m.CommonClose()).Key("footnote-close").Style(s.FontSize(12), s.Padding(4, 10), s.Radius(7)).OnClick(func() {
+				defer touch()
 				a.footnoteOpen = false
 			})
 		})
