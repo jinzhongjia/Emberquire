@@ -126,8 +126,8 @@ func openEmbeddedFontApp(t *testing.T, publisherFonts bool) (*App, *render.Sessi
 func renderedSpanFont(app *App) string {
 	for _, b := range app.page.Blocks {
 		for _, sp := range buildUISpansFor(b, 18, s.Hex("#1d1d1f"), s.Hex("#c2410c"), false) {
-			if sp.Font != "" {
-				return sp.Font
+			if f := s.Resolve(sp.Style).Font(); f != "" {
+				return f
 			}
 		}
 	}
@@ -143,7 +143,7 @@ func TestPublisherFontsSwitchChangesReaderFamily(t *testing.T) {
 	if got := renderedSpanFont(app); got != want {
 		t.Fatalf("initial rendered span font = %q, want %q", got, want)
 	}
-	tt := ui.NewTester(app.view, 1080, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
 	if !tt.HasText("使用书内字体") || !tt.HasText("有嵌入字体时使用书内字体") {
@@ -172,7 +172,7 @@ func TestPublisherFontsSwitchChangesReaderFamily(t *testing.T) {
 	}
 
 	// Toggle off: reader falls back to the user font.
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
 	tt.Frame()
 	if app.publisherFonts || session.PublisherFonts() {
 		t.Fatal("switch did not disable publisher fonts")
@@ -200,7 +200,7 @@ func TestPublisherFontsSwitchChangesReaderFamily(t *testing.T) {
 	if info.Checked {
 		t.Fatalf("switch should be off: %+v", info)
 	}
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
 	tt.Frame()
 	if !app.publisherFonts || !session.PublisherFonts() {
 		t.Fatal("switch did not re-enable publisher fonts")

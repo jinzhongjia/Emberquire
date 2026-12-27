@@ -136,7 +136,7 @@ func pageSpanColor(app *App, text string) (color string, found bool) {
 
 func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 	app := openPublisherStylesApp(t, false)
-	tt := ui.NewTester(app.view, 1080, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
 	if !tt.HasText("出版商样式") || !tt.HasText("对比度足够时采用书内配色") {
@@ -159,7 +159,7 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 	if info.Checked {
 		t.Fatalf("switch should start off: %+v", info)
 	}
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
 	tt.Frame()
 	if !app.publisherStyles {
 		t.Fatal("switch did not enable publisher styles")
@@ -183,7 +183,7 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 	spans := buildUISpansFor(app.page.Blocks[0], 18, s.Hex("#1d1d1f"), s.Hex("#c2410c"), false)
 	sawColor := false
 	for _, sp := range spans {
-		if sp.Color == s.Hex("#1a4d8f") {
+		if s.Resolve(sp.Style).TextColor() == s.Hex("#1a4d8f") {
 			sawColor = true
 		}
 	}
@@ -203,7 +203,7 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 	if !ok {
 		t.Fatalf("English switch missing: %+v", tt.AccessAll())
 	}
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
 	tt.Frame()
 	if app.publisherStyles {
 		t.Fatal("switch did not disable publisher styles")

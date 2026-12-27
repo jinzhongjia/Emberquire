@@ -142,7 +142,7 @@ func spreadContainsLocation(app *App, block, offset, effCols int) bool {
 func TestReaderCFIRestorePaginationAndReflow(t *testing.T) {
 	f := newCFIAppFixture(t, 2)
 	app := f.app
-	tt := ui.NewTester(app.view, 1000, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
 	tt.Frame()
 	chapter2AndSpread(t, app, tt, 1)
 	tt.Frame()
@@ -157,12 +157,12 @@ func TestReaderCFIRestorePaginationAndReflow(t *testing.T) {
 	}
 	// Window resize must still contain the same target location.
 	beforeResizeBlock, beforeResizeOffset := app.readerBlock, app.readerOffset
-	tt.SetSize(760, 600)
+	tt.Resize(760, 600)
 	tt.Frame()
 	if app.reader.Position() != 1 || !spreadContainsLocation(app, beforeResizeBlock, beforeResizeOffset, 2) {
 		t.Fatalf("resize lost target block %d offset %d; spread=%d cols=%d", beforeResizeBlock, beforeResizeOffset, app.spreadIdx, len(app.pageCache.cols))
 	}
-	tt.SetSize(1000, 720)
+	tt.Resize(1000, 720)
 	tt.Frame()
 	// Font size change reflows columns but keeps the current location visible.
 	beforeFontBlock, beforeFontOffset := app.readerBlock, app.readerOffset
@@ -188,7 +188,7 @@ func TestReaderCFIRestorePaginationAndReflow(t *testing.T) {
 		t.Fatalf("saved progress after close = %+v %v", saved, err)
 	}
 	reopened := f.reopenAsApp(t, 2)
-	tt2 := ui.NewTester(reopened.view, 1000, 720)
+	tt2 := ui.NewTester(func() { reactive(reopened.view) }, 1000, 720)
 	tt2.Frame()
 	tt2.Frame()
 	if reopened.reader.Position() != 1 {
@@ -205,7 +205,7 @@ func TestReaderCFIRestorePaginationAndReflow(t *testing.T) {
 func TestReaderCFIRestoreSingleColumn(t *testing.T) {
 	f := newCFIAppFixture(t, 1)
 	app := f.app
-	tt := ui.NewTester(app.view, 900, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
 	tt.Frame()
 	chapter2AndSpread(t, app, tt, 0)
 	// Pick a block well down the chapter so scrolling matters.
@@ -226,7 +226,7 @@ func TestReaderCFIRestoreSingleColumn(t *testing.T) {
 		t.Fatalf("saved single-column progress = %+v %v", saved, err)
 	}
 	reopened := f.reopenAsApp(t, 1)
-	tt2 := ui.NewTester(reopened.view, 900, 720)
+	tt2 := ui.NewTester(func() { reactive(reopened.view) }, 900, 720)
 	tt2.Frame()
 	tt2.Frame()
 	if reopened.reader.Position() != 1 {
@@ -240,7 +240,7 @@ func TestReaderCFIRestoreSingleColumn(t *testing.T) {
 func TestReaderCFIBookmarkAndNotePreciseJump(t *testing.T) {
 	f := newCFIAppFixture(t, 2)
 	app := f.app
-	tt := ui.NewTester(app.view, 1000, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
 	tt.Frame()
 	chapter2AndSpread(t, app, tt, 1)
 	tt.Frame()
@@ -301,7 +301,7 @@ func TestReaderCFIBookmarkAndNotePreciseJump(t *testing.T) {
 func TestReaderProgressThrottle(t *testing.T) {
 	f := newCFIAppFixture(t, 2)
 	app := f.app
-	tt := ui.NewTester(app.view, 1000, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
 	tt.Frame()
 	chapter2AndSpread(t, app, tt, 0)
 	countProgressOps := func() int {
@@ -363,7 +363,7 @@ func (f *cfiAppFixture) sessionResolve(t *testing.T, cfi string) (int, int, int,
 
 func TestReaderCFIVerticalOffsetLanding(t *testing.T) {
 	app, session := openFixtureBookApp(t, testutil.VerticalEPUB(t), 1)
-	tt := ui.NewTester(app.view, 900, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
 	tt.Frame()
 	if !app.effectiveVertical() {
 		t.Fatal("expected vertical layout")
@@ -406,7 +406,7 @@ func TestReaderCFIVerticalOffsetLanding(t *testing.T) {
 func TestReaderSearchJumpUsesPreciseOccurrence(t *testing.T) {
 	f := newCFIAppFixture(t, 1)
 	app := f.app
-	tt := ui.NewTester(app.view, 900, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
 	tt.Frame()
 	// Search for a phrase in the long second chapter.
 	app.bookSearchQuery = "段落编号 甲甲甲甲"

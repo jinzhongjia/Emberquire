@@ -23,7 +23,7 @@ func TestCatalogLanguages(t *testing.T) {
 func TestEnglishAndChineseViews(t *testing.T) {
 	// Library English
 	lib := sampleLibraryApp(t)
-	tt := ui.NewTester(lib.view, 1180, 760)
+	tt := ui.NewTester(func() { reactive(lib.view) }, 1180, 760)
 	tt.SetLocale("en")
 	tt.Frame()
 	for _, want := range []string{"All Books", "Collections", "Continue Reading", "Import Books", "6 books", "Reading Stats"} {
@@ -34,7 +34,7 @@ func TestEnglishAndChineseViews(t *testing.T) {
 
 	// Reader English
 	rdr := sampleReaderApp("light", "toc", true)
-	tt = ui.NewTester(rdr.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(rdr.view) }, 1180, 760)
 	tt.SetLocale("en")
 	tt.Frame()
 	for _, want := range []string{"Library", "Contents", "Font Size", "Appearance", "Theme: Light", "Font", "Line Height"} {
@@ -46,7 +46,7 @@ func TestEnglishAndChineseViews(t *testing.T) {
 	// Settings English & Chinese switching
 	acct := sampleLibraryApp(t)
 	acct.screen = "account"
-	tt = ui.NewTester(acct.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(acct.view) }, 1180, 760)
 	tt.SetLocale("en")
 	tt.Frame()
 	for _, want := range []string{"Settings & Sync", "Appearance & Language", "Language", "System Default", "Cloud Sync Account", "AI Reading Assistant (Optional)"} {
@@ -81,7 +81,7 @@ func TestSetLanguagePersists(t *testing.T) {
 	}
 	// Confirm dialog uses active language override immediately.
 	a.deleteBook(core.Book{ID: "b1", Title: "Dune"})
-	tt := ui.NewTester(a.view, 1080, 720)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1080, 720)
 	for _, want := range []string{`Delete "Dune"?`, "Cancel", "Delete"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %v", want, tt.Texts())
@@ -108,7 +108,7 @@ func TestAppearanceAndAccentControls(t *testing.T) {
 
 	// Sidebar shows clear Settings entry in both languages.
 	lib := sampleLibraryApp(t)
-	tt := ui.NewTester(lib.view, 1180, 760)
+	tt := ui.NewTester(func() { reactive(lib.view) }, 1180, 760)
 	if !tt.HasText("设置") {
 		t.Fatalf("missing zh-Hans Settings label in sidebar: %v", tt.Texts())
 	}
@@ -173,7 +173,7 @@ func TestSettingsAppearanceAndLanguageClick(t *testing.T) {
 	defer st.Close()
 
 	a := &App{storage: st, ctx: context.Background(), screen: "account"}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1180, 760)
 
 	// Toggle appearance modes via clicks.
 	if err := tt.Click("深色"); err != nil {
@@ -200,7 +200,7 @@ func TestSettingsAppearanceAndLanguageClick(t *testing.T) {
 	if !ok {
 		t.Fatalf("language menu button not found in %v", tt.AccessAll())
 	}
-	tt.ClickAt(langInfo.Bounds.X+langInfo.Bounds.W/2, langInfo.Bounds.Y+langInfo.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: langInfo.Bounds.X + langInfo.Bounds.W/2, Y: langInfo.Bounds.Y + langInfo.Bounds.H/2})
 	menu := tt.Menu()
 	if !slices.Contains(menu, "English") || !slices.Contains(menu, "简体中文") {
 		t.Fatalf("language menu did not open properly: %v", menu)

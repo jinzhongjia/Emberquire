@@ -26,18 +26,26 @@ func TestRubyHorizontalReservesAnnotationSpace(t *testing.T) {
 	}
 	plainLayout, _, _, _ := shapeBlock(plain, false, nativeFontFamily("serif"), 18, 1.2, 400, fg, accent)
 	rubyLayout, _, _, _ := shapeBlock(ruby, false, nativeFontFamily("serif"), 18, 1.2, 400, fg, accent)
-	_, plainH := plainLayout.Size()
-	_, rubyH := rubyLayout.Size()
+	plainH := plainLayout.Height
+	rubyH := rubyLayout.Height
 	if rubyH <= plainH+6 {
 		t.Fatalf("ruby line height %.1f does not reserve annotation space over plain %.1f", rubyH, plainH)
 	}
-	objs := rubyLayout.Objects()
+	type objBox struct{ W, H float32 }
+	var objs []objBox
+	for _, ln := range rubyLayout.Lines {
+		for _, g := range ln.Glyphs {
+			if g.Object {
+				objs = append(objs, objBox{g.Advance, ln.Ascent + ln.Descent})
+			}
+		}
+	}
 	if len(objs) != 2 {
 		t.Fatalf("ruby inline objects = %+v, want 2", objs)
 	}
 	for _, o := range objs {
-		if o.Rect.H < 25 || o.Rect.W < 18 {
-			t.Fatalf("ruby object box too small: %+v", o.Rect)
+		if o.H < 25 || o.W < 18 {
+			t.Fatalf("ruby object box too small: %+v", o)
 		}
 	}
 	// Multiple rt layers reserve more height than a single annotation.
@@ -46,7 +54,7 @@ func TestRubyHorizontalReservesAnnotationSpace(t *testing.T) {
 		Spans: []render.NativeSpan{{Text: "日", Ruby: []string{"にち", "ひ"}}},
 	}
 	multiLayout, _, _, _ := shapeBlock(multi, false, nativeFontFamily("serif"), 18, 1.2, 400, fg, accent)
-	_, multiH := multiLayout.Size()
+	multiH := multiLayout.Height
 	if multiH <= plainH+18 {
 		t.Fatalf("multiple rt line height %.1f lacks stacked annotation space", multiH)
 	}

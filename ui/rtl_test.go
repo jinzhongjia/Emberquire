@@ -74,7 +74,7 @@ func TestReaderRTLKeyboardLeftRightAndClickZones(t *testing.T) {
 	if page.PageDirection != "rtl" || !app.pageRTL() {
 		t.Fatalf("fixture page direction = %q appRTL=%v", page.PageDirection, app.pageRTL())
 	}
-	tt := ui.NewTester(app.view, 1000, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
 	tt.Frame()
 	if session.Position() != 0 || !tt.HasText("第一章 起点") {
 		t.Fatalf("initial page pos=%d texts=%v", session.Position(), tt.Texts())
@@ -104,14 +104,14 @@ func TestReaderRTLKeyboardLeftRightAndClickZones(t *testing.T) {
 		t.Fatalf("Right key in RTL book went to %d, want 0", session.Position())
 	}
 	// Left click zone also advances.
-	tt.ClickAt(12, 300)
+	tt.ClickAt(ui.Point{X: 12, Y: 300})
 	tt.Frame()
 	tt.Frame()
 	if session.Position() != 2 {
 		t.Fatalf("left click zone went to %d, want 2", session.Position())
 	}
 	// Right click zone goes back.
-	tt.ClickAt(988, 300)
+	tt.ClickAt(ui.Point{X: 988, Y: 300})
 	tt.Frame()
 	tt.Frame()
 	if session.Position() != 0 {
@@ -121,7 +121,7 @@ func TestReaderRTLKeyboardLeftRightAndClickZones(t *testing.T) {
 
 func TestReaderLinearNoSkippedButLinkReachable(t *testing.T) {
 	app, session := openFixtureBookApp(t, testutil.LinearSkipEPUB(t), 1)
-	tt := ui.NewTester(app.view, 1000, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
 	tt.Frame()
 	if err := tt.Click("跳转非线章节"); err != nil {
 		t.Fatalf("click link to linear=no chapter: %v", err)
@@ -150,7 +150,7 @@ func TestReaderRTLSpreadRightToLeftOrder(t *testing.T) {
 	}
 	app.page = render.NativePage{Blocks: blocks, PageDirection: "rtl", WritingMode: "horizontal-tb"}
 	_ = session
-	tt := ui.NewTester(app.view, 1000, 300)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 300)
 	tt.Frame()
 	if len(app.pageCache.cols) < 2 {
 		t.Fatalf("expected at least two columns for RTL spread test, cols=%d", len(app.pageCache.cols))
@@ -171,7 +171,7 @@ func TestReaderRTLSpreadRightToLeftOrder(t *testing.T) {
 func TestWritingModeTriStateSettingSyncs(t *testing.T) {
 	app, _ := openFixtureBookApp(t, testutil.VerticalEPUB(t), 1)
 	app.settingsOpen = true
-	tt := ui.NewTester(app.view, 1080, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.Frame()
 	if !app.effectiveVertical() {
 		t.Fatal("vertical book should be vertical in Follow Book mode")
@@ -219,7 +219,7 @@ func TestWritingModeTriStateSettingSyncs(t *testing.T) {
 func TestReaderRTLTOCJumpAndLinearProgress(t *testing.T) {
 	app, session := openFixtureBookApp(t, testutil.LinearSkipEPUB(t), 1)
 	app.panel = "toc"
-	tt := ui.NewTester(app.view, 1080, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 720)
 	tt.Frame()
 	if err := tt.Click("非线章节"); err != nil {
 		t.Fatalf("click TOC linear=no entry: %v", err)
@@ -247,7 +247,7 @@ func TestVerticalInternalLinkClickable(t *testing.T) {
 			}},
 		},
 	}
-	tt := ui.NewTester(app.view, 900, 600)
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 600)
 	tt.Frame()
 	if err := tt.Click("链"); err != nil {
 		t.Fatalf("click vertical link box: %v", err)
@@ -290,7 +290,7 @@ func TestApplySyncedWritingModeRestylesOpenBook(t *testing.T) {
 	if !app.effectiveVertical() || app.writingMode != "vertical" {
 		t.Fatalf("remote writing_mode=vertical not applied: pref=%q vertical=%v", app.writingMode, app.effectiveVertical())
 	}
-	tt := ui.NewTester(app.view, 900, 600)
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 600)
 	tt.Frame()
 	if !app.verticalCache.valid || app.verticalCache.layout.LinesPerPage < 1 {
 		t.Fatalf("open book did not switch to vertical layout: cache=%+v", app.verticalCache)

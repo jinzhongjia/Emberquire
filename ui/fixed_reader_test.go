@@ -235,7 +235,7 @@ func TestFixedComicSpreadPagingWithTester(t *testing.T) {
 		t.Fatalf("loadSpreadPages loaded %d pages, want 2 spread candidates", len(pages))
 	}
 	app.setNativePages(pages, 0)
-	tt := ui.NewTester(app.view, 1000, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
 	tt.Frame()
 	if app.page.Fixed == nil || app.page.Fixed.Width != 600 || app.page.Fixed.Height != 900 {
 		t.Fatalf("fixed page = %+v", app.page.Fixed)
@@ -265,7 +265,7 @@ func TestFixedComicSpreadPagingWithTester(t *testing.T) {
 		t.Fatalf("center page plan = %+v, want center=4 single", app.fixedPlan)
 	}
 	// Left tap zone also advances in RTL, to the final single page 5.
-	tt.ClickAt(12, 300)
+	tt.ClickAt(ui.Point{X: 12, Y: 300})
 	tt.Frame()
 	tt.Frame()
 	if session.Position() != 5 {
@@ -287,7 +287,7 @@ func TestFixedComicSpreadPagingWithTester(t *testing.T) {
 func TestFixedGeneralPageRendersAndToggleFit(t *testing.T) {
 	app, session := openFixtureBookApp(t, testutil.PictureBookFXLEPUB(t), 1)
 	app.settingsOpen = true
-	tt := ui.NewTester(app.view, 1080, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.Frame()
 	if session.Position() != 0 || app.page.Fixed == nil {
 		t.Fatalf("initial page fixed=%+v pos=%d", app.page.Fixed, session.Position())
@@ -349,7 +349,7 @@ func TestFixedFitAppliesRemoteSyncedSetting(t *testing.T) {
 	if app.fixedFitMode() != "page" {
 		t.Fatalf("initial fixed fit = %q, want page", app.fixedFitMode())
 	}
-	tt := ui.NewTester(app.view, 1080, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.Frame()
 	if app.page.Fixed == nil {
 		t.Fatal("open book should be a fixed-layout page")
@@ -384,7 +384,7 @@ func TestFixedMixedChaptersSwitchModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.setNativePages(pages, 0)
-	tt := ui.NewTester(app.view, 1000, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
 	tt.Frame()
 	if app.page.Fixed == nil || !containsTextContaining(tt.Texts(), "固定第一页") {
 		t.Fatalf("first fixed page missing: fixed=%+v texts=%v", app.page.Fixed, tt.Texts())
@@ -436,7 +436,7 @@ func TestFixedNavigationInternalLinkAndTOC(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.setNativePages(pages, 0)
-	tt := ui.NewTester(app.view, 1080, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.Frame()
 	if !containsTextContaining(tt.Texts(), "翻到第二页") {
 		t.Fatalf("internal link missing: %v", tt.Texts())
@@ -479,7 +479,7 @@ func TestFixedSVGPageParsedForRendering(t *testing.T) {
 		t.Fatalf("SVG fixed layout missing: %+v", page.Fixed)
 	}
 	app.setNativePages([]*render.NativePage{page}, 0)
-	tt := ui.NewTester(app.view, 900, 700)
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 700)
 	tt.Frame()
 	if app.page.Fixed == nil || !app.page.Fixed.SVG {
 		t.Fatalf("app page lost SVG fixed metadata: %+v", app.page.Fixed)

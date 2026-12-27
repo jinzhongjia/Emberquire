@@ -246,7 +246,7 @@ func findMediaStateTitle(app *App, title string) *mediaBlockState {
 }
 
 func clickAccessInfo(tt *ui.Tester, info ui.AccessInfo) {
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 }
 
 func decodeZipEntry(t *testing.T, data []byte, name string) []byte {

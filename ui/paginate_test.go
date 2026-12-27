@@ -189,7 +189,7 @@ func TestReaderMultiPageNavigation(t *testing.T) {
 	}
 	a.setNativePage(&render.NativePage{Blocks: longSampleChapter()})
 
-	tt := ui.NewTester(a.view, 1280, 780)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1280, 780)
 	for _, want := range []string{"页面布局", "单页", "双页", "三页", "1 / 6 章"} {
 		if !tt.HasText(want) {
 			t.Fatalf("EPUB reader missing %q in %v", want, tt.Texts())
@@ -250,7 +250,7 @@ func TestReaderMultiPageNavigation(t *testing.T) {
 		testBitmapPage(color.RGBA{R: 245, G: 242, B: 235, A: 255}),
 		testBitmapPage(color.RGBA{R: 238, G: 243, B: 248, A: 255}),
 	}, 0)
-	pdfTT := ui.NewTester(pdfApp.view, 1280, 780)
+	pdfTT := ui.NewTester(func() { reactive(pdfApp.view) }, 1280, 780)
 	pdfTT.Frame()
 	for _, want := range []string{"页面布局", "单页", "双页", "三页", "缩放", "100%", "1–2 / 10 页"} {
 		if !pdfTT.HasText(want) {
@@ -327,7 +327,7 @@ func TestCustomFontSize(t *testing.T) {
 	}
 	a.setNativePage(&render.NativePage{Blocks: longSampleChapter()})
 
-	tt := ui.NewTester(a.view, 1280, 780)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1280, 780)
 	if !tt.HasText("18 px") {
 		t.Fatalf("expected '18 px' in Aa popover, got %v", tt.Texts())
 	}

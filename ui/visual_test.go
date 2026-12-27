@@ -125,7 +125,7 @@ func TestVisualViews(t *testing.T) {
 		dark bool
 	}{{"library-light.png", false}, {"library-dark.png", true}} {
 		a := sampleLibraryApp(t)
-		tt := ui.NewTester(a.view, 1180, 760)
+		tt := ui.NewTester(func() { reactive(a.view) }, 1180, 760)
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
 		tt.Frame()
@@ -137,14 +137,14 @@ func TestVisualViews(t *testing.T) {
 
 	// Empty library
 	empty := &App{}
-	tt := ui.NewTester(empty.view, 1180, 760)
+	tt := ui.NewTester(func() { reactive(empty.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.Frame()
 	saveTestPNG(t, outDir, "library-empty.png", tt)
 
 	// Reader Light (with TOC + Aa popover)
 	rLight := sampleReaderApp("light", "toc", true)
-	tt = ui.NewTester(rLight.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(rLight.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.Frame()
 	if !tt.HasText("第一章 日用品中的心理学") {
@@ -154,14 +154,14 @@ func TestVisualViews(t *testing.T) {
 
 	// Reader Sepia (with AI drawer)
 	rSepia := sampleReaderApp("sepia", "ai", false)
-	tt = ui.NewTester(rSepia.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(rSepia.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.Frame()
 	saveTestPNG(t, outDir, "reader-sepia-ai.png", tt)
 
 	// Reader Dark (focused reading)
 	rDark := sampleReaderApp("dark", "", false)
-	tt = ui.NewTester(rDark.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(rDark.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.SetDark(true)
 	tt.Frame()
@@ -169,7 +169,7 @@ func TestVisualViews(t *testing.T) {
 
 	// Reader Notes drawer
 	rNotes := sampleReaderApp("light", "notes", false)
-	tt = ui.NewTester(rNotes.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(rNotes.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.Frame()
 	saveTestPNG(t, outDir, "reader-notes.png", tt)
@@ -191,7 +191,7 @@ func TestVisualViews(t *testing.T) {
 			{ID: "d1", Name: "MacBook Pro", Platform: "darwin", LastSeenAt: 1766246400000, Current: true},
 			{ID: "d2", Name: "iPhone 16 Pro", Platform: "ios", LastSeenAt: 1766200000000, Current: false},
 		}
-		tt := ui.NewTester(acct.view, 1180, 760)
+		tt := ui.NewTester(func() { reactive(acct.view) }, 1180, 760)
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
 		tt.Frame()
@@ -208,7 +208,7 @@ func TestVisualViews(t *testing.T) {
 	}{{"dialog-light.png", false}, {"dialog-dark.png", true}} {
 		dlgApp := sampleLibraryApp(t)
 		dlgApp.deleteBook(core.Book{ID: "b4", Title: "Maple Tree Algorithm Notes", Format: "md"})
-		tt := ui.NewTester(dlgApp.view, 1180, 760)
+		tt := ui.NewTester(func() { reactive(dlgApp.view) }, 1180, 760)
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
 		tt.Frame()
@@ -220,14 +220,14 @@ func TestVisualViews(t *testing.T) {
 
 	// English UI visual verification renders
 	enLib := sampleLibraryApp(t)
-	tt = ui.NewTester(enLib.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(enLib.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.SetLocale("en")
 	tt.Frame()
 	saveTestPNG(t, outDir, "library-en.png", tt)
 
 	enReader := sampleReaderApp("light", "toc", true)
-	tt = ui.NewTester(enReader.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(enReader.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -246,7 +246,7 @@ func TestVisualViews(t *testing.T) {
 		{ID: "d1", Name: "MacBook Pro", Platform: "darwin", LastSeenAt: 1766246400000, Current: true},
 		{ID: "d2", Name: "iPhone 16 Pro", Platform: "ios", LastSeenAt: 1766200000000, Current: false},
 	}
-	tt = ui.NewTester(enAcct.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(enAcct.view) }, 1180, 760)
 	tt.SetScale(2)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -288,7 +288,7 @@ func TestVisualViews(t *testing.T) {
 				{Kind: "caption", Align: "center", Text: "图1-1"},
 			},
 		})
-		tt = ui.NewTester(richApp.view, 1180, 760)
+		tt = ui.NewTester(func() { reactive(richApp.view) }, 1180, 760)
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
 		tt.Frame()
@@ -319,7 +319,7 @@ func TestVisualViews(t *testing.T) {
 			status:  "阅读视图已加载",
 		}
 		spreadApp.setNativePage(&render.NativePage{Blocks: longSampleChapter()})
-		tt = ui.NewTester(spreadApp.view, tc.w, tc.h)
+		tt = ui.NewTester(func() { reactive(spreadApp.view) }, float32(tc.w), float32(tc.h))
 		tt.SetScale(2)
 		tt.SetDark(tc.dark)
 		tt.Frame()
@@ -342,7 +342,7 @@ func TestVisualViews(t *testing.T) {
 		testBitmapPage(color.RGBA{R: 247, G: 244, B: 238, A: 255}),
 		testBitmapPage(color.RGBA{R: 242, G: 246, B: 250, A: 255}),
 	}, 0)
-	tt = ui.NewTester(pdfSpreadApp.view, 1280, 780)
+	tt = ui.NewTester(func() { reactive(pdfSpreadApp.view) }, 1280, 780)
 	tt.SetScale(2)
 	tt.Frame()
 	saveTestPNG(t, outDir, "reader-pdf-2p.png", tt)
@@ -372,7 +372,7 @@ func TestVisualViews(t *testing.T) {
 		{Kind: "image", Align: "center", Image: ornamentPNG, HasAlpha: true, Alt: "PNG插图"},
 	}, longSampleChapter()[2:]...)
 	rasterApp.setNativePage(&render.NativePage{Blocks: rasterBlocks})
-	tt = ui.NewTester(rasterApp.view, 1280, 780)
+	tt = ui.NewTester(func() { reactive(rasterApp.view) }, 1280, 780)
 	tt.SetScale(2)
 	tt.Frame()
 	saveTestPNG(t, outDir, "reader-spread-raster.png", tt)

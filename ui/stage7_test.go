@@ -51,7 +51,7 @@ func TestMathLayoutAndNativeMathAccessibility(t *testing.T) {
 		t.Fatalf("inline math object missing: spans=%+v objects=%+v", spans, objects)
 	}
 
-	tt := ui.NewTester(app.view, 1000, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 760)
 	tt.Frame()
 	if tt.Image() == nil {
 		t.Fatal("math page produced no frame")
@@ -73,7 +73,7 @@ func TestMediaAudioControlsPlayPauseAndFallback(t *testing.T) {
 	opener := &fakeVideoOpener{}
 	app.audioEngine = backend
 	app.openVideo = opener.open
-	tt := ui.NewTester(app.view, 1080, 1600)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 1600)
 	tt.Frame()
 	if len(backend.opens) != 1 {
 		t.Fatalf("playable audio open count = %d (must skip external/unsupported), opens=%v", len(backend.opens), backend.opens)
@@ -207,7 +207,7 @@ func TestMediaNoResourceFallbackAndUnsupportedExport(t *testing.T) {
 			`<audio controls="controls" title="占位音频"><source src="track.opus"/></audio>`,
 		`<item id="opus" href="track.opus" media-type="audio/opus"/>`, files)
 	app, _, _, _ := openStage7AppAt(t, data, 0)
-	tt := ui.NewTester(app.view, 900, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "音频: 接入音频"); !ok {
 		t.Fatalf("no-resource card missing: %+v", tt.AccessAll())
@@ -255,7 +255,7 @@ func TestVideoPosterAndNoAutoplay(t *testing.T) {
 	app, _, _, _ := openStage7AppAt(t, data, 0)
 	opener := &fakeVideoOpener{}
 	app.openVideo = opener.open
-	tt := ui.NewTester(app.view, 980, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 980, 760)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleImage, "封面说明"); !ok {
 		t.Fatalf("poster role/label missing: %+v", tt.AccessAll())
@@ -398,7 +398,7 @@ func TestReadAloudUIHighlightNavigationAndClose(t *testing.T) {
 	if !app.isReadAloudHighlighted(1, block1) || app.readAloudChapter != 1 {
 		t.Fatalf("initial highlight = chapter %d block %d", app.readAloudChapter, app.readAloudBlock)
 	}
-	tt := ui.NewTester(app.view, 1080, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.Frame()
 	if !tt.HasText("朗读 1 / 3") {
 		t.Fatalf("read-aloud bar missing: %v", tt.Texts())
@@ -478,7 +478,7 @@ func TestBookInfoDialogAccessibilityGrouping(t *testing.T) {
 		len(app.infoData.Accessibility.AccessibilityFeatures) < 4 || len(app.infoData.Accessibility.ConformsTo) == 0 {
 		t.Fatalf("book info payload = %+v", app.infoData)
 	}
-	tt := ui.NewTester(app.view, 1080, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.Frame()
 	for _, want := range []string{
 		"书籍信息", "无障碍信息", "阅读方式", "视觉", "朗读与听觉", "导航", "危险提示", "认证与规范", "无障碍摘要",

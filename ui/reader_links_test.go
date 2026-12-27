@@ -132,7 +132,7 @@ func openReaderLinksApp(t *testing.T, columns int) *App {
 
 func TestReaderInternalLinkNavigationAndBack(t *testing.T) {
 	app := openReaderLinksApp(t, 2)
-	tt := ui.NewTester(app.view, 1000, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
 	if !tt.HasText("跳转目标") {
 		t.Fatalf("link text missing: %v", tt.Texts())
 	}
@@ -174,7 +174,7 @@ func TestReaderInternalLinkNavigationAndBack(t *testing.T) {
 
 func TestReaderFootnotePopup(t *testing.T) {
 	app := openReaderLinksApp(t, 1)
-	tt := ui.NewTester(app.view, 900, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
 	if err := tt.Click("[1]"); err != nil {
 		t.Fatalf("click footnote ref: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestReaderFootnotePopup(t *testing.T) {
 func TestReaderTOCFragmentAndBackRestoresSpread(t *testing.T) {
 	app := openReaderLinksApp(t, 2)
 	app.panel = "toc"
-	tt := ui.NewTester(app.view, 1100, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1100, 760)
 	if err := tt.Click("第二章"); err != nil {
 		t.Fatalf("click TOC chapter: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestReaderTOCFragmentAndBackRestoresSpread(t *testing.T) {
 
 func TestReaderExternalLinkConfirmation(t *testing.T) {
 	app := openReaderLinksApp(t, 1)
-	tt := ui.NewTester(app.view, 900, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
 	if err := tt.Click("外部链接"); err != nil {
 		t.Fatalf("click external link: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestReaderExternalLinkConfirmation(t *testing.T) {
 
 func TestReaderInternalLinkScrollsSingleColumnAnchor(t *testing.T) {
 	app := openReaderLinksApp(t, 1)
-	tt := ui.NewTester(app.view, 1000, 720)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
 	if err := tt.Click("跳转目标"); err != nil {
 		t.Fatalf("click internal link: %v", err)
 	}
@@ -294,8 +294,8 @@ func TestReaderInternalLinkScrollsSingleColumnAnchor(t *testing.T) {
 	if app.reader.Position() != 1 {
 		t.Fatalf("position after link = %d", app.reader.Position())
 	}
-	if app.readerScroll.Y <= 0 {
-		t.Fatalf("single-column view did not scroll to anchor, Y=%v", app.readerScroll.Y)
+	if app.scrollY() <= 0 {
+		t.Fatalf("single-column view did not scroll to anchor, Y=%v", app.scrollY())
 	}
 	rect, ok := tt.Find("目标锚点正文内容，应该在跳转后可见。")
 	if !ok {

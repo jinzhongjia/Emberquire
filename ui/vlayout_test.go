@@ -171,7 +171,7 @@ func TestVerticalViewRendersWithoutPanic(t *testing.T) {
 		},
 	}
 	a := &App{reader: &render.Session{Book: core.Book{ID: "v", Title: "竖排", Format: "epub"}, Count: 1}, page: *page, theme: "light", font: "serif", scale: 1, fontSize: 18, columns: 1, leading: 1.85, status: "阅读视图已加载"}
-	tt := ui.NewTester(a.view, 1100, 760)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1100, 760)
 	tt.Frame()
 	if a.spreadTotal < 1 {
 		t.Fatalf("vertical spread total = %d", a.spreadTotal)
@@ -190,7 +190,7 @@ func TestVerticalPaginationNavigation(t *testing.T) {
 	}
 	session := &render.Session{Book: core.Book{ID: "vnav", Title: "竖排翻页", Format: "epub"}, Count: 1}
 	a := &App{reader: session, page: page, theme: "light", font: "serif", scale: 1, fontSize: 18, columns: 1, leading: 1.85, status: "阅读视图已加载"}
-	tt := ui.NewTester(a.view, 700, 360)
+	tt := ui.NewTester(func() { reactive(a.view) }, 700, 360)
 	tt.Frame()
 	if a.spreadTotal < 2 {
 		t.Fatalf("expected multiple vertical pages, spreadTotal=%d pages=%d", a.spreadTotal, len(a.verticalCache.layout.Pages))
