@@ -7,6 +7,7 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -323,18 +324,28 @@ func formatBookSize(size int64) string {
 
 // renderBookInfoDialog draws the book details / accessibility dialog over
 // both the library and the reader.
-func renderBookInfoDialog(c *ui.Context, a *App, m locales.Messages) {
+func renderBookInfoDialog(a *App, m locales.Messages) {
 	if !a.infoOpen {
 		return
 	}
-	t := c.Theme()
-	p := paletteFor(c)
-	backdropCol := ui.RGBA(0, 0, 0, 0.14)
+
+	p := paletteFor()
+	backdropCol := s.RGBA(0, 0, 0, 0.14)
 	if p.Dark {
-		backdropCol = ui.RGBA(0, 0, 0, 0.42)
+		backdropCol = s.RGBA(0, 0, 0, 0.42)
 	}
-	ui.DialogBase(c, &a.infoOpen, func(backdrop, panel ui.Element) {
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.infoOpen in a *ui.Signal and pass it
+	ui.DialogBase(&a.infoOpen, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		backdrop.Background(backdropCol)
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Column is an attribute now: put s.Direction(s.Vertical) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(540).
 			Column().
 			Padding(18, 18, 16, 18).
@@ -343,23 +354,27 @@ func renderBookInfoDialog(c *ui.Context, a *App, m locales.Messages) {
 			Border(1, p.PopoverBorder).
 			Radius(14).
 			Shadow(0, 16, 44, -4, p.ShadowStrong)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, m.BookInfoTitle()).FontSize(15).FontWeight(700).TextColor(t.Text).Grow(1).SingleLine()
-			if ui.Button(c, m.CommonClose()).Key("bookinfo-close").Label(m.CommonClose()).FontSize(12).Padding(4, 10).Radius(7).Clicked() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(m.BookInfoTitle()).Style(s.FontSize(15), s.FontWeight(700), s.TextColor(s.Palette.Text), s.Grow(1), s.SingleLine(true))
+			ui.Button(m.CommonClose()).Key("bookinfo-close").Label(m.CommonClose()).Style(s.FontSize(12), s.Padding(4, 10), s.Radius(7)).OnClick(func() {
 				a.closeBookInfo()
-			}
+			})
 		})
-		ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+		// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(p.Hairline))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.infoLoading {
-			ui.Text(c, m.BookInfoLoading()).FontSize(12.5).TextColor(t.TextMuted)
+			ui.Text(m.BookInfoLoading()).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.infoErr != "" {
-			ui.Text(c, m.BookInfoLoadFailed(a.infoErr)).FontSize(12.5).TextColor(t.Danger).LineHeight(1.5)
+			ui.Text(m.BookInfoLoadFailed(a.infoErr)).Style(s.FontSize(12.5), s.TextColor(s.Palette.Danger), s.LineHeight(1.5))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.infoData == nil {
-			ui.Text(c, m.BookInfoCloudUnavailable()).FontSize(12.5).TextColor(t.TextMuted)
+			ui.Text(m.BookInfoCloudUnavailable()).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
 			return
 		}
 		info := a.infoData
@@ -367,17 +382,18 @@ func renderBookInfoDialog(c *ui.Context, a *App, m locales.Messages) {
 			if strings.TrimSpace(value) == "" {
 				return
 			}
-			ui.Row(c).Gap(12).AlignItems(ui.Start).FillWidth().Children(func() {
-				ui.Text(c, label).FontSize(12).TextColor(t.TextMuted).Width(88).Shrink(0)
-				ui.Text(c, value).FontSize(12.5).TextColor(t.Text).Grow(1).LineHeight(1.45)
+			ui.Row().Style(s.Gap(12), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+				ui.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Width(88), s.NoShrink(true))
+				ui.Text(value).Style(s.FontSize(12.5), s.TextColor(s.Palette.Text), s.Grow(1), s.LineHeight(1.45))
 			})
 		}
-		ui.Scroll(c).MaxHeight(520).FillWidth().Children(func() {
-			ui.Column(c).Gap(10).FillWidth().Children(func() {
-				ui.Column(c).Gap(4).FillWidth().Children(func() {
-					ui.Text(c, info.Book.Title).FontSize(15).FontWeight(600).TextColor(t.Text)
+		ui.ScrollView().Style(s.MaxHeight(520), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(10), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
+					ui.Text(info.Book.Title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(s.Palette.Text))
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if info.Book.Author != "" {
-						ui.Text(c, info.Book.Author).FontSize(12.5).TextColor(t.TextMuted)
+						ui.Text(info.Book.Author).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
 					}
 					meta := strings.ToUpper(info.Book.Format)
 					if size := formatBookSize(info.Book.Size); size != "" {
@@ -386,10 +402,11 @@ func renderBookInfoDialog(c *ui.Context, a *App, m locales.Messages) {
 					if info.Chapters > 0 {
 						meta += " · " + m.BookInfoChapters(info.Chapters)
 					}
-					ui.Text(c, meta).FontSize(11.5).TextColor(t.TextMuted)
+					ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				})
-				ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-				ui.Column(c).Gap(5).FillWidth().Children(func() {
+				// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(p.Hairline))
+				ui.Column().Style(s.Gap(5), s.Width(s.Fill)).Children(func() {
 					row(m.BookInfoAuthor(), info.Book.Author)
 					row(m.BookInfoLanguage(), info.Language)
 					row(m.BookInfoPublisher(), info.Publisher)
@@ -402,19 +419,21 @@ func renderBookInfoDialog(c *ui.Context, a *App, m locales.Messages) {
 					row(m.BookInfoSubjects(), strings.Join(info.Subjects, "、"))
 					row(m.BookInfoDescription(), info.Description)
 				})
-				ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-				ui.Text(c, m.AccessibilityTitle()).FontSize(13).FontWeight(600).TextColor(t.Text)
+				// TODO(mygo 1.0): .Background(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(p.Hairline))
+				ui.Text(m.AccessibilityTitle()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(s.Palette.Text))
 				groups := buildAccessibilityGroups(info.Accessibility, m)
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(groups) == 0 {
-					ui.Text(c, m.AccessibilityNone()).FontSize(12.5).TextColor(t.TextMuted)
+					ui.Text(m.AccessibilityNone()).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
 				} else {
 					for _, g := range groups {
-						ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Background(t.Surface).Radius(9).Children(func() {
-							ui.Text(c, g.Title).FontSize(12).FontWeight(600).TextColor(t.Text)
+						ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Padding(10, 12), s.Background(s.Palette.Surface), s.Radius(9)).Children(func() {
+							ui.Text(g.Title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.Text))
 							for _, r := range g.Rows {
-								ui.Row(c).Gap(10).AlignItems(ui.Start).FillWidth().Children(func() {
-									ui.Text(c, r.Label).FontSize(11.5).TextColor(t.TextMuted).Width(96).Shrink(0)
-									ui.Text(c, r.Value).FontSize(12).TextColor(t.Text).Grow(1).LineHeight(1.4)
+								ui.Row().Style(s.Gap(10), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+									ui.Text(r.Label).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Width(96), s.NoShrink(true))
+									ui.Text(r.Value).Style(s.FontSize(12), s.TextColor(s.Palette.Text), s.Grow(1), s.LineHeight(1.4))
 								})
 							}
 						})

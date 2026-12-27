@@ -5,7 +5,7 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/internal/render"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // progressThrottle bounds how often reading progress is written to SQLite
@@ -116,7 +116,7 @@ func (a *App) flushProgress() {
 	a.writeProgress(block, off, loc)
 }
 
-func (a *App) scrollAnchor(c *ui.Context, viewW float32, base float32, family string, leading float32, fg, muted, accent ui.Color, isDarkPaper bool) (int, int) {
+func (a *App) scrollAnchor(viewW float32, base float32, family string, leading float32, fg, muted, accent s.Color, isDarkPaper bool) (int, int) {
 	blocks := a.page.Blocks
 	if len(blocks) == 0 {
 		return 0, 0

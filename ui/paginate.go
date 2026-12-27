@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"emberquire/internal/render"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -262,14 +263,17 @@ func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, 
 	return
 }
 
-func shapeBlock(block render.NativeBlock, cont bool, family string, base, leading, colW float32, fg, accent ui.Color) (*ui.TextLayout, float32, float32, float32) {
+// TODO(mygo 1.0): a *ui.TextLayout is made by ui.ShapeText(s, style, width) (p.ShapeText in a Draw) and painted with p.Text(l, x, y, color); its Width, Height and Lines are fields, Caret and CaretAt return (x, y, h), IndexAt and PositionAt take (x, y), and its offsets count runes, not UTF-16 units
+func shapeBlock(block render.NativeBlock, cont bool, family string, base, leading, colW float32, fg, accent style.Color) (*ui.TextLayout, float32, float32, float32) {
 	f, insetX, padTop, padBot, useRich := blockTextMetrics(block, cont, family, base, leading, colW)
 	textW := max(float32(40), colW-insetX)
 	var layout *ui.TextLayout
 	if useRich && block.Kind != "code" {
 		spans, _ := buildUISpansWithFamily(block, f.Family, f.Size, fg, accent, cont, true)
+		// TODO(mygo 1.0): ui.ShapeRichText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 		layout = ui.ShapeRichText(spans, f, textW)
 	} else {
+		// TODO(mygo 1.0): ui.ShapeText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 		layout = ui.ShapeText(block.Text, f, textW)
 	}
 	return layout, padTop, padBot, textW
@@ -504,6 +508,7 @@ func measureTableRowHeight(row []string, isHead bool, family string, base, colW 
 		if cell == "" {
 			continue
 		}
+		// TODO(mygo 1.0): ui.ShapeText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 		_, h := ui.ShapeText(cell, f, cellW).Size()
 		if h > maxH {
 			maxH = h
@@ -517,7 +522,7 @@ func measureTableRowHeight(row []string, isHead bool, family string, base, colW 
 
 // paginateBlocks breaks semantic blocks into exact column-height pages using
 // MyGo's text shaping geometry so paragraphs split cleanly at line boundaries.
-func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSource, colW, colH, base float32, family string, leading float32, fg, accent ui.Color, isDarkPaper bool) []pageColumn {
+func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSource, colW, colH, base float32, family string, leading float32, fg, accent style.Color, isDarkPaper bool) []pageColumn {
 	if len(blocks) == 0 {
 		return []pageColumn{{}}
 	}

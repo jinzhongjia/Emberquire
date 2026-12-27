@@ -7,6 +7,7 @@ import (
 
 	"emberquire/internal/render"
 	"emberquire/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -262,7 +263,8 @@ func (a *App) confirmExternalLink(url string) {
 		return
 	}
 	m := a.bgm()
-	a.askConfirmCtx(m.ReaderOpenLinkTitle(), m.ReaderOpenLinkMessage(url), m.ReaderOpenLinkConfirm(), m.CommonCancel(), false, func(c *ui.Context) {
+	a.askConfirmCtx(m.ReaderOpenLinkTitle(), m.ReaderOpenLinkMessage(url), m.ReaderOpenLinkConfirm(), m.CommonCancel(), false, func() {
+		c := ui.Current()
 		c.OpenURL(url)
 	})
 }
@@ -297,21 +299,32 @@ func (a *App) handleLinkClick(span render.NativeSpan) {
 	a.jumpReader(span.Href.Spine, span.Href.Fragment)
 }
 
-func renderFootnoteDialog(c *ui.Context, a *App, m locales.Messages) {
+func renderFootnoteDialog(a *App, m locales.Messages) {
+	c := ui.Current()
 	if !a.footnoteOpen || a.reader == nil {
 		return
 	}
 	t := c.Theme()
-	p := paletteFor(c)
-	backdropCol := ui.RGBA(0, 0, 0, 0.14)
+	p := paletteFor()
+	backdropCol := s.RGBA(0, 0, 0, 0.14)
 	if p.Dark {
-		backdropCol = ui.RGBA(0, 0, 0, 0.42)
+		backdropCol = s.RGBA(0, 0, 0, 0.42)
 	}
 	_, fg, muted := readerPageColors(t, a.theme)
 	isDarkPaper := a.theme == "dark" || (a.theme == "" && t.Dark)
-	_, _, _, _, _, base, family, leading := a.readerStyleParams(c)
-	ui.DialogBase(c, &a.footnoteOpen, func(backdrop, panel ui.Element) {
+	_, _, _, _, _, base, family, leading := a.readerStyleParams()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.footnoteOpen in a *ui.Signal and pass it
+	ui.DialogBase(&a.footnoteOpen, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		backdrop.Background(backdropCol)
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Column is an attribute now: put s.Direction(s.Vertical) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(420).
 			Column().
 			Padding(18, 18, 14, 18).
@@ -320,24 +333,28 @@ func renderFootnoteDialog(c *ui.Context, a *App, m locales.Messages) {
 			Border(1, p.PopoverBorder).
 			Radius(14).
 			Shadow(0, 16, 44, -4, p.ShadowStrong)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			title := m.ReaderFootnote()
 			if strings.TrimSpace(a.footnoteTitle) != "" {
 				title += " · " + truncateLabel(a.footnoteTitle, 24)
 			}
-			ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(fg).Grow(1).SingleLine()
-			if ui.Button(c, m.CommonClose()).Key("footnote-close").FontSize(12).Padding(4, 10).Radius(7).Clicked() {
+			// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(fg), s.Grow(1), s.SingleLine(true))
+			// TODO(mygo 1.0): this handler changes a.footnoteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			ui.Button(m.CommonClose()).Key("footnote-close").Style(s.FontSize(12), s.Padding(4, 10), s.Radius(7)).OnClick(func() {
 				a.footnoteOpen = false
-			}
+			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(a.footnoteBlocks) == 0 {
-			ui.Text(c, m.ReaderFootnoteEmpty()).FontSize(12.5).TextColor(muted).LineHeight(1.5).FillWidth()
+			// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(m.ReaderFootnoteEmpty()).Style(s.FontSize(12.5), s.TextColor(muted), s.LineHeight(1.5), s.Width(s.Fill))
 			return
 		}
-		ui.Scroll(c).MaxHeight(340).FillWidth().Children(func() {
-			ui.Column(c).Gap(10).Children(func() {
+		ui.ScrollView().Style(s.MaxHeight(340), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(10)).Children(func() {
 				for i, block := range a.footnoteBlocks {
-					a.renderNativeBlock(c, pageFragment{block: block, origIdx: i}, base, family, leading, 380, 260, fg, muted, t.Accent, isDarkPaper, nil, i == 0)
+					a.renderNativeBlock(pageFragment{block: block, origIdx: i}, base, family, leading, 380, 260, fg, muted, s.Palette.Accent, isDarkPaper, nil, i == 0)
 				}
 			})
 		})

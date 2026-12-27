@@ -9,6 +9,7 @@ import (
 	"emberquire/internal/core"
 	"emberquire/internal/store"
 	"emberquire/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -134,13 +135,14 @@ func TestAppearanceAndAccentControls(t *testing.T) {
 	}
 
 	var gotDark bool
-	var gotAccent ui.Color
-	tt = ui.NewTester(func(c *ui.Context) {
-		th := emberTheme(c, a.appTheme, a.appAccent)
+	var gotAccent s.Color
+	tt = ui.NewTester(func() {
+		c := ui.Current()
+		th := emberTheme(a.appTheme, a.appAccent)
 		c.SetTheme(th)
 		gotDark = th.Dark
 		gotAccent = th.Accent
-		a.accountView(c)
+		a.accountView()
 	}, 1180, 760)
 	if !gotDark {
 		t.Fatal("expected dark theme override to apply")

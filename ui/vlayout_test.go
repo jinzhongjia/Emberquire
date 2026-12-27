@@ -7,6 +7,7 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/internal/render"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,9 +18,9 @@ func testVerticalConfig(height, width float32) verticalConfig {
 		Leading:      1.6,
 		ColumnHeight: height,
 		PageWidth:    width,
-		Fg:           ui.Hex("#1d1d1f"),
-		Muted:        ui.Hex("#76767a"),
-		Accent:       ui.Hex("#0a84ff"),
+		Fg:           s.Hex("#1d1d1f"),
+		Muted:        s.Hex("#76767a"),
+		Accent:       s.Hex("#0a84ff"),
 	}
 }
 

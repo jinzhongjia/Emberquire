@@ -10,7 +10,8 @@ import (
 // activeLocale returns the effective BCP 47 locale tag for UI rendering or
 // background status messages: explicit user override, then the active window
 // or tester locale, then the app locale, defaulting to Simplified Chinese.
-func (a *App) activeLocale(c *ui.Context) string {
+func (a *App) activeLocale() string {
+	c := ui.Current()
 	if a.lang != "" {
 		return a.lang
 	}
@@ -27,13 +28,14 @@ func (a *App) activeLocale(c *ui.Context) string {
 }
 
 // m returns typed localized messages for the current build frame.
-func (a *App) m(c *ui.Context) locales.Messages {
-	return locales.In(a.activeLocale(c))
+func (a *App) m() locales.Messages {
+	return locales.In(a.activeLocale())
 }
 
 // bgm returns typed localized messages for background goroutines.
 func (a *App) bgm() locales.Messages {
-	return locales.In(a.activeLocale(nil))
+	// TODO(mygo 1.0): activeLocale reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	return locales.In(a.activeLocale())
 }
 
 // setLanguage switches the UI language immediately ("" = System Default) and
