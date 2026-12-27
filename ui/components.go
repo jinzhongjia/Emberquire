@@ -155,7 +155,7 @@ func renderBookCoverThumb(book core.Book, cover ui.ImageSource, w, h float32, p 
 // author, and hairline progress indicator.
 func bookCoverCard(book core.Book, cover ui.ImageSource, percent float64, p applePalette, m locales.Messages, onOpen func(), menu func(*ui.Menu)) {
 	ui.Column().Style(s.Width(148), s.Gap(8)).ContextMenu(menu).Children(func() {
-		coverBtn := ui.ButtonBase().Key(book.ID).Style(s.Width(148), s.Height(212), s.Overflow(s.Clip), s.Radius(2, 7, 7, 2),
+		coverBtn := ui.ButtonBase().Key("open-" + book.ID).Style(s.Width(148), s.Height(212), s.Overflow(s.Clip), s.Radius(2, 7, 7, 2),
 			s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Spread: -2, Color: p.BookShadow}),
 			s.Hover(s.Shadow(s.BoxShadow{Y: 12, Blur: 26, Spread: -3, Color: p.BookShadowHover}))).Tooltip(m.BookOpenTooltip(book.Title))
 		coverBtn.Children(func() {
