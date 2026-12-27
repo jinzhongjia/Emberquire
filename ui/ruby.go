@@ -4,6 +4,7 @@ import (
 	"unicode/utf8"
 
 	"emberquire/internal/render"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,8 +16,8 @@ type rubyRender struct {
 	notes       []string
 	baseFont    ui.Font
 	noteFont    ui.Font
-	baseColor   ui.Color
-	noteColor   ui.Color
+	baseColor   style.Color
+	noteColor   style.Color
 	objectAbove float32
 	objectBelow float32
 	math        *mathRender
@@ -51,7 +52,7 @@ func fontMetricsOr(f ui.Font, size float32) (ascent, descent float32) {
 	return ascent, descent
 }
 
-func spanTextColor(s render.NativeSpan, fg, accent ui.Color) ui.Color {
+func spanTextColor(s render.NativeSpan, fg, accent style.Color) style.Color {
 	c := fg
 	if s.Link {
 		c = accent
@@ -64,7 +65,7 @@ func spanTextColor(s render.NativeSpan, fg, accent ui.Color) ui.Color {
 
 // makeRubyRender builds the inline-object span and draw description for a
 // NativeSpan carrying ruby annotations.
-func makeRubyRender(s render.NativeSpan, family string, size float32, fg, accent ui.Color) (ui.Span, rubyRender) {
+func makeRubyRender(s render.NativeSpan, family string, size float32, fg, accent style.Color) (ui.Span, rubyRender) {
 	fam := family
 	if s.FontFamily != "" {
 		fam = s.FontFamily
@@ -98,6 +99,7 @@ func makeRubyRender(s render.NativeSpan, family string, size float32, fg, accent
 	ascent, descent := fontMetricsOr(baseFont, size)
 	above := rubYHeightForLine(rubyH, ascent, size)
 	below := max(descent, size*0.2)
+	// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
 	obj := ui.Span{
 		Text:          "\uFFFC",
 		ObjectWidth:   width,
@@ -135,7 +137,7 @@ func drawRubyObject(p *ui.Painter, r ui.Rect, spec rubyRender) {
 	drawCenteredGlyphs(p, spec.base, spec.baseFont, r.X, r.W, baseBaseline, spec.baseColor)
 }
 
-func drawCenteredGlyphs(p *ui.Painter, text string, f ui.Font, x, width, baseline float32, color ui.Color) {
+func drawCenteredGlyphs(p *ui.Painter, text string, f ui.Font, x, width, baseline float32, color style.Color) {
 	if text == "" {
 		return
 	}
@@ -147,7 +149,7 @@ func drawCenteredGlyphs(p *ui.Painter, text string, f ui.Font, x, width, baselin
 
 // buildUISpansWithRuby builds inline spans for a block, replacing ruby spans
 // with inline objects and returning the draw map keyed by rune offset.
-func buildUISpansWithFamily(block render.NativeBlock, family string, size float32, fg, accent ui.Color, cont bool, ruby bool) ([]ui.Span, map[int]rubyRender) {
+func buildUISpansWithFamily(block render.NativeBlock, family string, size float32, fg, accent style.Color, cont bool, ruby bool) ([]ui.Span, map[int]rubyRender) {
 	mono := nativeFontFamily("mono")
 	var spans []ui.Span
 	var rubyMap map[int]rubyRender
@@ -161,6 +163,7 @@ func buildUISpansWithFamily(block render.NativeBlock, family string, size float3
 	}
 	if len(block.Spans) == 0 {
 		text := transformNativeText(block.Text, block.TextTransform)
+		// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
 		spans = append(spans, ui.Span{Text: text, Lang: block.Lang})
 		return spans, rubyMap
 	}
@@ -185,12 +188,13 @@ func buildUISpansWithFamily(block render.NativeBlock, family string, size float3
 			runePos++
 			continue
 		}
+		// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
 		sp := ui.Span{
-			Text:          s.Text,
-			Italic:        s.Italic,
-			Underline:     s.Underline,
-			Strikethrough: s.Strikethrough,
-			Lang:          s.Lang,
+			Text: s.Text,
+
+			Lang: s.Lang, Style: style.Of(style.Italic(s.Italic),
+				style.Underline(s.Underline),
+				style.Strikethrough(s.Strikethrough)),
 		}
 		if s.FontFamily != "" {
 			sp.Font = s.FontFamily
@@ -224,7 +228,7 @@ func buildUISpansWithFamily(block render.NativeBlock, family string, size float3
 	return spans, rubyMap
 }
 
-func buildUISpansFor(block render.NativeBlock, size float32, fg, accent ui.Color, cont bool) []ui.Span {
+func buildUISpansFor(block render.NativeBlock, size float32, fg, accent style.Color, cont bool) []ui.Span {
 	family := effectiveBlockFamily(block, "")
 	spans, _ := buildUISpansWithFamily(block, family, size, fg, accent, cont, false)
 	return spans

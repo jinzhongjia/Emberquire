@@ -10,6 +10,7 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/internal/render"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -129,7 +130,7 @@ func TestPaginateReflowableSplitIntegrity(t *testing.T) {
 		}
 	}
 
-	cols := paginateBlocks(blocks, blockImgs, 380, 520, 17.5, nativeFontFamily("serif"), 1.88, ui.Hex("#1d1d1f"), ui.Hex("#0a84ff"), false)
+	cols := paginateBlocks(blocks, blockImgs, 380, 520, 17.5, nativeFontFamily("serif"), 1.88, style.Hex("#1d1d1f"), style.Hex("#0a84ff"), false)
 	if len(cols) < 2 {
 		t.Fatalf("expected >= 2 columns for long chapter, got %d", len(cols))
 	}

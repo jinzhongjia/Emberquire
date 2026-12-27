@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"emberquire/internal/mathml"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -55,9 +56,10 @@ func TestMathLayoutConstructs(t *testing.T) {
 	// Draw each construct into a real painter and check ink is produced.
 	for name, box := range map[string]*mathBox{"frac": frac, "sup": sup, "sub": sub, "subsup": subsup, "sqrt": sqrt, "root": root, "underover": underover} {
 		box := box
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Box(c).Size(box.w+16, box.height()+16).Draw(func(p *ui.Painter, r ui.Rect) {
-				box.draw(p, r.X+8, r.Y+8+box.ascent, ui.Hex("#101010"))
+		tt := ui.NewTester(func() {
+			// TODO(mygo 1.0): .Size(box.w + 16) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(s.Width(box.w+16), s.Height(box.height()+16)).Draw(func(p *ui.Painter, r ui.Rect) {
+				box.draw(p, r.X+8, r.Y+8+box.ascent, s.Hex("#101010"))
 			})
 		}, 120, 80)
 		tt.Frame()

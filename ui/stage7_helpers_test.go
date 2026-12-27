@@ -15,6 +15,7 @@ import (
 	"emberquire/internal/render"
 	"emberquire/internal/store"
 	"emberquire/internal/testutil"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -189,9 +190,9 @@ type fakeVideoHandle struct {
 	err          error
 }
 
-func (v *fakeVideoHandle) Element(c *ui.Context, w, h float32) ui.Element {
+func (v *fakeVideoHandle) Element(w, h float32) ui.Element {
 	v.elementCalls++
-	return ui.Box(c).Size(w, h).Label("视频画面")
+	return ui.Box().Style(s.Width(w), s.Height(h)).Label("视频画面")
 }
 func (v *fakeVideoHandle) Play() {
 	v.playing = true

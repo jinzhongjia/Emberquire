@@ -286,12 +286,14 @@ func (r *readAloudController) Close() {
 
 // tickReadAloud runs the state machine once per frame and asks for another
 // frame while playback advances.
-func (a *App) tickReadAloud(c *ui.Context) {
+func (a *App) tickReadAloud() {
+	c := ui.Current()
 	if a.readAloud == nil {
 		return
 	}
 	a.readAloud.Tick()
 	if a.readAloud.IsPlaying() {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(60 * time.Millisecond)
 	}
 }

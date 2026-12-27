@@ -11,6 +11,7 @@ import (
 	"emberquire/internal/library"
 	"emberquire/internal/render"
 	"emberquire/internal/store"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/font/gofont/goregular"
 )
@@ -124,7 +125,7 @@ func openEmbeddedFontApp(t *testing.T, publisherFonts bool) (*App, *render.Sessi
 
 func renderedSpanFont(app *App) string {
 	for _, b := range app.page.Blocks {
-		for _, sp := range buildUISpansFor(b, 18, ui.Hex("#1d1d1f"), ui.Hex("#c2410c"), false) {
+		for _, sp := range buildUISpansFor(b, 18, s.Hex("#1d1d1f"), s.Hex("#c2410c"), false) {
 			if sp.Font != "" {
 				return sp.Font
 			}

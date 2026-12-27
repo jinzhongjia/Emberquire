@@ -8,6 +8,7 @@ import (
 
 	"emberquire/internal/render"
 	"emberquire/internal/testutil"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,7 +35,7 @@ func TestMathLayoutAndNativeMathAccessibility(t *testing.T) {
 		t.Fatalf("fraction height %.1f does not stack numerator/denominator", fraction.height())
 	}
 	// Inline math produces an inline object with a math draw callback.
-	spans, objects := buildUISpansWithFamily(inlineText, family, 18, ui.Hex("#1d1d1f"), ui.Hex("#0a84ff"), false, true)
+	spans, objects := buildUISpansWithFamily(inlineText, family, 18, s.Hex("#1d1d1f"), s.Hex("#0a84ff"), false, true)
 	foundObject, foundMath := false, false
 	for _, sp := range spans {
 		if sp.ObjectWidth > 0 && sp.ObjectHeight > 0 {

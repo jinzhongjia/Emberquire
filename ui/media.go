@@ -9,6 +9,7 @@ import (
 
 	"emberquire/internal/render"
 	"emberquire/locales"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	mygovideo "github.com/egoist/mygo/ui/video"
 )
@@ -16,7 +17,7 @@ import (
 // videoHandle abstracts MyGo's system video player so tests can supply a
 // deterministic fake; the real implementation wraps *ui.VideoPlayer.
 type videoHandle interface {
-	Element(c *ui.Context, w, h float32) ui.Element
+	Element(w, h float32) ui.Element
 	Play()
 	Pause()
 	Seek(time.Duration)
@@ -41,8 +42,8 @@ func openRealVideo(path string) (videoHandle, error) {
 	return &realVideoHandle{player: player}, nil
 }
 
-func (v *realVideoHandle) Element(c *ui.Context, w, h float32) ui.Element {
-	return ui.Video(c, v.player).Fit(ui.Contain).Size(w, h)
+func (v *realVideoHandle) Element(w, h float32) ui.Element {
+	return ui.Video(v.player).Fit(ui.Contain).Style(style.Width(w), style.Height(h))
 }
 func (v *realVideoHandle) Play()                   { v.player.Play() }
 func (v *realVideoHandle) Pause()                  { v.player.Pause() }
@@ -240,11 +241,11 @@ func mediaFileURL(path string) string {
 
 // renderMediaBlock draws a native audio/video card or a graceful fallback
 // placeholder with system-player export.
-func (a *App) renderMediaBlock(c *ui.Context, session *render.Session, block render.NativeBlock, key string, base float32, family string, fg, muted, accent ui.Color) ui.Element {
-	m := a.m(c)
+func (a *App) renderMediaBlock(session *render.Session, block render.NativeBlock, key string, base float32, family string, fg, muted, accent style.Color) ui.Element {
+	m := a.m()
 	media := block.Media
 	if media == nil {
-		return ui.Box(c)
+		return ui.Box()
 	}
 	st := a.mediaStateFor(session, key, block, media)
 	kindLabel := m.MediaAudioLabel()
@@ -270,15 +271,16 @@ func (a *App) renderMediaBlock(c *ui.Context, session *render.Session, block ren
 		}
 	}
 	if st.fallbackCause != "" {
-		return a.renderMediaFallback(c, session, st, block, kindLabel, title, base, family, fg, muted, accent, m)
+		return a.renderMediaFallback(session, st, block, kindLabel, title, base, family, fg, muted, accent, m)
 	}
 	if block.Kind == "video" {
-		return a.renderVideoCard(c, session, st, block, title, base, family, fg, muted, accent, m)
+		return a.renderVideoCard(session, st, block, title, base, family, fg, muted, accent, m)
 	}
-	return a.renderAudioCard(c, session, st, block, title, base, family, fg, muted, accent, m)
+	return a.renderAudioCard(session, st, block, title, base, family, fg, muted, accent, m)
 }
 
-func (a *App) renderMediaFallback(c *ui.Context, session *render.Session, st *mediaBlockState, block render.NativeBlock, kindLabel, title string, base float32, family string, fg, muted, accent ui.Color, m locales.Messages) ui.Element {
+func (a *App) renderMediaFallback(session *render.Session, st *mediaBlockState, block render.NativeBlock, kindLabel, title string, base float32, family string, fg, muted, accent style.Color, m locales.Messages) ui.Element {
+	c := ui.Current()
 	reason := m.MediaFallbackUnsupported()
 	switch st.fallbackCause {
 	case "no-resource":
@@ -292,35 +294,34 @@ func (a *App) renderMediaFallback(c *ui.Context, session *render.Session, st *me
 	}
 	fallbackPath := st.fallbackPath
 	fallbackType := st.fallbackType
-	return ui.Column(c).
-		FillWidth().
-		Padding(max(float32(8), block.MarginTop), 14, max(float32(8), block.MarginBottom), 14).
-		Gap(8).
-		Background(fg.Alpha(0.05)).
-		Border(1, fg.Alpha(0.14)).
-		Radius(10).
+	// TODO(mygo 1.0): .Padding(max(float32(8), block.MarginTop)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(fg.Alpha(0.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(fg.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Column().
+		Style(style.Width(style.Fill), style.Padding(max(float32(8), block.MarginTop), 14, max(float32(8), block.MarginBottom), 14), style.Gap(8), style.Background(fg.Alpha(0.05)), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.14)), style.Radius(10)).
 		Role(ui.RoleGroup).
 		Label(kindLabel + ": " + title).
 		Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, kindLabel).FontSize(base * 0.82).FontWeight(600).TextColor(accent)
-				ui.Text(c, title).FontSize(base * 0.86).FontWeight(500).TextColor(fg).Grow(1).SingleLine()
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+				ui.Text(kindLabel).Style(style.FontSize(base*0.82), style.FontWeight(600), style.TextColor(accent))
+				ui.Text(title).Style(style.FontSize(base*0.86), style.FontWeight(500), style.TextColor(fg), style.Grow(1), style.SingleLine(true))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if st.duration > 0 {
-					ui.Text(c, formatMediaTime(st.duration)).FontSize(base * 0.75).TextColor(muted)
+					ui.Text(formatMediaTime(st.duration)).Style(style.FontSize(base*0.75), style.TextColor(muted))
 				}
 			})
-			ui.Text(c, reason).FontSize(base * 0.78).TextColor(muted).LineHeight(1.45).FillWidth()
-			openBtn := ui.ButtonBase(c).
+			ui.Text(reason).Style(style.FontSize(base*0.78), style.TextColor(muted), style.LineHeight(1.45), style.Width(style.Fill))
+			openBtn := ui.ButtonBase().
 				Key("media-open-"+st.key).
 				Label(m.MediaOpenSystem()).
 				Disabled(session == nil || fallbackPath == "").
-				FontSize(base*0.8).
-				Padding(5, 10).
-				Radius(7)
+				Style(style.FontSize(base*0.8), style.Padding(5, 10), style.Radius(7))
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			openBtn.Background(accent.Alpha(0.14))
 			openBtn.Children(func() {
-				ui.Text(c, m.MediaOpenSystem()).FontSize(base * 0.8).FontWeight(500).TextColor(accent)
+				ui.Text(m.MediaOpenSystem()).Style(style.FontSize(base*0.8), style.FontWeight(500), style.TextColor(accent))
 			})
+			// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 			if openBtn.Clicked() && session != nil && fallbackPath != "" {
 				if path, _, err := session.MediaFile(fallbackPath); err == nil {
 					_ = fallbackType
@@ -332,36 +333,36 @@ func (a *App) renderMediaFallback(c *ui.Context, session *render.Session, st *me
 		})
 }
 
-func (a *App) mediaCardChrome(c *ui.Context, block render.NativeBlock, kindLabel, title string, base float32, fg, accent ui.Color, build func()) ui.Element {
-	return ui.Column(c).
-		FillWidth().
-		Padding(max(float32(8), block.MarginTop), 12, max(float32(8), block.MarginBottom), 12).
-		Gap(8).
-		Background(fg.Alpha(0.04)).
-		Border(1, fg.Alpha(0.12)).
-		Radius(10).
+func (a *App) mediaCardChrome(block render.NativeBlock, kindLabel, title string, base float32, fg, accent style.Color, build func()) ui.Element {
+	// TODO(mygo 1.0): .Padding(max(float32(8), block.MarginTop)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(fg.Alpha(0.04)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(fg.Alpha(0.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Column().
+		Style(style.Width(style.Fill), style.Padding(max(float32(8), block.MarginTop), 12, max(float32(8), block.MarginBottom), 12), style.Gap(8), style.Background(fg.Alpha(0.04)), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.12)), style.Radius(10)).
 		Role(ui.RoleGroup).
 		Label(kindLabel + ": " + title).
 		Children(build)
 }
 
-func (a *App) mediaControlRow(c *ui.Context, session *render.Session, st *mediaBlockState, block render.NativeBlock, base float32, fg, muted, accent ui.Color, m locales.Messages, toggle func()) {
+func (a *App) mediaControlRow(session *render.Session, st *mediaBlockState, block render.NativeBlock, base float32, fg, muted, accent style.Color, m locales.Messages, toggle func()) {
+	c := ui.Current()
 	playLabel := m.MediaPlay()
 	if st.playing {
 		playLabel = m.MediaPause()
 	}
-	playBtn := ui.ButtonBase(c).Key("media-play-"+st.key).Label(playLabel).Tooltip(playLabel).Role(ui.RoleButton).Size(32, 28).Center().Radius(7)
+	playBtn := ui.ButtonBase().Key("media-play-"+st.key).Label(playLabel).Tooltip(playLabel).Role(ui.RoleButton).Style(style.Width(32), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	playBtn.Background(accent.Alpha(0.14))
 	playBtn.Children(func() {
 		glyph := "▶"
 		if st.playing {
 			glyph = "⏸"
 		}
-		ui.Text(c, glyph).FontSize(base * 0.82).FontWeight(600).TextColor(accent)
+		ui.Text(glyph).Style(style.FontSize(base*0.82), style.FontWeight(600), style.TextColor(accent))
 	})
-	if playBtn.Clicked() {
+	playBtn.OnClick(func() {
 		toggle()
-	}
+	})
 	durSec := st.duration.Seconds()
 	if durSec <= 0 {
 		durSec = 1
@@ -372,7 +373,9 @@ func (a *App) mediaControlRow(c *ui.Context, session *render.Session, st *mediaB
 	if st.slider < 0 {
 		st.slider = 0
 	}
-	slider := ui.Slider(c, &st.slider, 0, durSec).Label(m.MediaPosition()).Grow(1)
+	// TODO(mygo 1.0): ui.Slider takes a signal in 1.0, not a pointer: keep st.slider in a *ui.Signal and pass it
+	slider := ui.Slider(&st.slider, 0, durSec).Label(m.MediaPosition()).Style(style.Grow(1))
+	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 	if slider.Changed() && st.duration > 0 {
 		target := time.Duration(st.slider * float64(time.Second))
 		if st.audio != nil {
@@ -382,13 +385,14 @@ func (a *App) mediaControlRow(c *ui.Context, session *render.Session, st *mediaB
 			st.video.Seek(target)
 		}
 	}
-	ui.Text(c, formatMediaTime(st.current)+" / "+formatMediaTime(st.duration)).FontSize(base * 0.74).TextColor(muted)
+	ui.Text(formatMediaTime(st.current)+" / "+formatMediaTime(st.duration)).Style(style.FontSize(base*0.74), style.TextColor(muted))
 	if st.playing {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(80 * time.Millisecond)
 	}
 }
 
-func (a *App) renderAudioCard(c *ui.Context, session *render.Session, st *mediaBlockState, block render.NativeBlock, title string, base float32, family string, fg, muted, accent ui.Color, m locales.Messages) ui.Element {
+func (a *App) renderAudioCard(session *render.Session, st *mediaBlockState, block render.NativeBlock, title string, base float32, family string, fg, muted, accent style.Color, m locales.Messages) ui.Element {
 	if st.audio != nil {
 		pos := st.audio.Position()
 		if dur := st.audio.Duration(); dur > 0 {
@@ -402,13 +406,13 @@ func (a *App) renderAudioCard(c *ui.Context, session *render.Session, st *mediaB
 			st.slider = pos.Seconds()
 		}
 	}
-	return a.mediaCardChrome(c, block, m.MediaAudioLabel(), title, base, fg, accent, func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-			ui.Text(c, title).FontSize(base * 0.9).FontWeight(600).TextColor(fg).Grow(1).SingleLine()
-			ui.Text(c, m.MediaAudioLabel()).FontSize(base * 0.72).TextColor(muted)
+	return a.mediaCardChrome(block, m.MediaAudioLabel(), title, base, fg, accent, func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+			ui.Text(title).Style(style.FontSize(base*0.9), style.FontWeight(600), style.TextColor(fg), style.Grow(1), style.SingleLine(true))
+			ui.Text(m.MediaAudioLabel()).Style(style.FontSize(base*0.72), style.TextColor(muted))
 		})
-		ui.Row(c).Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
-			a.mediaControlRow(c, session, st, block, base, fg, muted, accent, m, func() {
+		ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+			a.mediaControlRow(session, st, block, base, fg, muted, accent, m, func() {
 				if st.audio == nil {
 					a.openAudioState(session, st)
 				}
@@ -430,7 +434,7 @@ func (a *App) renderAudioCard(c *ui.Context, session *render.Session, st *mediaB
 	})
 }
 
-func (a *App) renderVideoCard(c *ui.Context, session *render.Session, st *mediaBlockState, block render.NativeBlock, title string, base float32, family string, fg, muted, accent ui.Color, m locales.Messages) ui.Element {
+func (a *App) renderVideoCard(session *render.Session, st *mediaBlockState, block render.NativeBlock, title string, base float32, family string, fg, muted, accent style.Color, m locales.Messages) ui.Element {
 	if st.video != nil {
 		pos := st.video.Position()
 		if dur := st.video.Duration(); dur > 0 {
@@ -446,21 +450,24 @@ func (a *App) renderVideoCard(c *ui.Context, session *render.Session, st *mediaB
 	}
 	videoW := min(float32(520), max(float32(220), base*0+340))
 	videoH := videoW * 9 / 16
-	return a.mediaCardChrome(c, block, m.MediaVideoLabel(), title, base, fg, accent, func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-			ui.Text(c, title).FontSize(base * 0.9).FontWeight(600).TextColor(fg).Grow(1).SingleLine()
-			ui.Text(c, m.MediaVideoLabel()).FontSize(base * 0.72).TextColor(muted)
+	return a.mediaCardChrome(block, m.MediaVideoLabel(), title, base, fg, accent, func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+			ui.Text(title).Style(style.FontSize(base*0.9), style.FontWeight(600), style.TextColor(fg), style.Grow(1), style.SingleLine(true))
+			ui.Text(m.MediaVideoLabel()).Style(style.FontSize(base*0.72), style.TextColor(muted))
 		})
 		// Picture area: system video when opened/ready, otherwise poster or
 		// a neutral placeholder. Video never autoplays.
 		showPlayer := st.video != nil && (st.video.Ready() || st.playing)
-		ui.Row(c).FillWidth().Children(func() {
+		ui.Row().Style(style.Width(style.Fill)).Children(func() {
 			if showPlayer {
-				el := st.video.Element(c, videoW, videoH)
+				el := st.video.Element(videoW, videoH)
 				el.Label(title).Role(ui.RoleImage)
 				return
 			}
-			box := ui.Box(c).Size(videoW, videoH).Radius(8).Clip().Background(fg.Alpha(0.10)).Role(ui.RoleImage)
+			// TODO(mygo 1.0): .Size(videoW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(fg.Alpha(0.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			box := ui.Box().Style(style.Width(videoW), style.Height(videoH), style.Radius(8), style.Overflow(style.Clip), style.Background(fg.Alpha(0.10))).Role(ui.RoleImage)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if st.posterSrc != nil {
 				posterLabel := strings.TrimSpace(block.Media.PosterAlt)
 				if posterLabel == "" {
@@ -468,20 +475,21 @@ func (a *App) renderVideoCard(c *ui.Context, session *render.Session, st *mediaB
 				}
 				box.Label(posterLabel).Tooltip(posterLabel)
 				box.Children(func() {
-					ui.Image(c, st.posterSrc).Fit(ui.Cover).Size(videoW, videoH)
+					// TODO(mygo 1.0): .Size(videoW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Image(st.posterSrc).Fit(ui.Cover).Style(style.Width(videoW), style.Height(videoH))
 				})
 			} else {
 				box.Label(m.MediaVideoLabel() + ": " + title)
 				box.Children(func() {
-					ui.Column(c).Fill().Center().Gap(4).Children(func() {
-						ui.Text(c, "▶").FontSize(22).TextColor(accent)
-						ui.Text(c, m.MediaVideoLabel()).FontSize(base * 0.78).TextColor(muted)
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(4)).Children(func() {
+						ui.Text("▶").Style(style.FontSize(22), style.TextColor(accent))
+						ui.Text(m.MediaVideoLabel()).Style(style.FontSize(base*0.78), style.TextColor(muted))
 					})
 				})
 			}
 		})
-		ui.Row(c).Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
-			a.mediaControlRow(c, session, st, block, base, fg, muted, accent, m, func() {
+		ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+			a.mediaControlRow(session, st, block, base, fg, muted, accent, m, func() {
 				if st.video == nil {
 					a.openVideoState(session, st)
 					if st.video == nil {

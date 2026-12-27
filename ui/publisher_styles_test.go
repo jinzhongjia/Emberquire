@@ -11,6 +11,7 @@ import (
 	"emberquire/internal/library"
 	"emberquire/internal/render"
 	"emberquire/internal/store"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -179,10 +180,10 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 		t.Fatalf("dark background on light theme must fall back, got %q", bg)
 	}
 	// Rendered UI spans carry the accepted color.
-	spans := buildUISpansFor(app.page.Blocks[0], 18, ui.Hex("#1d1d1f"), ui.Hex("#c2410c"), false)
+	spans := buildUISpansFor(app.page.Blocks[0], 18, s.Hex("#1d1d1f"), s.Hex("#c2410c"), false)
 	sawColor := false
 	for _, sp := range spans {
-		if sp.Color == ui.Hex("#1a4d8f") {
+		if sp.Color == s.Hex("#1a4d8f") {
 			sawColor = true
 		}
 	}

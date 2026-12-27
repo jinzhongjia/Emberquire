@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"emberquire/internal/render"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -146,7 +147,7 @@ type verticalTextStyle struct {
 	Weight   int
 	Italic   bool
 	Lang     string
-	Color    ui.Color
+	Color    mygostyle.Color
 	Features string
 	Code     bool
 	Link     bool
@@ -190,9 +191,9 @@ type verticalConfig struct {
 	Leading      float32
 	ColumnHeight float32
 	PageWidth    float32
-	Fg           ui.Color
-	Muted        ui.Color
-	Accent       ui.Color
+	Fg           mygostyle.Color
+	Muted        mygostyle.Color
+	Accent       mygostyle.Color
 }
 
 type verticalLayout struct {
@@ -372,14 +373,14 @@ func combiningDigitsLimit(mode string) int {
 	return 2
 }
 
-func parseVerticalColor(raw string, fallback ui.Color) ui.Color {
+func parseVerticalColor(raw string, fallback mygostyle.Color) mygostyle.Color {
 	if c, ok := parseNativeColor(raw); ok {
 		return c
 	}
 	return fallback
 }
 
-func vStyleFor(block render.NativeBlock, sp *render.NativeSpan, cfg verticalConfig, size float32, base ui.Color) verticalTextStyle {
+func vStyleFor(block render.NativeBlock, sp *render.NativeSpan, cfg verticalConfig, size float32, base mygostyle.Color) verticalTextStyle {
 	fam := cfg.Family
 	if block.FontFamily != "" {
 		fam = block.FontFamily
@@ -472,7 +473,7 @@ func blockSizeForVertical(block render.NativeBlock, base float32) float32 {
 	}
 }
 
-func blockColorForVertical(block render.NativeBlock, cfg verticalConfig) ui.Color {
+func blockColorForVertical(block render.NativeBlock, cfg verticalConfig) mygostyle.Color {
 	fallback := cfg.Fg
 	switch block.Kind {
 	case "caption":
@@ -636,7 +637,7 @@ func (l verticalLayout) PageOfBlockOffset(block, offset int) (int, bool) {
 	return 0, false
 }
 
-func (b *vBuilder) laySpan(block render.NativeBlock, sp *render.NativeSpan, cfg verticalConfig, size float32, baseColor ui.Color, runeBase int) {
+func (b *vBuilder) laySpan(block render.NativeBlock, sp *render.NativeSpan, cfg verticalConfig, size float32, baseColor mygostyle.Color, runeBase int) {
 	style := vStyleFor(block, sp, cfg, size, baseColor)
 	text := vTextFor(block, sp)
 	if text == "" {
@@ -876,7 +877,7 @@ func drawVerticalCell(p *ui.Painter, cell *verticalCell, cx, y float32, page ui.
 			descent = cell.Style.Size * 0.22
 		}
 		ox := cx - (ascent-descent)/2
-		p.Transform(ui.Rotation(90), ox, y, func() {
+		p.Transform(ui.Rotation(90).Around(ox, y), func() {
 			p.Glyphs(glyphs, ox, y, cell.Style.Color)
 		})
 	case vCellCombined:

@@ -6,12 +6,13 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/internal/render"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestRubyHorizontalReservesAnnotationSpace(t *testing.T) {
-	fg := ui.Hex("#1d1d1f")
-	accent := ui.Hex("#0a84ff")
+	fg := s.Hex("#1d1d1f")
+	accent := s.Hex("#0a84ff")
 	plain := render.NativeBlock{
 		Kind: "paragraph", Text: "漢字",
 		Spans: []render.NativeSpan{{Text: "漢字"}},
@@ -57,8 +58,8 @@ func TestRubyDrawObjectsPaintsBaseAndNotes(t *testing.T) {
 		Spans: []render.NativeSpan{{Text: "漢", Ruby: []string{"かん"}}},
 	}
 	app := &App{theme: "light", font: "serif", scale: 1, fontSize: 22, columns: 1, leading: 1.85}
-	tt := ui.NewTester(func(c *ui.Context) {
-		el := app.renderBlockTextFor(c, block, nativeFontFamily("serif"), 22, 1.85, ui.Hex("#1d1d1f"), ui.Hex("#0a84ff"), false, false)
+	tt := ui.NewTester(func() {
+		el := app.renderBlockTextFor(block, nativeFontFamily("serif"), 22, 1.85, s.Hex("#1d1d1f"), s.Hex("#0a84ff"), false, false)
 		_ = el
 	}, 600, 260)
 	tt.Frame()
@@ -69,7 +70,7 @@ func TestRubyDrawObjectsPaintsBaseAndNotes(t *testing.T) {
 
 func TestRubyParsingInReaderBlocks(t *testing.T) {
 	block := render.NativeBlock{Kind: "paragraph", Text: "漢", Spans: []render.NativeSpan{{Text: "漢", Ruby: []string{"かん"}}}}
-	spans, rubyMap := buildUISpansWithFamily(block, nativeFontFamily("serif"), 18, ui.Hex("#1d1d1f"), ui.Hex("#0a84ff"), false, true)
+	spans, rubyMap := buildUISpansWithFamily(block, nativeFontFamily("serif"), 18, s.Hex("#1d1d1f"), s.Hex("#0a84ff"), false, true)
 	if len(spans) != 1 || len(rubyMap) != 1 || spans[0].ObjectWidth <= 0 || spans[0].ObjectHeight <= 0 {
 		t.Fatalf("ruby object spans = %+v map=%+v", spans, rubyMap)
 	}
@@ -80,7 +81,7 @@ func TestRubyParsingInReaderBlocks(t *testing.T) {
 	mixed := render.NativeBlock{Kind: "paragraph", Text: "A漢", Spans: []render.NativeSpan{
 		{Text: "A"}, {Text: "漢", Ruby: []string{"かん"}},
 	}}
-	spans, rubyMap = buildUISpansWithFamily(mixed, nativeFontFamily("serif"), 18, ui.Hex("#1d1d1f"), ui.Hex("#0a84ff"), false, true)
+	spans, rubyMap = buildUISpansWithFamily(mixed, nativeFontFamily("serif"), 18, s.Hex("#1d1d1f"), s.Hex("#0a84ff"), false, true)
 	if len(spans) != 2 || !strings.HasSuffix(spans[1].Text, "\uFFFC") {
 		t.Fatalf("mixed spans = %+v", spans)
 	}
