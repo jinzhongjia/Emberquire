@@ -121,8 +121,8 @@ func TestDesktopReader(t *testing.T) {
 	}
 	stop := start()
 	for _, book := range books {
-		run("wait", "key="+book.ID)
-		run("press", "key="+book.ID, "--settle")
+		run("wait", "key=open-"+book.ID)
+		run("press", "key=open-"+book.ID, "--settle")
 		run("wait", "--text", "阅读视图已加载")
 		snapshot := run("snapshot", "--full")
 		if strings.Contains(snapshot, "webview") || !strings.Contains(snapshot, "1 / 2") {
@@ -168,8 +168,8 @@ func TestDesktopReader(t *testing.T) {
 	}
 	stop = start()
 	for _, book := range books {
-		run("wait", "key="+book.ID)
-		run("press", "key="+book.ID, "--settle")
+		run("wait", "key=open-"+book.ID)
+		run("press", "key=open-"+book.ID, "--settle")
 		run("wait", "--text", "阅读视图已加载")
 		if snapshot := run("snapshot"); !strings.Contains(snapshot, "2 / 2") {
 			t.Fatalf("position not restored after restart: %s", snapshot)
@@ -286,8 +286,8 @@ func TestDesktopEmbeddedFont(t *testing.T) {
 	}
 	run("open", "--socket", socket)
 	run("wait", "--text", "Emberquire")
-	run("wait", "key="+books[0].ID)
-	run("press", "key="+books[0].ID, "--settle")
+	run("wait", "key=open-"+books[0].ID)
+	run("press", "key=open-"+books[0].ID, "--settle")
 	run("wait", "--text", "阅读视图已加载")
 	snapshot := run("snapshot", "--full")
 	for _, want := range []string{"Embedded font sample: iiiiiiii mmmmmmmm", "嵌入字体测试正文"} {

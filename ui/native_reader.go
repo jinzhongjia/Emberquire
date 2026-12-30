@@ -9,42 +9,43 @@ import (
 	"unicode/utf8"
 
 	"emberquire/internal/render"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // readerPageColors resolves the reading surface colors. "auto" follows
 // the app theme; explicit reader themes keep their own crisp paper/ink pairs.
-func readerPageColors(t *ui.Theme, readerTheme string) (bg, fg, muted ui.Color) {
+func readerPageColors(t *ui.Theme, readerTheme string) (bg, fg, muted style.Color) {
 	switch readerTheme {
 	case "light":
-		return ui.Hex("#fcfcfb"), ui.Hex("#1d1d1f"), ui.Hex("#76767a")
+		return style.Hex("#fcfcfb"), style.Hex("#1d1d1f"), style.Hex("#76767a")
 	case "dark":
-		return ui.Hex("#141416"), ui.Hex("#dcdce0"), ui.Hex("#86868e")
+		return style.Hex("#141416"), style.Hex("#dcdce0"), style.Hex("#86868e")
 	case "sepia":
-		return ui.Hex("#f7f1e3"), ui.Hex("#3d3226"), ui.Hex("#8a7965")
+		return style.Hex("#f7f1e3"), style.Hex("#3d3226"), style.Hex("#8a7965")
 	case "eink":
-		return ui.Hex("#ffffff"), ui.Hex("#000000"), ui.Hex("#4a4a4a")
+		return style.Hex("#ffffff"), style.Hex("#000000"), style.Hex("#4a4a4a")
 	}
 	return t.Background, t.Text, t.TextMuted
 }
 
 // readerChromeColors harmonizes reader toolbars and borders with the active
 // paper theme so Sepia, Dark, Light, E-Ink, and Auto all feel seamless.
-func readerChromeColors(t *ui.Theme, readerTheme string) (barBg, border, controlHover ui.Color) {
+func readerChromeColors(t *ui.Theme, readerTheme string) (barBg, border, controlHover style.Color) {
 	switch readerTheme {
 	case "light":
-		return ui.Hex("#f6f6f5"), ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.06)
+		return style.Hex("#f6f6f5"), style.RGBA(0, 0, 0, 0.08), style.RGBA(0, 0, 0, 0.06)
 	case "dark":
-		return ui.Hex("#1c1c1f"), ui.RGBA(255, 255, 255, 0.09), ui.RGBA(255, 255, 255, 0.08)
+		return style.Hex("#1c1c1f"), style.RGBA(255, 255, 255, 0.09), style.RGBA(255, 255, 255, 0.08)
 	case "sepia":
-		return ui.Hex("#efe7d6"), ui.RGBA(61, 50, 38, 0.12), ui.RGBA(61, 50, 38, 0.07)
+		return style.Hex("#efe7d6"), style.RGBA(61, 50, 38, 0.12), style.RGBA(61, 50, 38, 0.07)
 	case "eink":
-		return ui.Hex("#ffffff"), ui.Hex("#d4d4d4"), ui.RGBA(0, 0, 0, 0.06)
+		return style.Hex("#ffffff"), style.Hex("#d4d4d4"), style.RGBA(0, 0, 0, 0.06)
 	}
 	if t.Dark {
-		return ui.Hex("#1c1c1f"), ui.RGBA(255, 255, 255, 0.09), ui.RGBA(255, 255, 255, 0.08)
+		return style.Hex("#1c1c1f"), style.RGBA(255, 255, 255, 0.09), style.RGBA(255, 255, 255, 0.08)
 	}
-	return ui.Hex("#f7f7f8"), ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.06)
+	return style.Hex("#f7f7f8"), style.RGBA(0, 0, 0, 0.08), style.RGBA(0, 0, 0, 0.06)
 }
 
 // nativeFontFamily maps a reader font choice to a system family that has
@@ -101,9 +102,11 @@ func (a *App) drawerWidth() float32 {
 	return 0
 }
 
-func (a *App) readerCanvasSize(c *ui.Context) (viewW, viewH float32) {
-	winW, winH := c.Size()
-	topBarH := max(float32(48), c.TitleBar().Height) + 1
+func (a *App) readerCanvasSize() (viewW, viewH float32) {
+	c := ui.Current()
+	win := c.Size().Get()
+	winW, winH := win.Width, win.Height
+	topBarH := max(float32(48), c.TitleBar().Get().Height) + 1
 	const bottomBarH = float32(43)
 	viewW = max(float32(360), winW-a.drawerWidth())
 	viewH = max(float32(200), winH-topBarH-bottomBarH)
@@ -147,7 +150,8 @@ func (a *App) resolvedFontSize() float64 {
 	return 18
 }
 
-func (a *App) readerStyleParams(c *ui.Context) (bg, fg, muted ui.Color, isDarkPaper bool, scale, base float32, family string, leading float32) {
+func (a *App) readerStyleParams() (bg, fg, muted style.Color, isDarkPaper bool, scale, base float32, family string, leading float32) {
+	c := ui.Current()
 	t := c.Theme()
 	bg, fg, muted = readerPageColors(t, a.theme)
 	isDarkPaper = a.theme == "dark" || (a.theme == "" && t.Dark)
@@ -162,28 +166,28 @@ func (a *App) readerStyleParams(c *ui.Context) (bg, fg, muted ui.Color, isDarkPa
 	return
 }
 
-func textAlignFor(align string) ui.Align {
+func textAlignFor(align string) style.Alignment {
 	return textAlignForDir(align, false)
 }
 
 // textAlignForDir maps CSS physical text-align values to MyGo's logical
 // alignment, compensating for an element laid out right to left.
-func textAlignForDir(align string, rtl bool) ui.Align {
+func textAlignForDir(align string, rtl bool) style.Alignment {
 	switch align {
 	case "center":
-		return ui.Center
+		return style.Center
 	case "right":
 		if rtl {
-			return ui.Start
+			return style.Start
 		}
-		return ui.End
+		return style.End
 	case "left":
 		if rtl {
-			return ui.End
+			return style.End
 		}
-		return ui.Start
+		return style.Start
 	default:
-		return ui.Start
+		return style.Start
 	}
 }
 
@@ -200,10 +204,10 @@ func needsFirstLineIndent(block render.NativeBlock) bool {
 	return true
 }
 
-func parseNativeColor(s string) (ui.Color, bool) {
+func parseNativeColor(s string) (style.Color, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" || !strings.HasPrefix(s, "#") {
-		return ui.Transparent, false
+		return style.Transparent, false
 	}
 	h := s[1:]
 	parse := func(a, b int) (uint8, bool) {
@@ -219,38 +223,38 @@ func parseNativeColor(s string) (ui.Color, bool) {
 		g, ok2 := parse(1, 2)
 		b, ok3 := parse(2, 3)
 		if !ok1 || !ok2 || !ok3 {
-			return ui.Transparent, false
+			return style.Transparent, false
 		}
 		a := uint8(255)
 		if len(h) == 4 {
 			av, ok := parse(3, 4)
 			if !ok {
-				return ui.Transparent, false
+				return style.Transparent, false
 			}
 			a = av * 17
 		}
-		return ui.Color{R: r * 17, G: g * 17, B: b * 17, A: a}, true
+		return style.RGBA(r*17, g*17, b*17, float32(a)/255), true
 	case 6, 8:
 		r, ok1 := parse(0, 2)
 		g, ok2 := parse(2, 4)
 		b, ok3 := parse(4, 6)
 		if !ok1 || !ok2 || !ok3 {
-			return ui.Transparent, false
+			return style.Transparent, false
 		}
 		a := uint8(255)
 		if len(h) == 8 {
 			av, ok := parse(6, 8)
 			if !ok {
-				return ui.Transparent, false
+				return style.Transparent, false
 			}
 			a = av
 		}
-		return ui.Color{R: r, G: g, B: b, A: a}, true
+		return style.RGBA(r, g, b, float32(a)/255), true
 	}
-	return ui.Transparent, false
+	return style.Transparent, false
 }
 
-func colorToHex(c ui.Color) string {
+func colorToHex(c style.Color) string {
 	if c.A < 255 {
 		return fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A)
 	}
@@ -299,43 +303,39 @@ func transformNativeText(text, mode string) string {
 	return text
 }
 
-func applyNativeSpanStyle(sp *ui.Span, s render.NativeSpan, size float32, fg, accent ui.Color) {
+func applyNativeSpanStyle(sp *ui.Span, s render.NativeSpan, size float32, fg, accent style.Color) {
+	var attrs []style.Attr
 	if c, ok := parseNativeColor(s.Color); ok {
-		sp.Color = c
+		attrs = append(attrs, style.TextColor(c))
 	}
 	if c, ok := parseNativeColor(s.BackgroundColor); ok {
-		sp.Background = c
+		attrs = append(attrs, style.Background(c))
 	}
 	if s.SmallCaps {
-		if sp.Features == "" {
-			sp.Features = "smcp"
-		} else {
-			sp.Features += ",smcp"
-		}
+		attrs = append(attrs, style.FontFeatures("smcp"))
 	}
 	if s.TextTransform != "" {
 		sp.Text = transformNativeText(sp.Text, s.TextTransform)
 	}
-	if s.Lang != "" {
-		sp.Lang = s.Lang
-	}
 	if s.LetterSpacing != 0 {
-		sp.LetterSpacing = size * s.LetterSpacing
-		sp.NoLetterSpacing = true
+		attrs = append(attrs, style.LetterSpacing(size*s.LetterSpacing))
 	}
 	if s.Link {
 		if s.Color == "" {
-			sp.Color = accent
+			attrs = append(attrs, style.TextColor(accent))
 		}
-		sp.Underline = true
+		attrs = append(attrs, style.Underline(true))
+	}
+	if len(attrs) > 0 {
+		sp.Style = style.Of(append([]style.Attr{sp.Style}, attrs...)...)
 	}
 }
 
-func buildUISpans(block render.NativeBlock, size float32, fg, accent ui.Color) []ui.Span {
+func buildUISpans(block render.NativeBlock, size float32, fg, accent style.Color) []ui.Span {
 	return buildUISpansFor(block, size, fg, accent, false)
 }
 
-func parseBlockBorderColor(block render.NativeBlock, fallback ui.Color) (width float32, col ui.Color, ok bool) {
+func parseBlockBorderColor(block render.NativeBlock, fallback style.Color) (width float32, col style.Color, ok bool) {
 	widths := [4]float32{block.BorderTopWidth, block.BorderRightWidth, block.BorderBottomWidth, block.BorderLeftWidth}
 	for _, w := range widths {
 		if w > width {
@@ -343,7 +343,7 @@ func parseBlockBorderColor(block render.NativeBlock, fallback ui.Color) (width f
 		}
 	}
 	if width <= 0 {
-		return 0, ui.Transparent, false
+		return 0, style.Transparent, false
 	}
 	for _, s := range []string{block.BorderTopColor, block.BorderRightColor, block.BorderBottomColor, block.BorderLeftColor} {
 		if c, valid := parseNativeColor(s); valid {
@@ -353,18 +353,19 @@ func parseBlockBorderColor(block render.NativeBlock, fallback ui.Color) (width f
 	return width, fallback.Alpha(0.22), true
 }
 
-func applyBlockTextDecor(el ui.Element, block render.NativeBlock, size float32, fallback ui.Color) ui.Element {
+func applyBlockTextDecor(el ui.Element, block render.NativeBlock, size float32, fallback style.Color) ui.Element {
+	var attrs []style.Attr
 	if c, ok := parseNativeColor(block.TextColor); ok {
-		el.TextColor(c)
+		attrs = append(attrs, style.TextColor(c))
 	}
 	if c, ok := parseNativeColor(block.BackgroundColor); ok {
-		el.Background(c)
+		attrs = append(attrs, style.Background(c))
 	}
 	if block.LineHeight > 0 {
-		el.LineHeight(block.LineHeight)
+		attrs = append(attrs, style.LineHeight(block.LineHeight))
 	}
 	if block.LetterSpacing != 0 {
-		el.LetterSpacing(block.LetterSpacing * size)
+		attrs = append(attrs, style.LetterSpacing(block.LetterSpacing*size))
 	}
 	if block.Direction == "rtl" {
 		el.Direction(ui.RightToLeft)
@@ -373,13 +374,16 @@ func applyBlockTextDecor(el ui.Element, block render.NativeBlock, size float32, 
 		el.Lang(block.Lang)
 	}
 	if block.MarginLeft != 0 {
-		el.MarginLeft(block.MarginLeft)
+		attrs = append(attrs, style.MarginLeft(block.MarginLeft))
 	}
 	if block.MarginRight != 0 {
-		el.MarginRight(block.MarginRight)
+		attrs = append(attrs, style.MarginRight(block.MarginRight))
 	}
 	if w, c, ok := parseBlockBorderColor(block, fallback); ok {
-		el.Border(w, c)
+		attrs = append(attrs, style.BorderWidth(w), style.BorderColor(c))
+	}
+	if len(attrs) > 0 {
+		el.Style(attrs...)
 	}
 	return el
 }
@@ -390,7 +394,7 @@ func applyBlockPadding(el ui.Element, block render.NativeBlock, top, right, bott
 	bottom += block.PaddingBottom
 	left += block.PaddingLeft
 	if top != 0 || right != 0 || bottom != 0 || left != 0 {
-		el.Padding(top, right, bottom, left)
+		el.Style(style.Padding(top, right, bottom, left))
 	}
 	return el
 }
@@ -406,38 +410,34 @@ func blockHasLinks(block render.NativeBlock) bool {
 
 // interactiveRichText builds a RichText whose clickable spans are inline
 // Link children, so each link keeps its own hit area and keyboard focus while
-// wrapping with the paragraph. Ruby spans become inline objects drawn with
-// DrawObjects.
-func (a *App) interactiveRichText(c *ui.Context, block render.NativeBlock, family string, size float32, fg, accent ui.Color, cont bool) ui.Element {
+// wrapping with the paragraph. Ruby spans become inline elements drawn by
+// their spec.
+func (a *App) interactiveRichText(block render.NativeBlock, family string, size float32, fg, accent style.Color, cont bool) ui.Element {
 	mono := nativeFontFamily("mono")
-	rt := ui.RichText(c)
-	rubyMap := map[int]rubyRender{}
-	runePos := 0
-	rt.Children(func() {
+	return ui.RichText(func() {
+		runePos := 0
 		if !cont && needsFirstLineIndent(block) {
-			ui.RichText(c, ui.Span{Text: "\u3000\u3000"})
+			ui.RichText(func() { ui.Text("\u3000\u3000") })
 			runePos += 2
 		}
 		for _, s := range block.Spans {
 			if s.Math != nil && s.Href == nil {
 				if obj, spec, ok := makeMathInlineRender(s, family, size, fg, accent); ok {
 					specCopy := spec
-					rubyMap[runePos] = rubyRender{math: &specCopy}
-					ui.RichText(c, obj)
+					emitInlineObject(obj, rubyRender{math: &specCopy})
 					runePos++
 					continue
 				}
 			}
 			if len(s.Ruby) > 0 && s.Href == nil {
 				obj, spec := makeRubyRender(s, family, size, fg, accent)
-				rubyMap[runePos] = spec
-				ui.RichText(c, obj)
+				emitInlineObject(obj, spec)
 				runePos++
 				continue
 			}
 			if s.Href != nil {
 				text := transformNativeText(s.Text, s.TextTransform)
-				link := ui.Link(c, text, "")
+				link := ui.Link(text, "")
 				linkFamily := family
 				if s.FontFamily != "" {
 					linkFamily = s.FontFamily
@@ -445,88 +445,52 @@ func (a *App) interactiveRichText(c *ui.Context, block render.NativeBlock, famil
 				if s.Code {
 					linkFamily = mono
 				}
-				link.Font(linkFamily).FontSize(size).TextColor(accent).Underline()
+				attrs := []style.Attr{style.Font(linkFamily), style.FontSize(size), style.TextColor(accent), style.Underline(true)}
 				if col, ok := parseNativeColor(s.Color); ok {
-					link.TextColor(col)
+					attrs = append(attrs, style.TextColor(col))
 				}
 				if bcol, ok := parseNativeColor(s.BackgroundColor); ok {
-					link.Background(bcol)
+					attrs = append(attrs, style.Background(bcol))
 				}
 				if s.Bold {
-					link.FontWeight(700)
+					attrs = append(attrs, style.FontWeight(700))
 				}
 				if s.Italic {
-					link.Italic()
+					attrs = append(attrs, style.Italic(true))
 				}
 				if s.Strikethrough {
-					link.Strikethrough()
+					attrs = append(attrs, style.Strikethrough(true))
 				}
 				if s.Code {
-					link.FontSize(size * 0.86).Background(fg.Alpha(0.06)).Radius(4).PaddingX(4)
+					attrs = append(attrs, style.FontSize(size*0.86), style.Background(fg.Alpha(0.06)), style.Radius(4), style.PaddingX(float32(4)))
 				}
 				if s.Sup || s.Sub {
-					link.FontSize(size * 0.74)
+					attrs = append(attrs, style.FontSize(size*0.74))
 				}
 				if s.LetterSpacing != 0 {
-					link.LetterSpacing(size * s.LetterSpacing)
+					attrs = append(attrs, style.LetterSpacing(size*s.LetterSpacing))
 				}
 				if s.SmallCaps {
-					link.FontFeatures("smcp")
+					attrs = append(attrs, style.FontFeatures("smcp"))
 				}
+				link.Style(attrs...)
 				if s.Lang != "" {
 					link.Lang(s.Lang)
 				}
-				if link.Clicked() {
+				link.OnClick(func() {
+					defer touch()
 					a.handleLinkClick(s)
-				}
+				})
 				runePos += utf8.RuneCountInString(text)
 				continue
 			}
-			span := ui.Span{Text: s.Text, Lang: s.Lang}
-			if s.FontFamily != "" {
-				span.Font = s.FontFamily
-			}
-			if s.Bold {
-				span.Weight = 700
-			}
-			if s.Italic {
-				span.Italic = true
-			}
-			if s.Underline {
-				span.Underline = true
-			}
-			if s.Strikethrough {
-				span.Strikethrough = true
-			}
-			if s.Code {
-				if s.FontFamily == "" {
-					span.Font = mono
-				}
-				span.Size = size * 0.86
-				span.Background = fg.Alpha(0.06)
-				span.Radius = 4
-				span.PaddingX = 4
-			}
-			if s.Sup {
-				span.Size = size * 0.74
-				span.BaselineShift = size * 0.32
-			} else if s.Sub {
-				span.Size = size * 0.74
-				span.BaselineShift = -size * 0.18
-			}
-			if s.TextTransform == "" && block.TextTransform != "" && s.Href == nil {
-				span.Text = transformNativeText(span.Text, block.TextTransform)
-			}
-			applyNativeSpanStyle(&span, s, size, fg, accent)
+			span := nativeTextSpan(block, s, size, fg, accent)
 			runePos += utf8.RuneCountInString(span.Text)
-			ui.RichText(c, span)
+			emitSpan(span, s.Lang)
 		}
 	})
-	if len(rubyMap) > 0 {
-		rt.DrawObjects(rubyDrawCallback(rubyMap))
-	}
-	return rt
 }
+
 func effectiveBlockFamily(block render.NativeBlock, userFamily string) string {
 	if block.FontFamily != "" {
 		return block.FontFamily
@@ -534,21 +498,20 @@ func effectiveBlockFamily(block render.NativeBlock, userFamily string) string {
 	return userFamily
 }
 
-func (a *App) renderBlockTextFor(c *ui.Context, block render.NativeBlock, family string, size, leading float32, fg, accent ui.Color, bold, cont bool) ui.Element {
+func (a *App) renderBlockTextFor(block render.NativeBlock, family string, size, leading float32, fg, accent style.Color, bold, cont bool) ui.Element {
 	family = effectiveBlockFamily(block, family)
 	useRich := len(block.Spans) > 0 || (!cont && needsFirstLineIndent(block))
 	var el ui.Element
 	switch {
 	case blockHasLinks(block):
-		el = a.interactiveRichText(c, block, family, size, fg, accent, cont)
+		el = a.interactiveRichText(block, family, size, fg, accent, cont)
 	case useRich:
-		spans, rubyMap := buildUISpansWithFamily(block, family, size, fg, accent, cont, true)
-		el = ui.RichText(c, spans...)
-		if len(rubyMap) > 0 {
-			el.DrawObjects(rubyDrawCallback(rubyMap))
-		}
+		spans, rubyMap, langs := buildUISpansLang(block, family, size, fg, accent, cont, true)
+		el = richTextOf(spans, rubyMap, langs)
+		// mygo 1.0 gives RichText no accessible name of its own.
+		el.Label(block.Text)
 	default:
-		el = ui.Text(c, transformNativeText(block.Text, block.TextTransform))
+		el = ui.Text(transformNativeText(block.Text, block.TextTransform))
 	}
 	if blockHasMath(block) && block.Kind != "math" {
 		if label := mathLinearLabel(block); label != "" {
@@ -556,18 +519,19 @@ func (a *App) renderBlockTextFor(c *ui.Context, block render.NativeBlock, family
 		}
 	}
 	rtl := block.Direction == "rtl"
-	el.Font(family).FontSize(size).TextColor(fg).LineHeight(leading).FillWidth().TextAlign(textAlignForDir(block.Align, rtl))
+	attrs := []style.Attr{style.Font(family), style.FontSize(size), style.TextColor(fg), style.LineHeight(leading), style.Width(style.Fill), style.TextAlign(textAlignForDir(block.Align, rtl))}
 	if bold || block.Bold {
-		el.FontWeight(700)
+		attrs = append(attrs, style.FontWeight(700))
 	}
 	if block.Italic {
-		el.Italic()
+		attrs = append(attrs, style.Italic(true))
 	}
+	el.Style(attrs...)
 	el = applyBlockTextDecor(el, block, size, fg)
 	return el
 }
 
-func (a *App) renderNativeBlock(c *ui.Context, frag pageFragment, base float32, family string, leading, colW, maxImgH float32, fg, muted, accent ui.Color, isDarkPaper bool, blockImages map[int]ui.ImageSource, colTop bool) {
+func (a *App) renderNativeBlock(frag pageFragment, base float32, family string, leading, colW, maxImgH float32, fg, muted, accent style.Color, isDarkPaper bool, blockImages map[int]ui.ImageSource, colTop bool) {
 	block := frag.block
 	highlight := a.readAloud != nil && a.reader != nil &&
 		a.isReadAloudHighlighted(a.reader.Position(), frag.origIdx)
@@ -579,41 +543,41 @@ func (a *App) renderNativeBlock(c *ui.Context, frag pageFragment, base float32, 
 		src := blockImages[frag.origIdx]
 		if src == nil {
 			if block.Alt != "" {
-				ui.Text(c, block.Alt).Font(family).FontSize(base * 0.82).TextColor(muted).FillWidth().TextAlign(textAlignFor(block.Align)).Label(block.Alt)
+				ui.Text(block.Alt).Style(style.Font(family), style.FontSize(base*0.82), style.TextColor(muted), style.Width(style.Fill), style.TextAlign(textAlignFor(block.Align))).Label(block.Alt)
 			}
 			return
 		}
 		drawW, drawH := resolveImageDrawSize(block, src, colW, maxImgH, base)
 		align := textAlignFor(block.Align)
 		if block.Align == "" {
-			align = ui.Center
+			align = style.Center
 		}
 		padTop := max(float32(8), block.MarginTop) + block.PaddingTop
 		padBot := max(float32(6), block.MarginBottom) + block.PaddingBottom
-		ui.Row(c).FillWidth().Justify(align).Padding(padTop, block.PaddingRight, padBot, block.PaddingLeft).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(align), style.Padding(padTop, block.PaddingRight, padBot, block.PaddingLeft)).Children(func() {
 			renderImg := func() {
-				el := ui.Image(c, src).Fit(ui.Contain).Size(drawW, drawH).Role(ui.RoleImage)
+				el := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(style.Width(drawW), style.Height(drawH)).Role(ui.RoleImage)
 				if block.Alt != "" {
 					el.Tooltip(block.Alt).Label(block.Alt)
 				}
 				_ = el
 			}
 			if isDarkPaper && block.HasAlpha {
-				ui.Box(c).Padding(10).Radius(8).Background(ui.Hex("#ececee")).Children(renderImg)
+				ui.Box().Style(style.Padding(10), style.Radius(8), style.Background(style.Hex("#ececee"))).Children(renderImg)
 			} else {
 				renderImg()
 			}
 		})
 	case "math":
-		a.renderMathBlock(c, block, family, base, fg, muted, accent)
+		a.renderMathBlock(block, family, base, fg, muted, accent)
 	case "audio", "video":
 		if a.reader == nil || block.Media == nil {
 			return
 		}
 		key := fmt.Sprintf("%s:%d:%d", a.reader.Token, a.reader.Position(), frag.origIdx)
-		el := a.renderMediaBlock(c, a.reader, block, key, base, family, fg, muted, accent)
+		el := a.renderMediaBlock(a.reader, block, key, base, family, fg, muted, accent)
 		if c2, ok := parseNativeColor(block.BackgroundColor); ok {
-			el.Background(c2)
+			el.Style(style.Background(c2))
 		}
 	case "heading":
 		factor := headingFactor(block)
@@ -622,9 +586,9 @@ func (a *App) renderNativeBlock(c *ui.Context, frag pageFragment, base float32, 
 			padTop = min(padTop, 8)
 		}
 		padBot := max(float32(4), block.MarginBottom)
-		el := a.renderBlockTextFor(c, block, family, base*factor, 1.34, fg, accent, true, false)
+		el := a.renderBlockTextFor(block, family, base*factor, 1.34, fg, accent, true, false)
 		if block.LetterSpacing == 0 {
-			el.LetterSpacing(-0.25)
+			el.Style(style.LetterSpacing(-0.25))
 		}
 		el = applyBlockPadding(el, block, padTop, 0, padBot, 0)
 	case "caption":
@@ -632,7 +596,7 @@ func (a *App) renderNativeBlock(c *ui.Context, frag pageFragment, base float32, 
 		if block.FontScale > 0 {
 			size = base * block.FontScale
 		}
-		el := a.renderBlockTextFor(c, block, family, size, 1.45, muted, accent, false, frag.cont)
+		el := a.renderBlockTextFor(block, family, size, 1.45, muted, accent, false, frag.cont)
 		el = applyBlockPadding(el, block, 0, 0, max(float32(6), block.MarginBottom), 0)
 	case "quote":
 		padTop := max(float32(4), block.MarginTop)
@@ -645,89 +609,82 @@ func (a *App) renderNativeBlock(c *ui.Context, frag pageFragment, base float32, 
 		}
 		padTop += block.PaddingTop
 		padBot += block.PaddingBottom
-		ui.Row(c).Gap(14).AlignItems(ui.Stretch).FillWidth().Padding(padTop, block.PaddingRight, padBot, block.PaddingLeft).Children(func() {
-			ui.Column(c).Width(3).Background(fg.Alpha(0.22)).Radius(2)
-			a.renderBlockTextFor(c, block, family, base*0.95, leading, muted, accent, false, frag.cont).Italic().Grow(1)
+		ui.Row().Style(style.Gap(14), style.Align(style.Stretch), style.Width(style.Fill), style.Padding(padTop, block.PaddingRight, padBot, block.PaddingLeft)).Children(func() {
+			ui.Column().Style(style.Width(3), style.Background(fg.Alpha(0.22)), style.Radius(2))
+			a.renderBlockTextFor(block, family, base*0.95, leading, muted, accent, false, frag.cont).Style(style.Italic(true), style.Grow(1))
 		})
 	case "list":
 		marker := block.ListMarker
 		if !block.OrderedList && block.ListStyleType == "" && block.ListMarker == "" {
 			marker = "•"
 		}
-		ui.Row(c).Gap(10).AlignItems(ui.Start).FillWidth().Padding(block.PaddingTop, block.PaddingRight, block.PaddingBottom, block.PaddingLeft).Children(func() {
+		ui.Row().Style(style.Gap(10), style.Align(style.Start), style.Width(style.Fill), style.Padding(block.PaddingTop, block.PaddingRight, block.PaddingBottom, block.PaddingLeft)).Children(func() {
 			if frag.cont {
-				ui.Box(c).Width(8).Shrink(0)
+				ui.Box().Style(style.Width(8), style.NoShrink(true))
 			} else if marker != "" {
-				ui.Text(c, marker).FontSize(base).TextColor(muted).Shrink(0)
+				ui.Text(marker).Style(style.FontSize(base), style.TextColor(muted), style.NoShrink(true))
 			} else {
-				ui.Box(c).Width(8).Shrink(0)
+				ui.Box().Style(style.Width(8), style.NoShrink(true))
 			}
-			a.renderBlockTextFor(c, block, family, base, leading, fg, accent, false, frag.cont).Grow(1)
+			a.renderBlockTextFor(block, family, base, leading, fg, accent, false, frag.cont).Style(style.Grow(1))
 		})
 	case "code":
 		codeFamily := nativeFontFamily("mono")
 		if block.FontFamily != "" {
 			codeFamily = block.FontFamily
 		}
-		code := ui.Text(c, block.Text).
-			Font(codeFamily).
-			FontSize(base*0.82).
-			TextColor(fg).
-			LineHeight(1.55).
-			FillWidth().
-			Padding(14+block.PaddingTop, 16+block.PaddingRight, 14+block.PaddingBottom, 16+block.PaddingLeft).
-			Background(fg.Alpha(0.05)).
-			Radius(8)
+		code := ui.Text(block.Text).
+			Style(style.Font(codeFamily), style.FontSize(base*0.82), style.TextColor(fg), style.LineHeight(1.55), style.Width(style.Fill), style.Padding(14+block.PaddingTop, 16+block.PaddingRight, 14+block.PaddingBottom, 16+block.PaddingLeft), style.Background(fg.Alpha(0.05)), style.Radius(8))
 		applyBlockTextDecor(code, block, base*0.82, fg)
 	case "table":
-		tableCol := ui.Column(c).FillWidth().Border(1, fg.Alpha(0.14)).Radius(8).Clip().Padding(0).Gap(0)
+		tableCol := ui.Column().Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.14)), style.Radius(8), style.Overflow(style.Clip), style.Padding(0), style.Gap(0))
 		if bg, ok := parseNativeColor(block.BackgroundColor); ok {
-			tableCol.Background(bg)
+			tableCol.Style(style.Background(bg))
 		}
 		if w, col, ok := parseBlockBorderColor(block, fg); ok {
-			tableCol.Border(w, col)
+			tableCol.Style(style.BorderWidth(w), style.BorderColor(col))
 		}
 		if block.PaddingTop != 0 || block.PaddingRight != 0 || block.PaddingBottom != 0 || block.PaddingLeft != 0 {
-			tableCol.Padding(block.PaddingTop, block.PaddingRight, block.PaddingBottom, block.PaddingLeft)
+			tableCol.Style(style.Padding(block.PaddingTop, block.PaddingRight, block.PaddingBottom, block.PaddingLeft))
 		}
 		tableFamily := effectiveBlockFamily(block, family)
 		tableCol.Children(func() {
 			if len(block.Cells) > 0 {
-				renderTableCellGrid(c, block, tableFamily, base, fg)
+				renderTableCellGrid(block, tableFamily, base, fg)
 				return
 			}
 			for rIdx, row := range block.Rows {
 				isHead := rIdx < block.HeaderRows
-				rowBg := ui.Transparent
+				rowBg := style.Transparent
 				if isHead {
 					rowBg = fg.Alpha(0.06)
 				} else if (rIdx-block.HeaderRows)%2 == 1 {
 					rowBg = fg.Alpha(0.025)
 				}
 				if rIdx > 0 {
-					ui.Box(c).Height(1).FillWidth().Background(fg.Alpha(0.10))
+					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(fg.Alpha(0.10)))
 				}
-				ui.Row(c).FillWidth().Background(rowBg).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Background(rowBg)).Children(func() {
 					for cIdx, cell := range row {
 						if cIdx > 0 {
-							ui.Box(c).Width(1).FillHeight().Background(fg.Alpha(0.08))
+							ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(fg.Alpha(0.08)))
 						}
-						txt := ui.Text(c, cell).Font(tableFamily).FontSize(base*0.86).TextColor(fg).LineHeight(1.45).Grow(1).Padding(8, 10)
+						txt := ui.Text(cell).Style(style.Font(tableFamily), style.FontSize(base*0.86), style.TextColor(fg), style.LineHeight(1.45), style.Grow(1), style.Padding(8, 10))
 						if isHead {
-							txt.FontWeight(600)
+							txt.Style(style.FontWeight(600))
 						}
 					}
 				})
 			}
 		})
 	case "divider":
-		ui.Box(c).Height(1).FillWidth().Background(fg.Alpha(0.12)).Margin(10, 0)
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(fg.Alpha(0.12)), style.Margin(10, 0))
 	default:
 		size := base
 		if block.FontScale > 0 {
 			size = base * block.FontScale
 		}
-		el := a.renderBlockTextFor(c, block, family, size, leading, fg, accent, false, frag.cont)
+		el := a.renderBlockTextFor(block, family, size, leading, fg, accent, false, frag.cont)
 		padTop := block.MarginTop
 		if frag.cont {
 			padTop = 0
@@ -747,7 +704,7 @@ type tableGridCell struct {
 	rowSpan int
 }
 
-func renderTableCellGrid(c *ui.Context, block render.NativeBlock, family string, base float32, fg ui.Color) {
+func renderTableCellGrid(block render.NativeBlock, family string, base float32, fg style.Color) {
 	rows := len(block.Cells)
 	type activeSpan struct {
 		start int
@@ -801,36 +758,36 @@ func renderTableCellGrid(c *ui.Context, block render.NativeBlock, family string,
 			totalCols = col
 		}
 		isHead := rIdx < block.HeaderRows
-		rowBg := ui.Transparent
+		rowBg := style.Transparent
 		if isHead {
 			rowBg = fg.Alpha(0.06)
 		} else if (rIdx-block.HeaderRows)%2 == 1 {
 			rowBg = fg.Alpha(0.025)
 		}
 		if rIdx > 0 {
-			ui.Box(c).Height(1).FillWidth().Background(fg.Alpha(0.10))
+			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(fg.Alpha(0.10)))
 		}
-		ui.Row(c).FillWidth().Background(rowBg).AlignItems(ui.Start).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Background(rowBg), style.Align(style.Start)).Children(func() {
 			first := true
 			for _, d := range draw {
 				if !first {
-					ui.Box(c).Width(1).FillHeight().Background(fg.Alpha(0.08))
+					ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(fg.Alpha(0.08)))
 				}
 				first = false
 				if d.phantom {
-					ui.Box(c).Grow(float32(d.colSpan)).Padding(8, 10)
+					ui.Box().Style(style.Grow(float32(d.colSpan)), style.Padding(8, 10))
 					continue
 				}
 				cell := d.cell
-				txt := ui.Text(c, cell.Text).Font(family).FontSize(base*0.86).TextColor(fg).LineHeight(1.45).Grow(float32(d.colSpan)).Padding(8, 10)
+				txt := ui.Text(cell.Text).Style(style.Font(family), style.FontSize(base*0.86), style.TextColor(fg), style.LineHeight(1.45), style.Grow(float32(d.colSpan)), style.Padding(8, 10))
 				if cell.Header || isHead {
-					txt.FontWeight(600)
+					txt.Style(style.FontWeight(600))
 				}
 				switch strings.ToLower(cell.Align) {
 				case "center":
-					txt.TextAlign(ui.Center)
+					txt.Style(style.TextAlign(style.Center))
 				case "right":
-					txt.TextAlign(ui.End)
+					txt.Style(style.TextAlign(style.End))
 				}
 				if d.rowSpan > 1 {
 					txt.Tooltip(cell.Text)
@@ -841,9 +798,8 @@ func renderTableCellGrid(c *ui.Context, block render.NativeBlock, family string,
 	_ = totalCols
 }
 
-func (a *App) ensurePagination(c *ui.Context, viewW, viewH float32, effCols int) []pageColumn {
-	t := c.Theme()
-	_, fg, _, isDarkPaper, _, base, family, leading := a.readerStyleParams(c)
+func (a *App) ensurePagination(viewW, viewH float32, effCols int) []pageColumn {
+	_, fg, _, isDarkPaper, _, base, family, leading := a.readerStyleParams()
 	_, _, _, _, _, colW, colH := spreadGeometry(viewW, viewH, effCols)
 	key := pageCacheKey{
 		pageGen:    a.pageGen,
@@ -859,7 +815,7 @@ func (a *App) ensurePagination(c *ui.Context, viewW, viewH float32, effCols int)
 	if a.pageCache.valid && a.pageCache.key == key {
 		cols = a.pageCache.cols
 	} else {
-		cols = paginateBlocks(a.page.Blocks, a.blockImages, colW, colH, base, family, leading, fg, t.Accent, isDarkPaper)
+		cols = paginateBlocks(a.page.Blocks, a.blockImages, colW, colH, base, family, leading, fg, style.Palette.Accent, isDarkPaper)
 		a.pageCache = pagePaginationCache{
 			valid: true,
 			key:   key,
@@ -933,24 +889,24 @@ func spreadForBlockOffset(cols []pageColumn, blockIdx, runeOffset, effCols int) 
 	return lastSpread, found
 }
 
-func renderBitmapSheet(c *ui.Context, src ui.ImageSource, availW, availH float32, shadowCol, borderCol ui.Color) {
+func renderBitmapSheet(src ui.ImageSource, availW, availH float32, shadowCol, borderCol style.Color) {
 	imgW, imgH := ui.ImageSize(src)
 	if imgW > 0 && imgH > 0 {
 		fit := min(availW/imgW, availH/imgH)
 		drawW, drawH := imgW*fit, imgH*fit
-		ui.Box(c).Size(drawW, drawH).Radius(4).Shadow(0, 8, 28, -2, shadowCol).Children(func() {
-			ui.Box(c).Size(drawW, drawH).Radius(4).Clip().Border(1, borderCol).Children(func() {
-				ui.Image(c, src).Fit(ui.FillBox).Size(drawW, drawH)
+		ui.Box().Style(style.Width(drawW), style.Height(drawH), style.Radius(4), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 28, Spread: -2, Color: shadowCol})).Children(func() {
+			ui.Box().Style(style.Width(drawW), style.Height(drawH), style.Radius(4), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(borderCol)).Children(func() {
+				ui.Image(func() ui.ImageSource { return src }).Fit(ui.FillBox).Style(style.Width(drawW), style.Height(drawH))
 			})
 		})
 		return
 	}
-	ui.Image(c, src).Fit(ui.Contain).MaxWidth(availW).MaxHeight(availH)
+	ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(style.MaxWidth(availW), style.MaxHeight(availH))
 }
 
 // pageTapZones adds invisible left and right tap regions over the reading
 // canvas. Their actions follow the book's page progression direction.
-func (a *App) pageTapZones(c *ui.Context, viewW float32, effCols int) {
+func (a *App) pageTapZones(viewW float32, effCols int) {
 	if a.reader == nil {
 		return
 	}
@@ -960,15 +916,17 @@ func (a *App) pageTapZones(c *ui.Context, viewW float32, effCols int) {
 	rtl := a.pageRTL()
 	zone := func(key string, left bool, next bool) {
 		if left {
-			z := ui.Box(c).Key(key).Absolute().Left(0).Top(0).Bottom(0).Width(zoneW)
+			z := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(zoneW))
 			if next {
 				z.OnClick(func() {
+					defer touch()
 					if !a.busy {
 						a.stepNext(effCols)
 					}
 				})
 			} else {
 				z.OnClick(func() {
+					defer touch()
 					if !a.busy {
 						a.stepPrev(effCols)
 					}
@@ -976,15 +934,17 @@ func (a *App) pageTapZones(c *ui.Context, viewW float32, effCols int) {
 			}
 			return
 		}
-		z := ui.Box(c).Key(key).Absolute().Right(0).Top(0).Bottom(0).Width(zoneW)
+		z := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Right(0), style.Top(0), style.Bottom(0), style.Width(zoneW))
 		if next {
 			z.OnClick(func() {
+				defer touch()
 				if !a.busy {
 					a.stepNext(effCols)
 				}
 			})
 		} else {
 			z.OnClick(func() {
+				defer touch()
 				if !a.busy {
 					a.stepPrev(effCols)
 				}
@@ -998,27 +958,26 @@ func (a *App) pageTapZones(c *ui.Context, viewW float32, effCols int) {
 // nativePageView draws the current page edge-to-edge with native MyGo widgets:
 // text formats become styled typographic blocks (1-column scroll or 2/3-page
 // book spread), while PDF and comic pages are rendered as shadowed matte bitmaps.
-func (a *App) nativePageView(c *ui.Context) {
-	t := c.Theme()
-	bg, fg, muted, isDarkPaper, _, base, family, leading := a.readerStyleParams(c)
-	viewW, viewH := a.readerCanvasSize(c)
+func (a *App) nativePageView() {
+	bg, fg, muted, isDarkPaper, _, base, family, leading := a.readerStyleParams()
+	viewW, viewH := a.readerCanvasSize()
 	effCols := effectiveColumns(a.columns, viewW)
 
-	ui.Column(c).Grow(1).FillHeight().Clip().Background(bg).Children(func() {
+	ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Overflow(style.Clip), style.Background(bg)).Children(func() {
 		if a.page.Fixed != nil && len(a.fixedPages) > 0 {
 			a.hasLandBlock = false
-			a.renderFixedView(c, viewW, viewH, effCols, bg, fg, muted, isDarkPaper, family, leading)
-			a.pageTapZones(c, viewW, effCols)
+			a.renderFixedView(viewW, viewH, effCols, bg, fg, muted, isDarkPaper, family, leading)
+			a.pageTapZones(viewW, effCols)
 			return
 		}
 		if a.pageImage != nil {
 			matteBg := bg.Mix(fg, 0.04)
-			shadowCol := ui.RGBA(0, 0, 0, 0.16)
-			borderCol := ui.RGBA(0, 0, 0, 0.06)
+			shadowCol := style.RGBA(0, 0, 0, 0.16)
+			borderCol := style.RGBA(0, 0, 0, 0.06)
 			if isDarkPaper {
-				matteBg = ui.Hex("#0e0e10")
-				shadowCol = ui.RGBA(0, 0, 0, 0.55)
-				borderCol = ui.RGBA(255, 255, 255, 0.08)
+				matteBg = style.Hex("#0e0e10")
+				shadowCol = style.RGBA(0, 0, 0, 0.55)
+				borderCol = style.RGBA(255, 255, 255, 0.08)
 			}
 			imgs := a.spreadPages
 			if len(imgs) == 0 {
@@ -1028,9 +987,9 @@ func (a *App) nativePageView(c *ui.Context) {
 			availW := max(float32(120), viewW-48)
 			availH := max(float32(120), viewH-48)
 
-			ui.Column(c).Fill().Padding(24).AlignItems(ui.Center).Justify(ui.Center).Background(matteBg).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Align(style.Center), style.Justify(style.Center), style.Background(matteBg)).Children(func() {
 				if show <= 1 {
-					renderBitmapSheet(c, imgs[0], availW, availH, shadowCol, borderCol)
+					renderBitmapSheet(imgs[0], availW, availH, shadowCol, borderCol)
 					return
 				}
 				gap := float32(16)
@@ -1038,29 +997,29 @@ func (a *App) nativePageView(c *ui.Context) {
 					gap = 14
 				}
 				slotW := max(float32(80), (availW-gap*float32(show-1))/float32(show))
-				ui.Row(c).Gap(gap).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Row().Style(style.Gap(gap), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					rtl := a.pageRTL()
 					for i := 0; i < show; i++ {
 						idx := i
 						if rtl {
 							idx = show - 1 - i
 						}
-						renderBitmapSheet(c, imgs[idx], slotW, availH, shadowCol, borderCol)
+						renderBitmapSheet(imgs[idx], slotW, availH, shadowCol, borderCol)
 					}
 				})
 			})
-			a.pageTapZones(c, viewW, effCols)
+			a.pageTapZones(viewW, effCols)
 			return
 		}
 
 		if a.effectiveVertical() {
-			a.renderVerticalContent(c, bg, fg, muted, base, family, leading, viewW, viewH, effCols)
-			a.pageTapZones(c, viewW, effCols)
+			a.renderVerticalContent(bg, fg, muted, base, family, leading, viewW, viewH, effCols)
+			a.pageTapZones(viewW, effCols)
 			return
 		}
 
 		if effCols >= 2 {
-			cols := a.ensurePagination(c, viewW, viewH, effCols)
+			cols := a.ensurePagination(viewW, viewH, effCols)
 			outerX, gutter, padTop, padBot, footerH, colW, _ := spreadGeometry(viewW, viewH, effCols)
 			maxImgH := max(float32(120), (viewH-padTop-padBot-footerH)*0.70)
 			dividerColor := fg.Alpha(0.08)
@@ -1068,23 +1027,23 @@ func (a *App) nativePageView(c *ui.Context) {
 				dividerColor = fg.Alpha(0.10)
 			}
 
-			ui.Column(c).Fill().Background(bg).Padding(padTop, outerX, padBot, outerX).Children(func() {
-				ui.Row(c).Grow(1).FillWidth().AlignItems(ui.Stretch).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(bg), style.Padding(padTop, outerX, padBot, outerX)).Children(func() {
+				ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
 					for slot := 0; slot < effCols; slot++ {
 						if slot > 0 {
-							ui.Row(c).Width(gutter).FillHeight().Shrink(0).Center().Padding(8, 0, footerH+8, 0).Children(func() {
-								ui.Box(c).Width(1).FillHeight().Background(dividerColor)
+							ui.Row().Style(style.Width(gutter), style.Height(style.Fill), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Padding(8, 0, footerH+8, 0)).Children(func() {
+								ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(dividerColor))
 							})
 						}
 						colIdx := a.spreadIdx*effCols + slot
 						if a.pageRTL() {
 							colIdx = a.spreadIdx*effCols + (effCols - 1 - slot)
 						}
-						ui.Column(c).Width(colW).FillHeight().Shrink(0).Children(func() {
-							ui.Column(c).Grow(1).FillWidth().Clip().Gap(10).Children(func() {
+						ui.Column().Style(style.Width(colW), style.Height(style.Fill), style.NoShrink(true)).Children(func() {
+							ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip), style.Gap(10)).Children(func() {
 								if len(a.page.Blocks) == 0 {
 									if slot == 0 {
-										ui.Text(c, a.m(c).ReaderLoadingPage()).Font(family).FontSize(base * 0.85).TextColor(muted)
+										ui.Text(a.m().ReaderLoadingPage()).Style(style.Font(family), style.FontSize(base*0.85), style.TextColor(muted))
 									}
 									return
 								}
@@ -1092,22 +1051,20 @@ func (a *App) nativePageView(c *ui.Context) {
 									return
 								}
 								for j, frag := range cols[colIdx].items {
-									a.renderNativeBlock(c, frag, base, family, leading, colW, maxImgH, fg, muted, t.Accent, isDarkPaper, a.blockImages, j == 0)
+									a.renderNativeBlock(frag, base, family, leading, colW, maxImgH, fg, muted, style.Palette.Accent, isDarkPaper, a.blockImages, j == 0)
 								}
 							})
-							ui.Row(c).Height(footerH).FillWidth().Center().Children(func() {
+							ui.Row().Style(style.Height(footerH), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 								if len(a.page.Blocks) > 0 && colIdx < len(cols) {
-									ui.Text(c, fmt.Sprintf("%d / %d", colIdx+1, len(cols))).
-										FontSize(11).
-										TextColor(muted).
-										Opacity(0.65)
+									ui.Textf("%d / %d", colIdx+1, len(cols)).
+										Style(style.FontSize(11), style.TextColor(muted), style.Opacity(0.65))
 								}
 							})
 						})
 					}
 				})
 			})
-			a.pageTapZones(c, viewW, effCols)
+			a.pageTapZones(viewW, effCols)
 			return
 		}
 
@@ -1121,7 +1078,7 @@ func (a *App) nativePageView(c *ui.Context) {
 		}
 		contentW := max(float32(280), viewW-2*padH)
 		if a.hasPendingScroll {
-			a.readerScroll.Y = a.pendingScrollY
+			setReaderScrollY(a.pendingScrollY)
 			a.hasPendingScroll = false
 		}
 		landBlock := -1
@@ -1137,7 +1094,7 @@ func (a *App) nativePageView(c *ui.Context) {
 			a.retryLandBlock = landBlock
 			a.retryLandOffset = landOffset
 		} else if a.retryLandBlock > 0 {
-			if a.readerScroll.Y == 0 {
+			if readerScrollY() == 0 {
 				landBlock = a.retryLandBlock
 				landOffset = a.retryLandOffset
 			}
@@ -1146,49 +1103,45 @@ func (a *App) nativePageView(c *ui.Context) {
 		}
 		if landBlock >= 0 {
 			a.setAnchor(landBlock, landOffset)
-			a.lastScrollAnchor = a.readerScroll.Y
+			a.lastScrollAnchor = readerScrollY()
 			a.hasLastScrollAnchor = true
 			a.preserveLandAnchor = true
 		} else if a.preserveLandAnchor {
-			if a.readerScroll.Y != a.lastScrollAnchor {
-				a.lastScrollAnchor = a.readerScroll.Y
+			if readerScrollY() != a.lastScrollAnchor {
+				a.lastScrollAnchor = readerScrollY()
 			}
 			a.preserveLandAnchor = false
-		} else if !a.hasLastScrollAnchor || a.readerScroll.Y != a.lastScrollAnchor {
-			block, off := a.scrollAnchor(c, viewW, base, family, leading, fg, muted, t.Accent, isDarkPaper)
+		} else if !a.hasLastScrollAnchor || readerScrollY() != a.lastScrollAnchor {
+			block, off := a.scrollAnchor(viewW, base, family, leading, fg, muted, style.Palette.Accent, isDarkPaper)
 			a.setAnchor(block, off)
-			a.lastScrollAnchor = a.readerScroll.Y
+			a.lastScrollAnchor = readerScrollY()
 			a.hasLastScrollAnchor = true
 		}
 		a.scheduleProgress(false)
 
-		ui.Scroll(c).Fill().TrackScroll(&a.readerScroll).Children(func() {
-			ui.Column(c).Gap(12).Padding(44, padH, 56, padH).FillWidth().Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(readerScrollState).Children(func() {
+			ui.Column().Style(style.Gap(12), style.Padding(44, padH, 56, padH), style.Width(style.Fill)).Children(func() {
 				if len(a.page.Blocks) == 0 {
-					ui.Text(c, a.m(c).ReaderLoadingPage()).Font(family).FontSize(base * 0.85).TextColor(muted)
+					ui.Text(a.m().ReaderLoadingPage()).Style(style.Font(family), style.FontSize(base*0.85), style.TextColor(muted))
 					return
 				}
 				for i, block := range a.page.Blocks {
 					if i == landBlock {
-						anchor := ui.Column(c).Key("reader-land-block").FillWidth()
+						anchor := ui.Column().Key("reader-land-block").Style(style.Width(style.Fill))
 						anchor.Children(func() {
-							a.renderNativeBlock(c, pageFragment{block: block, origIdx: i}, base, family, leading, contentW, 520, fg, muted, t.Accent, isDarkPaper, a.blockImages, false)
+							a.renderNativeBlock(pageFragment{block: block, origIdx: i}, base, family, leading, contentW, 520, fg, muted, style.Palette.Accent, isDarkPaper, a.blockImages, false)
 						})
-						anchor.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+						anchor.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Start})
 						continue
 					}
-					a.renderNativeBlock(c, pageFragment{block: block, origIdx: i}, base, family, leading, contentW, 520, fg, muted, t.Accent, isDarkPaper, a.blockImages, false)
+					a.renderNativeBlock(pageFragment{block: block, origIdx: i}, base, family, leading, contentW, 520, fg, muted, style.Palette.Accent, isDarkPaper, a.blockImages, false)
 				}
 				if a.reader != nil {
-					ui.Text(c, fmt.Sprintf("%d / %d", a.reader.Position()+1, a.reader.Count)).
-						FontSize(11.5).
-						TextColor(muted).
-						Opacity(0.75).
-						AlignSelf(ui.Center).
-						Padding(24, 0, 8, 0)
+					ui.Textf("%d / %d", a.reader.Position()+1, a.reader.Count).
+						Style(style.FontSize(11.5), style.TextColor(muted), style.Opacity(0.75), style.AlignSelf(style.Center), style.Padding(24, 0, 8, 0))
 				}
 			})
 		})
-		a.pageTapZones(c, viewW, effCols)
+		a.pageTapZones(viewW, effCols)
 	})
 }

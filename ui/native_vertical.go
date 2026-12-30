@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"emberquire/internal/render"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,13 +28,12 @@ type verticalLayoutCache struct {
 	layout verticalLayout
 }
 
-func colorKey(c ui.Color) string {
+func colorKey(c s.Color) string {
 	return fmt.Sprintf("%02x%02x%02x%02x", c.R, c.G, c.B, c.A)
 }
 
-func (a *App) ensureVertical(c *ui.Context, viewW, viewH float32, effCols int) verticalLayout {
-	t := c.Theme()
-	bg, fg, muted, isDarkPaper, _, base, family, leading := a.readerStyleParams(c)
+func (a *App) ensureVertical(viewW, viewH float32, effCols int) verticalLayout {
+	bg, fg, muted, isDarkPaper, _, base, family, leading := a.readerStyleParams()
 	_ = bg
 	effCols = max(1, effCols)
 	_, _, _, _, _, colW, colH := spreadGeometry(viewW, viewH, effCols)
@@ -48,7 +48,7 @@ func (a *App) ensureVertical(c *ui.Context, viewW, viewH float32, effCols int) v
 		dark:       isDarkPaper,
 		fg:         colorKey(fg),
 		muted:      colorKey(muted),
-		accent:     colorKey(t.Accent),
+		accent:     colorKey(s.Palette.Accent),
 	}
 	var layout verticalLayout
 	if a.verticalCache.valid && a.verticalCache.key == key {
@@ -62,7 +62,7 @@ func (a *App) ensureVertical(c *ui.Context, viewW, viewH float32, effCols int) v
 			PageWidth:    colW,
 			Fg:           fg,
 			Muted:        muted,
-			Accent:       t.Accent,
+			Accent:       s.Palette.Accent,
 		}
 		layout = layoutVertical(a.page.Blocks, cfg)
 		a.verticalCache = verticalLayoutCache{valid: true, key: key, layout: layout}
@@ -99,10 +99,9 @@ func (a *App) ensureVertical(c *ui.Context, viewW, viewH float32, effCols int) v
 	return layout
 }
 
-func (a *App) renderVerticalContent(c *ui.Context, bg, fg, muted ui.Color, base float32, family string, leading float32, viewW, viewH float32, effCols int) {
-	t := c.Theme()
+func (a *App) renderVerticalContent(bg, fg, muted s.Color, base float32, family string, leading float32, viewW, viewH float32, effCols int) {
 	effCols = max(1, effCols)
-	layout := a.ensureVertical(c, viewW, viewH, effCols)
+	layout := a.ensureVertical(viewW, viewH, effCols)
 	outerX, gutter, padTop, padBot, footerH, colW, colH := spreadGeometry(viewW, viewH, effCols)
 	_ = colH
 	cfg := verticalConfig{
@@ -111,29 +110,29 @@ func (a *App) renderVerticalContent(c *ui.Context, bg, fg, muted ui.Color, base 
 		Leading:  leading,
 		Fg:       fg,
 		Muted:    muted,
-		Accent:   t.Accent,
+		Accent:   s.Palette.Accent,
 	}
 	pageCount := max(1, len(layout.Pages))
 	rtl := a.pageRTL()
 	verticalRL := a.verticalRL()
 
-	ui.Column(c).Fill().Background(bg).Padding(padTop, outerX, padBot, outerX).Children(func() {
-		ui.Row(c).Grow(1).FillWidth().AlignItems(ui.Stretch).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg), s.Padding(padTop, outerX, padBot, outerX)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
 			for slot := 0; slot < effCols; slot++ {
 				if slot > 0 {
-					ui.Row(c).Width(gutter).FillHeight().Shrink(0).Center().Padding(8, 0, footerH+8, 0).Children(func() {
-						ui.Box(c).Width(1).FillHeight().Background(fg.Alpha(0.08))
+					ui.Row().Style(s.Width(gutter), s.Height(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Padding(8, 0, footerH+8, 0)).Children(func() {
+						ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(fg.Alpha(0.08)))
 					})
 				}
 				pageIdx := a.spreadIdx*effCols + slot
 				if rtl {
 					pageIdx = a.spreadIdx*effCols + (effCols - 1 - slot)
 				}
-				ui.Column(c).Width(colW).FillHeight().Shrink(0).Children(func() {
-					ui.Column(c).Grow(1).FillWidth().Clip().Children(func() {
+				ui.Column().Style(s.Width(colW), s.Height(s.Fill), s.NoShrink(true)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
 						if len(a.page.Blocks) == 0 {
 							if slot == 0 {
-								ui.Text(c, a.m(c).ReaderLoadingPage()).Font(family).FontSize(base * 0.85).TextColor(muted)
+								ui.Text(a.m().ReaderLoadingPage()).Style(s.Font(family), s.FontSize(base*0.85), s.TextColor(muted))
 							}
 							return
 						}
@@ -141,24 +140,24 @@ func (a *App) renderVerticalContent(c *ui.Context, bg, fg, muted ui.Color, base 
 							return
 						}
 						page := layout.Pages[pageIdx]
-						ui.Box(c).Grow(1).FillWidth().FillHeight().Draw(func(p *ui.Painter, r ui.Rect) {
+						ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 							drawVerticalPage(p, r, page, cfg, layout.LinePitch, verticalRL, a.blockImages)
 						})
 						for li, lb := range verticalLinkBoxes(page, colW, layout.LinePitch, verticalRL) {
 							linkBox := lb
 							span := render.NativeSpan{Text: linkBox.Text, Link: true, Href: &linkBox.Href, Note: linkBox.Note}
-							ui.Box(c).Key(fmt.Sprintf("vlink-%d-%d", pageIdx, li)).
-								Label(linkBox.Text).Role(ui.RoleLink).Cursor(ui.CursorPointer).
-								Absolute().Left(linkBox.X).Top(linkBox.Y).Width(linkBox.W).Height(linkBox.H).
-								OnClick(func() { a.handleLinkClick(span) })
+							ui.Box().Key(fmt.Sprintf("vlink-%d-%d", pageIdx, li)).
+								Label(linkBox.Text).Role(ui.RoleLink).Style(s.Cursor(s.CursorPointer), s.Position(s.Absolute), s.Left(linkBox.X), s.Top(linkBox.Y), s.Width(linkBox.W), s.Height(linkBox.H)).
+								OnClick(func() {
+									defer touch()
+									a.handleLinkClick(span)
+								})
 						}
 					})
-					ui.Row(c).Height(footerH).FillWidth().Center().Children(func() {
+					ui.Row().Style(s.Height(footerH), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 						if len(a.page.Blocks) > 0 && pageIdx < pageCount {
-							ui.Text(c, fmt.Sprintf("%d / %d", pageIdx+1, pageCount)).
-								FontSize(11).
-								TextColor(muted).
-								Opacity(0.65)
+							ui.Textf("%d / %d", pageIdx+1, pageCount).
+								Style(s.FontSize(11), s.TextColor(muted), s.Opacity(0.65))
 						}
 					})
 				})

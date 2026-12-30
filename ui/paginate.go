@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"emberquire/internal/render"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -86,6 +87,17 @@ func blockRuneLen(block render.NativeBlock) int {
 	return u16TextRuneCount(blockPlainString(block))
 }
 
+// u16OfRuneIndex converts a rune offset of a layout (1.0 counts runes) to the
+// UTF-16 offset the block slicing here works in.
+func u16OfRuneIndex(runes []rune, n int) int {
+	n = min(n, len(runes))
+	units := 0
+	for _, r := range runes[:max(n, 0)] {
+		units += u16Width(r)
+	}
+	return units
+}
+
 func u16Width(r rune) int {
 	if r > 0xFFFF {
 		return 2
@@ -162,7 +174,20 @@ func headingFactor(block render.NativeBlock) float32 {
 	}
 }
 
-func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, leading, colW float32) (f ui.Font, insetX, padTop, padBot float32, useRich bool) {
+// textMetrics is the font and line height blocks of a kind are set in.
+type textMetrics struct {
+	Family     string
+	Size       float32
+	Weight     int
+	Italic     bool
+	LineHeight float32
+}
+
+func (m textMetrics) attr() style.Attr {
+	return style.Of(style.Font(m.Family), style.FontSize(m.Size), style.FontWeight(m.Weight), style.Italic(m.Italic), style.LineHeight(m.LineHeight))
+}
+
+func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, leading, colW float32) (f textMetrics, insetX, padTop, padBot float32, useRich bool) {
 	family = effectiveBlockFamily(block, family)
 	padTop = block.MarginTop
 	padBot = block.MarginBottom
@@ -171,7 +196,7 @@ func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, 
 	}
 	switch block.Kind {
 	case "heading":
-		f = ui.Font{
+		f = textMetrics{
 			Family:     family,
 			Size:       base * headingFactor(block),
 			Weight:     700,
@@ -186,7 +211,7 @@ func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, 
 		if block.FontScale > 0 {
 			size = base * block.FontScale
 		}
-		f = ui.Font{
+		f = textMetrics{
 			Family:     family,
 			Size:       size,
 			Italic:     block.Italic,
@@ -199,7 +224,7 @@ func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, 
 		padBot = max(float32(6), block.MarginBottom)
 		useRich = len(block.Spans) > 0
 	case "quote":
-		f = ui.Font{
+		f = textMetrics{
 			Family:     family,
 			Size:       base * 0.95,
 			Italic:     true,
@@ -215,7 +240,7 @@ func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, 
 		padBot = max(float32(4), block.MarginBottom)
 		useRich = len(block.Spans) > 0
 	case "list":
-		f = ui.Font{
+		f = textMetrics{
 			Family:     family,
 			Size:       base,
 			Italic:     block.Italic,
@@ -233,7 +258,7 @@ func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, 
 		if block.FontFamily != "" {
 			codeFamily = block.FontFamily
 		}
-		f = ui.Font{
+		f = textMetrics{
 			Family:     codeFamily,
 			Size:       base * 0.82,
 			LineHeight: 1.55,
@@ -247,7 +272,7 @@ func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, 
 		if block.FontScale > 0 {
 			size = base * block.FontScale
 		}
-		f = ui.Font{
+		f = textMetrics{
 			Family:     family,
 			Size:       size,
 			Italic:     block.Italic,
@@ -262,15 +287,15 @@ func blockTextMetrics(block render.NativeBlock, cont bool, family string, base, 
 	return
 }
 
-func shapeBlock(block render.NativeBlock, cont bool, family string, base, leading, colW float32, fg, accent ui.Color) (*ui.TextLayout, float32, float32, float32) {
+func shapeBlock(block render.NativeBlock, cont bool, family string, base, leading, colW float32, fg, accent style.Color) (*ui.TextLayout, float32, float32, float32) {
 	f, insetX, padTop, padBot, useRich := blockTextMetrics(block, cont, family, base, leading, colW)
 	textW := max(float32(40), colW-insetX)
 	var layout *ui.TextLayout
 	if useRich && block.Kind != "code" {
 		spans, _ := buildUISpansWithFamily(block, f.Family, f.Size, fg, accent, cont, true)
-		layout = ui.ShapeRichText(spans, f, textW)
+		layout = ui.ShapeRichText(spans, f.attr(), textW)
 	} else {
-		layout = ui.ShapeText(block.Text, f, textW)
+		layout = ui.ShapeText(block.Text, f.attr(), textW)
 	}
 	return layout, padTop, padBot, textW
 }
@@ -491,7 +516,7 @@ func measureTableRowHeight(row []string, isHead bool, family string, base, colW 
 		return 24
 	}
 	cellW := max(float32(36), colW/float32(len(row))-20)
-	f := ui.Font{
+	f := textMetrics{
 		Family:     family,
 		Size:       base * 0.86,
 		LineHeight: 1.45,
@@ -504,7 +529,7 @@ func measureTableRowHeight(row []string, isHead bool, family string, base, colW 
 		if cell == "" {
 			continue
 		}
-		_, h := ui.ShapeText(cell, f, cellW).Size()
+		h := ui.ShapeText(cell, f.attr(), cellW).Height
 		if h > maxH {
 			maxH = h
 		}
@@ -517,7 +542,7 @@ func measureTableRowHeight(row []string, isHead bool, family string, base, colW 
 
 // paginateBlocks breaks semantic blocks into exact column-height pages using
 // MyGo's text shaping geometry so paragraphs split cleanly at line boundaries.
-func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSource, colW, colH, base float32, family string, leading float32, fg, accent ui.Color, isDarkPaper bool) []pageColumn {
+func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSource, colW, colH, base float32, family string, leading float32, fg, accent style.Color, isDarkPaper bool) []pageColumn {
 	if len(blocks) == 0 {
 		return []pageColumn{{}}
 	}
@@ -568,7 +593,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 				if orig.Alt != "" {
 					altBlock := render.NativeBlock{Kind: "caption", Text: orig.Alt, Align: orig.Align}
 					layout, _, padBot, _ := shapeBlock(altBlock, false, family, base, leading, colW, fg, accent)
-					_, h := layout.Size()
+					h := layout.Height
 					total := h + padBot
 					if len(cur.items) > 0 && total > rem() {
 						flush()
@@ -581,7 +606,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 			needH := totalH
 			if i+1 < len(blocks) && blocks[i+1].Kind == "caption" {
 				capLayout, capTop, capBot, _ := shapeBlock(blocks[i+1], false, family, base, leading, colW, fg, accent)
-				_, ch := capLayout.Size()
+				ch := capLayout.Height
 				needH += blockGap + capTop + ch + capBot
 			}
 			if len(cur.items) > 0 && needH > rem() {
@@ -664,7 +689,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 			if len(cur.items) == 0 {
 				padTop = min(padTop, 8)
 			}
-			_, th := layout.Size()
+			th := layout.Height
 			totalH := padTop + th + padBot
 			keepFollow := base * leading * 2.2
 			if len(cur.items) > 0 && totalH+keepFollow > rem() {
@@ -685,7 +710,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 			splittable := orig.Kind == "paragraph" || orig.Kind == "quote" || orig.Kind == "list" || orig.Kind == "code"
 			for {
 				layout, padTop, padBot, _ := shapeBlock(frag, cont, family, base, leading, colW, fg, accent)
-				_, th := layout.Size()
+				th := layout.Height
 				totalH := padTop + th + padBot
 				avail := rem()
 
@@ -702,7 +727,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 					break
 				}
 
-				lines := layout.Lines()
+				lines := layout.Lines
 				if len(lines) <= 1 {
 					if len(cur.items) > 0 {
 						flush()
@@ -715,7 +740,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 				availTextH := avail - padTop - padBot
 				fitCount := 0
 				for k, ln := range lines {
-					if ln.Rect.Y+ln.Rect.H <= availTextH+0.5 {
+					if ln.Y+ln.Height <= availTextH+0.5 {
 						fitCount = k + 1
 					} else {
 						break
@@ -737,8 +762,8 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 					break
 				}
 
-				headEnd := lines[fitCount-1].End
-				tailStart := lines[fitCount].Start
+				headEnd := u16OfRuneIndex(layout.Runes, lines[fitCount-1].End)
+				tailStart := u16OfRuneIndex(layout.Runes, lines[fitCount].Start)
 				head, tail, ok := sliceBlockUTF16(frag, cont, headEnd, tailStart)
 				if !ok {
 					if len(cur.items) > 0 {
@@ -764,7 +789,7 @@ func paginateBlocks(blocks []render.NativeBlock, blockImages map[int]ui.ImageSou
 				if tailRuneStart > origRunes {
 					tailRuneStart = origRunes
 				}
-				headH := padTop + lines[fitCount-1].Rect.Y + lines[fitCount-1].Rect.H
+				headH := padTop + lines[fitCount-1].Y + lines[fitCount-1].Height
 				if frag.Kind == "code" {
 					headH += padBot
 				}

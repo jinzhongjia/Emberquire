@@ -143,8 +143,8 @@ func TestDesktopMultimediaAccessibility(t *testing.T) {
 	}
 	run("open", "--socket", socket)
 	run("wait", "--text", "Emberquire")
-	run("wait", "key="+bookID)
-	pressKey(bookID)
+	run("wait", "key=open-"+bookID)
+	pressKey("open-" + bookID)
 	run("wait", "--text", "阅读视图已加载")
 	run("wait", "--text", "第一章 公式与图文")
 	mathSnap := run("snapshot", "--full")

@@ -95,14 +95,14 @@ func (f *cfiAppFixture) reopenAsApp(t *testing.T, cols int) *App {
 func chapter2AndSpread(t *testing.T, app *App, tt *ui.Tester, spreads int) {
 	t.Helper()
 	app.jumpReader(1, "")
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	if app.reader.Position() != 1 {
 		t.Fatalf("expected chapter 2, got %d", app.reader.Position())
 	}
 	for i := 0; i < spreads; i++ {
 		app.stepNext(2)
-		tt.Frame()
+		frame(tt)
 	}
 }
 
@@ -142,10 +142,10 @@ func spreadContainsLocation(app *App, block, offset, effCols int) bool {
 func TestReaderCFIRestorePaginationAndReflow(t *testing.T) {
 	f := newCFIAppFixture(t, 2)
 	app := f.app
-	tt := ui.NewTester(app.view, 1000, 720)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
+	frame(tt)
 	chapter2AndSpread(t, app, tt, 1)
-	tt.Frame()
+	frame(tt)
 	targetBlock, targetOffset := app.readerBlock, app.readerOffset
 	targetSpread := app.spreadIdx
 	loc := app.currentLocator()
@@ -157,26 +157,26 @@ func TestReaderCFIRestorePaginationAndReflow(t *testing.T) {
 	}
 	// Window resize must still contain the same target location.
 	beforeResizeBlock, beforeResizeOffset := app.readerBlock, app.readerOffset
-	tt.SetSize(760, 600)
-	tt.Frame()
+	tt.Resize(760, 600)
+	frame(tt)
 	if app.reader.Position() != 1 || !spreadContainsLocation(app, beforeResizeBlock, beforeResizeOffset, 2) {
 		t.Fatalf("resize lost target block %d offset %d; spread=%d cols=%d", beforeResizeBlock, beforeResizeOffset, app.spreadIdx, len(app.pageCache.cols))
 	}
-	tt.SetSize(1000, 720)
-	tt.Frame()
+	tt.Resize(1000, 720)
+	frame(tt)
 	// Font size change reflows columns but keeps the current location visible.
 	beforeFontBlock, beforeFontOffset := app.readerBlock, app.readerOffset
 	app.setFontSize(28)
-	tt.Frame()
+	frame(tt)
 	if app.reader.Position() != 1 || !spreadContainsLocation(app, beforeFontBlock, beforeFontOffset, 2) {
 		t.Fatalf("font size change lost target block %d offset %d; spread=%d a=%d:%d", beforeFontBlock, beforeFontOffset, app.spreadIdx, app.readerBlock, app.readerOffset)
 	}
 	// Reset font size and navigate back to the exact saved anchor before close.
 	app.setFontSize(18)
-	tt.Frame()
+	frame(tt)
 	app.navigateReaderTarget(1, "", targetBlock, targetOffset, true, "", nil)
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	if !spreadContainsLocation(app, targetBlock, targetOffset, 2) {
 		t.Fatalf("target not restored before close: spread=%d want spread %d", app.spreadIdx, targetSpread)
 	}
@@ -188,7 +188,7 @@ func TestReaderCFIRestorePaginationAndReflow(t *testing.T) {
 		t.Fatalf("saved progress after close = %+v %v", saved, err)
 	}
 	reopened := f.reopenAsApp(t, 2)
-	tt2 := ui.NewTester(reopened.view, 1000, 720)
+	tt2 := ui.NewTester(func() { reactive(reopened.view) }, 1000, 720)
 	tt2.Frame()
 	tt2.Frame()
 	if reopened.reader.Position() != 1 {
@@ -205,8 +205,8 @@ func TestReaderCFIRestorePaginationAndReflow(t *testing.T) {
 func TestReaderCFIRestoreSingleColumn(t *testing.T) {
 	f := newCFIAppFixture(t, 1)
 	app := f.app
-	tt := ui.NewTester(app.view, 900, 720)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
+	frame(tt)
 	chapter2AndSpread(t, app, tt, 0)
 	// Pick a block well down the chapter so scrolling matters.
 	targetBlock := 40
@@ -215,8 +215,8 @@ func TestReaderCFIRestoreSingleColumn(t *testing.T) {
 	}
 	targetOffset := 4
 	app.navigateReaderTarget(1, "", targetBlock, targetOffset, true, "", nil)
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	if app.reader.Position() != 1 || app.readerBlock != targetBlock || app.readerOffset != targetOffset {
 		t.Fatalf("single column landing = pos %d anchor %d:%d, want %d:%d", app.reader.Position(), app.readerBlock, app.readerOffset, targetBlock, targetOffset)
 	}
@@ -226,7 +226,7 @@ func TestReaderCFIRestoreSingleColumn(t *testing.T) {
 		t.Fatalf("saved single-column progress = %+v %v", saved, err)
 	}
 	reopened := f.reopenAsApp(t, 1)
-	tt2 := ui.NewTester(reopened.view, 900, 720)
+	tt2 := ui.NewTester(func() { reactive(reopened.view) }, 900, 720)
 	tt2.Frame()
 	tt2.Frame()
 	if reopened.reader.Position() != 1 {
@@ -240,10 +240,10 @@ func TestReaderCFIRestoreSingleColumn(t *testing.T) {
 func TestReaderCFIBookmarkAndNotePreciseJump(t *testing.T) {
 	f := newCFIAppFixture(t, 2)
 	app := f.app
-	tt := ui.NewTester(app.view, 1000, 720)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
+	frame(tt)
 	chapter2AndSpread(t, app, tt, 1)
-	tt.Frame()
+	frame(tt)
 	targetBlock, targetOffset := app.readerBlock, app.readerOffset
 	targetCFI := app.currentLocator().CFI
 	if targetCFI == "" {
@@ -251,35 +251,35 @@ func TestReaderCFIBookmarkAndNotePreciseJump(t *testing.T) {
 	}
 	// Return to chapter 1, then click a bookmark carrying the CFI.
 	app.navigateReaderTarget(0, "", 0, 0, false, "", nil)
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	if app.reader.Position() != 0 {
 		t.Fatalf("expected chapter 1, got %d", app.reader.Position())
 	}
 	markLoc := core.Locator{Kind: "epub", CFI: targetCFI, SpineIndex: 1, Percent: 0.5}
 	app.marks = []core.Bookmark{{ID: "m-cfi", BookID: f.id, Locator: markLoc, Label: "精确书签"}}
 	app.panel = "marks"
-	tt.Frame()
+	frame(tt)
 	if err := tt.Click("精确书签"); err != nil {
 		t.Fatalf("click bookmark: %v", err)
 	}
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	if app.reader.Position() != 1 || !spreadContainsLocation(app, targetBlock, targetOffset, 2) {
 		t.Fatalf("bookmark jump pos=%d spread=%d target=%d:%d anchor=%d:%d", app.reader.Position(), app.spreadIdx, targetBlock, targetOffset, app.readerBlock, app.readerOffset)
 	}
 	// Note jump with the same CFI.
 	app.navigateReaderTarget(0, "", 0, 0, false, "", nil)
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	app.notes = []core.Annotation{{ID: "n-cfi", BookID: f.id, Locator: markLoc, Color: "blue", Note: "精确笔记"}}
 	app.panel = "notes"
-	tt.Frame()
+	frame(tt)
 	if err := tt.Click("精确笔记"); err != nil {
 		t.Fatalf("click note: %v", err)
 	}
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	if app.reader.Position() != 1 || !spreadContainsLocation(app, targetBlock, targetOffset, 2) {
 		t.Fatalf("note jump pos=%d spread=%d target=%d:%d anchor=%d:%d", app.reader.Position(), app.spreadIdx, targetBlock, targetOffset, app.readerBlock, app.readerOffset)
 	}
@@ -287,12 +287,12 @@ func TestReaderCFIBookmarkAndNotePreciseJump(t *testing.T) {
 	oldLoc := core.Locator{Kind: "epub", SpineIndex: 1, Percent: 0.5}
 	app.marks = []core.Bookmark{{ID: "m-old", BookID: f.id, Locator: oldLoc, Label: "旧书签"}}
 	app.panel = "marks"
-	tt.Frame()
+	frame(tt)
 	if err := tt.Click("旧书签"); err != nil {
 		t.Fatalf("click legacy bookmark: %v", err)
 	}
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	if app.reader.Position() != 1 {
 		t.Fatalf("legacy bookmark fallback pos = %d", app.reader.Position())
 	}
@@ -301,8 +301,8 @@ func TestReaderCFIBookmarkAndNotePreciseJump(t *testing.T) {
 func TestReaderProgressThrottle(t *testing.T) {
 	f := newCFIAppFixture(t, 2)
 	app := f.app
-	tt := ui.NewTester(app.view, 1000, 720)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
+	frame(tt)
 	chapter2AndSpread(t, app, tt, 0)
 	countProgressOps := func() int {
 		ops, err := f.storage.Outbox(context.Background(), 1000)
@@ -318,11 +318,11 @@ func TestReaderProgressThrottle(t *testing.T) {
 		return n
 	}
 	// Ensure a write happened before rapid page turns.
-	tt.Frame()
+	frame(tt)
 	before := countProgressOps()
 	for i := 0; i < 6; i++ {
 		app.stepNext(2)
-		tt.Frame()
+		frame(tt)
 	}
 	after := countProgressOps()
 	if after-before > 1 {
@@ -363,8 +363,8 @@ func (f *cfiAppFixture) sessionResolve(t *testing.T, cfi string) (int, int, int,
 
 func TestReaderCFIVerticalOffsetLanding(t *testing.T) {
 	app, session := openFixtureBookApp(t, testutil.VerticalEPUB(t), 1)
-	tt := ui.NewTester(app.view, 900, 720)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
+	frame(tt)
 	if !app.effectiveVertical() {
 		t.Fatal("expected vertical layout")
 	}
@@ -388,13 +388,13 @@ func TestReaderCFIVerticalOffsetLanding(t *testing.T) {
 	}
 	app.marks = []core.Bookmark{{ID: "v1", BookID: app.reader.Book.ID, Locator: loc, Label: "竖排位置"}}
 	app.panel = "marks"
-	tt.Frame()
+	frame(tt)
 	// Jump away first: move to page 0 and ensure landing is not a no-op.
 	if err := tt.Click("竖排位置"); err != nil {
 		t.Fatalf("click vertical bookmark: %v", err)
 	}
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	if page, ok := app.verticalCache.layout.PageOfBlockOffset(targetBlock, targetOffset); ok {
 		pageIdx = page
 	}
@@ -406,18 +406,18 @@ func TestReaderCFIVerticalOffsetLanding(t *testing.T) {
 func TestReaderSearchJumpUsesPreciseOccurrence(t *testing.T) {
 	f := newCFIAppFixture(t, 1)
 	app := f.app
-	tt := ui.NewTester(app.view, 900, 720)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 720)
+	frame(tt)
 	// Search for a phrase in the long second chapter.
 	app.bookSearchQuery = "段落编号 甲甲甲甲"
 	app.bookHits = []core.SearchHit{{ChunkID: "1", Snippet: "段落编号 甲甲甲甲"}}
 	app.panel = "find"
-	tt.Frame()
+	frame(tt)
 	if err := tt.Click("段落编号 甲甲甲甲"); err != nil {
 		t.Fatalf("click search hit: %v", err)
 	}
-	tt.Frame()
-	tt.Frame()
+	frame(tt)
+	frame(tt)
 	if app.reader.Position() != 1 {
 		t.Fatalf("search jump position = %d", app.reader.Position())
 	}

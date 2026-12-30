@@ -1,113 +1,114 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 
 	"emberquire/internal/core"
 	"emberquire/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// ghostState returns the background and text-color attributes of a ghost
+// toolbar button in its resting state, hovered and pressed.
+func ghostState(active, disabled bool) []s.Attr {
+	if active {
+		return []s.Attr{s.Background(s.Palette.Accent.Alpha(0.14)), s.TextColor(s.Palette.Accent)}
+	}
+	attrs := []s.Attr{s.TextColor(s.Palette.TextMuted)}
+	if !disabled {
+		attrs = append(attrs,
+			s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+			s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)),
+		)
+	}
+	return attrs
+}
+
 // ghostIconButton renders a compact borderless toolbar icon button matching
 // macOS Sequoia toolbar ergonomics.
-func ghostIconButton(c *ui.Context, key string, icon *ui.SVG, label string, active, disabled bool) bool {
-	t := c.Theme()
-	btn := ui.ButtonBase(c).Key(key).Label(label).Tooltip(label).Disabled(disabled).Size(28, 28).Center().Radius(7)
-	iconColor := t.TextMuted
-	switch {
-	case active:
-		btn.Background(t.Accent.Alpha(0.14))
-		iconColor = t.Accent
-	case btn.Pressed() && !disabled:
-		btn.Background(t.SurfacePressed)
-		iconColor = t.Text
-	case btn.Hovered() && !disabled:
-		btn.Background(t.SurfaceHover)
-		iconColor = t.Text
-	}
+func ghostIconButton(key string, icon *ui.SVG, label string, active, disabled bool, onClick func()) {
+	btn := ui.ButtonBase().Key(key).Label(label).Tooltip(label).Disabled(disabled).Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.Of(ghostState(active, disabled)...))
 	btn.Children(func() {
-		ui.Icon(c, icon).Size(15, 15).TextColor(iconColor)
+		ui.Icon(icon).Style(s.Width(15), s.Height(15))
 	})
-	return btn.Clicked()
+	btn.OnClick(func() {
+		defer touch()
+		if onClick != nil {
+			onClick()
+		}
+	})
 }
 
 // ghostTextButton renders a borderless icon + text toolbar button.
-func ghostTextButton(c *ui.Context, key string, icon *ui.SVG, text string, active, disabled bool) bool {
-	t := c.Theme()
-	btn := ui.ButtonBase(c).Key(key).Disabled(disabled).Row().AlignItems(ui.Center).Gap(5).Padding(5, 10).Radius(7)
-	fg := t.TextMuted
-	switch {
-	case active:
-		btn.Background(t.Accent.Alpha(0.14))
-		fg = t.Accent
-	case btn.Pressed() && !disabled:
-		btn.Background(t.SurfacePressed)
-		fg = t.Text
-	case btn.Hovered() && !disabled:
-		btn.Background(t.SurfaceHover)
-		fg = t.Text
-	}
+func ghostTextButton(key string, icon *ui.SVG, text string, active, disabled bool, onClick func()) {
+	btn := ui.ButtonBase().Key(key).Disabled(disabled).Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(5), s.Padding(5, 10), s.Radius(7), s.Of(ghostState(active, disabled)...))
 	btn.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(14, 14).TextColor(fg)
+			ui.Icon(icon).Style(s.Width(14), s.Height(14))
 		}
 		if text != "" {
-			ui.Text(c, text).FontSize(13).FontWeight(500).TextColor(fg).SingleLine()
+			ui.Text(text).Style(s.FontSize(13), s.FontWeight(500), s.SingleLine(true))
 		}
 	})
-	return btn.Clicked()
+	btn.OnClick(func() {
+		defer touch()
+		if onClick != nil {
+			onClick()
+		}
+	})
+}
+
+// openSignal returns a signal for widgets that need a *ui.Signal[bool] open
+// state while the app keeps the state in a plain field: user dismissals
+// (escape, outside press) write back through set.
+func openSignal(get func() bool, set func(bool)) *ui.Signal[bool] {
+	sig := ui.NewSignal(get())
+	ui.Watch(sig.Get, func(v, _ bool) {
+		if v != get() {
+			set(v)
+			touch()
+		}
+	})
+	return sig
 }
 
 // appleMenuOpts returns elevated, crisp macOS popover menu styling.
 func appleMenuOpts(p applePalette) ui.PopoverMenuButtonOptions {
 	return ui.PopoverMenuButtonOptions{
-		Panel: func(panel ui.Element) {
-			panel.Background(p.Elevated).
-				Border(1, p.PopoverBorder).
-				Radius(10).
-				Padding(4).
-				NoShadow().
-				Shadow(0, 12, 32, 0, p.ShadowStrong)
-		},
-		Item: func(item ui.Element) {
-			item.Padding(5, 10).Radius(6)
-		},
+		Panel: s.Of(s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.PopoverBorder), s.Radius(10), s.Padding(4),
+			s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: p.ShadowStrong})),
+		Item: s.Of(s.Padding(5, 10), s.Radius(6)),
 	}
 }
 
 // styleApplePopover applies elevated popover chrome to a PopoverBase panel.
 func styleApplePopover(panel ui.Element, p applePalette) {
-	panel.Background(p.Elevated).
-		Border(1, p.PopoverBorder).
-		Radius(12).
-		Shadow(0, 14, 38, 0, p.ShadowStrong).
-		Padding(16).
-		Gap(10)
+	panel.Style(s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.PopoverBorder), s.Radius(12),
+		s.Shadow(s.BoxShadow{Y: 14, Blur: 38, Color: p.ShadowStrong}), s.Padding(16), s.Gap(10))
 }
 
 // renderBookCoverThumb renders either the book's decoded cover artwork with a
 // subtle tactile spine sheen or a refined procedural cloth cover.
-func renderBookCoverThumb(c *ui.Context, book core.Book, cover ui.ImageSource, w, h float32, p applePalette) {
+func renderBookCoverThumb(book core.Book, cover ui.ImageSource, w, h float32, p applePalette) {
 	compact := w < 64
 	if cover != nil {
-		ui.Box(c).Size(w, h).Clip().Children(func() {
-			ui.Image(c, cover).Fit(ui.Cover).Size(w, h)
+		ui.Box().Style(s.Width(w), s.Height(h), s.Overflow(s.Clip)).Children(func() {
+			ui.Image(func() ui.ImageSource { return cover }).Fit(ui.Cover).Style(s.Width(w), s.Height(h))
 			// Subtle left spine crease sheen for physical book depth.
 			spineW := float32(6)
 			if compact {
 				spineW = 3
 			}
-			ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(spineW).
-				LinearGradient(ui.LinearGradient{
-					Angle: 90,
-					Stops: []ui.GradientStop{
-						{Color: ui.RGBA(0, 0, 0, 0.24), At: 0},
-						{Color: ui.RGBA(255, 255, 255, 0.14), At: 0.45},
-						{Color: ui.RGBA(0, 0, 0, 0.0), At: 1},
-					},
-				})
-			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Border(1, p.Hairline).Radius(2, 7, 7, 2)
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(spineW), ui.GradientFill(ui.LinearGradient{
+				Angle: 90,
+				Stops: []ui.GradientStop{
+					{Color: s.RGBA(0, 0, 0, 0.24), At: 0},
+					{Color: s.RGBA(255, 255, 255, 0.14), At: 0.45},
+					{Color: s.RGBA(0, 0, 0, 0.0), At: 1},
+				},
+			}))
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.BorderWidth(1), s.BorderColor(p.Hairline), s.Radius(2, 7, 7, 2))
 		})
 		return
 	}
@@ -118,35 +119,33 @@ func renderBookCoverThumb(c *ui.Context, book core.Book, cover ui.ImageSource, w
 	if compact {
 		padH, padV, titleSize = 4, 5, 7
 	}
-	ui.Column(c).Size(w, h).Clip().Padding(padV, padH, padV-2, padH+4).Justify(ui.SpaceBetween).
-		LinearGradient(ui.LinearGradient{From: from, To: to, Angle: 155, Oklab: true}).
+	ui.Column().Style(s.Width(w), s.Height(h), s.Overflow(s.Clip), s.Padding(padV, padH, padV-2, padH+4), s.Justify(s.SpaceBetween), ui.GradientFill(ui.LinearGradient{From: from, To: to, Angle: 155, Oklab: true})).
 		Children(func() {
 			// Tactile cloth spine crease along the left edge.
 			spineW := float32(8)
 			if compact {
 				spineW = 3
 			}
-			ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(spineW).
-				LinearGradient(ui.LinearGradient{
-					Angle: 90,
-					Stops: []ui.GradientStop{
-						{Color: ui.RGBA(0, 0, 0, 0.30), At: 0},
-						{Color: ui.RGBA(255, 255, 255, 0.10), At: 0.55},
-						{Color: ui.RGBA(0, 0, 0, 0.0), At: 1},
-					},
-				})
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(spineW), ui.GradientFill(ui.LinearGradient{
+				Angle: 90,
+				Stops: []ui.GradientStop{
+					{Color: s.RGBA(0, 0, 0, 0.30), At: 0},
+					{Color: s.RGBA(255, 255, 255, 0.10), At: 0.55},
+					{Color: s.RGBA(0, 0, 0, 0.0), At: 1},
+				},
+			}))
 			if !compact {
-				ui.Column(c).Gap(6).Children(func() {
-					ui.Text(c, book.Title).Font(nativeFontFamily("serif")).FontSize(titleSize).FontWeight(700).TextColor(ink).LineHeight(1.3).MaxLines(4)
+				ui.Column().Style(s.Gap(6)).Children(func() {
+					ui.Text(book.Title).Style(s.Font(nativeFontFamily("serif")), s.FontSize(titleSize), s.FontWeight(700), s.TextColor(ink), s.LineHeight(1.3), s.MaxLines(4))
 					if book.Author != "" {
-						ui.Text(c, book.Author).FontSize(11).TextColor(sub).MaxLines(2).LineHeight(1.3)
+						ui.Text(book.Author).Style(s.FontSize(11), s.TextColor(sub), s.MaxLines(2), s.LineHeight(1.3))
 					}
 				})
-				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, strings.ToUpper(book.Format)).FontSize(9.5).FontWeight(600).LetterSpacing(1.1).TextColor(sub)
+				ui.Row().Style(s.Align(s.Center)).Children(func() {
+					ui.Text(strings.ToUpper(book.Format)).Style(s.FontSize(9.5), s.FontWeight(600), s.LetterSpacing(1.1), s.TextColor(sub))
 				})
 			} else {
-				ui.Text(c, strings.ToUpper(book.Format)).FontSize(titleSize).FontWeight(700).TextColor(sub)
+				ui.Text(strings.ToUpper(book.Format)).Style(s.FontSize(titleSize), s.FontWeight(700), s.TextColor(sub))
 			}
 		})
 }
@@ -154,51 +153,46 @@ func renderBookCoverThumb(c *ui.Context, book core.Book, cover ui.ImageSource, w
 // bookCoverCard draws a floating Apple Books-style cover without a heavy outer
 // card frame: tactile 2:3 cover, subtle shadow lift on hover, crisp title,
 // author, and hairline progress indicator.
-func bookCoverCard(c *ui.Context, book core.Book, cover ui.ImageSource, percent float64, p applePalette, m locales.Messages, onOpen func(), menu func(*ui.Menu)) {
-	t := c.Theme()
-	ui.Column(c).Width(148).Gap(8).ContextMenu(menu).Children(func() {
-		coverBtn := ui.ButtonBase(c).Key(book.ID).Size(148, 212).Radius(2, 7, 7, 2).Clip().Tooltip(m.BookOpenTooltip(book.Title))
-		if coverBtn.Hovered() {
-			coverBtn.Shadow(0, 12, 26, -3, p.BookShadowHover)
-		} else {
-			coverBtn.Shadow(0, 6, 18, -2, p.BookShadow)
-		}
+func bookCoverCard(book core.Book, cover ui.ImageSource, percent float64, p applePalette, m locales.Messages, onOpen func(), menu func(*ui.Menu)) {
+	ui.Column().Style(s.Width(148), s.Gap(8)).ContextMenu(menu).Children(func() {
+		coverBtn := ui.ButtonBase().Key("open-" + book.ID).Style(s.Width(148), s.Height(212), s.Overflow(s.Clip), s.Radius(2, 7, 7, 2),
+			s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Spread: -2, Color: p.BookShadow}),
+			s.Hover(s.Shadow(s.BoxShadow{Y: 12, Blur: 26, Spread: -3, Color: p.BookShadowHover}))).Tooltip(m.BookOpenTooltip(book.Title))
 		coverBtn.Children(func() {
-			renderBookCoverThumb(c, book, cover, 148, 212, p)
+			renderBookCoverThumb(book, cover, 148, 212, p)
 			if book.Path == "" {
-				ui.Row(c).Absolute().Top(8).Right(8).Gap(3).AlignItems(ui.Center).Padding(2, 6).Radius(999).
-					Background(ui.RGBA(20, 20, 22, 0.72)).Children(func() {
-					ui.Icon(c, iconCloud).Size(11, 11).TextColor(ui.Hex("#ffffff"))
-					ui.Text(c, m.BookCloudBadge()).FontSize(10).FontWeight(500).TextColor(ui.Hex("#ffffff"))
+				ui.Row().Style(s.Position(s.Absolute), s.Top(8), s.Right(8), s.Gap(3), s.Align(s.Center), s.Padding(2, 6), s.Radius(999), s.Background(s.RGBA(20, 20, 22, 0.72))).Children(func() {
+					ui.Icon(iconCloud).Style(s.Width(11), s.Height(11), s.TextColor(s.Hex("#ffffff")))
+					ui.Text(m.BookCloudBadge()).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(s.Hex("#ffffff")))
 				})
 			}
 		})
-		coverBtn.OnClick(onOpen)
+		coverBtn.OnClick(func() {
+			defer touch()
+			onOpen()
+		})
 
-		ui.Column(c).Gap(3).Children(func() {
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, book.Title).FontSize(13).FontWeight(600).TextColor(t.Text).Grow(1).SingleLine().Tooltip(book.Title)
-				more := ui.ButtonBase(c).Key("more-"+book.ID).Label(m.CommonMoreActions()).Tooltip(m.CommonMoreActions()).Size(20, 20).Center().Radius(5)
-				if more.Hovered() {
-					more.Background(t.SurfaceHover)
-				}
+		ui.Column().Style(s.Gap(3)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Text(book.Title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(s.Palette.Text), s.Grow(1), s.SingleLine(true)).Tooltip(book.Title)
+				more := ui.ButtonBase().Key("more-"+book.ID).Label(m.CommonMoreActions()).Tooltip(m.CommonMoreActions()).Style(s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(5), s.Hover(s.Background(s.Palette.SurfaceHover)))
 				more.Children(func() {
-					ui.Icon(c, iconMore).Size(13, 13).TextColor(t.TextMuted)
+					ui.Icon(iconMore).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 				})
 				more.PopoverMenuButton(menu, appleMenuOpts(p))
 			})
 			if book.Author != "" {
-				ui.Text(c, book.Author).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+				ui.Text(book.Author).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			}
 			switch {
 			case book.Path == "":
-				ui.Text(c, m.BookCloudClickDownload()).FontSize(11).TextColor(t.Accent)
+				ui.Text(m.BookCloudClickDownload()).Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
 			case percent >= 1:
-				ui.Text(c, m.BookFinished()).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(m.BookFinished()).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			case percent > 0:
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(2, 0, 0, 0).Children(func() {
-					ui.Progress(c, percent).Height(3).Radius(2).Grow(1)
-					ui.Text(c, fmt.Sprintf("%.0f%%", percent*100)).FontSize(11).TextColor(p.TextTertiary)
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(2, 0, 0, 0)).Children(func() {
+					ui.ProgressBar(percent).Style(s.Height(3), s.Radius(2), s.Grow(1))
+					ui.Textf("%.0f%%", percent*100).Style(s.FontSize(11), s.TextColor(p.TextTertiary))
 				})
 			}
 		})
@@ -215,36 +209,37 @@ type confirmModal struct {
 	cancelText   string
 	destructive  bool
 	onConfirm    func()
-	onConfirmCtx func(*ui.Context)
+	onConfirmCtx func()
 }
 
 // renderConfirmDialog draws a compact, authentic macOS alert sheet using
 // MyGo's ui.DialogBase: restrained scrim, left-aligned desktop typography,
 // soft-tinted destructive action on the left, and safe primary default on the right.
-func renderConfirmDialog(c *ui.Context, m *confirmModal, p applePalette, msg locales.Messages) {
+func renderConfirmDialog(m *confirmModal, p applePalette, msg locales.Messages) {
 	if !m.open {
 		return
 	}
-	t := c.Theme()
-	backdropCol := ui.RGBA(0, 0, 0, 0.14)
-	if p.Dark {
-		backdropCol = ui.RGBA(0, 0, 0, 0.42)
-	}
-	ui.DialogBase(c, &m.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(backdropCol)
-		panel.Width(300).
-			Column().
-			Padding(20, 20, 16, 20).
-			Gap(6).
-			AlignItems(ui.Start).
-			Background(p.Elevated).
-			Border(1, p.PopoverBorder).
-			Radius(14).
-			Shadow(0, 16, 44, -4, p.ShadowStrong)
 
-		ui.Text(c, m.title).FontSize(14).FontWeight(600).TextColor(t.Text).LineHeight(1.4).FillWidth()
+	backdropCol := s.RGBA(0, 0, 0, 0.14)
+	if p.Dark {
+		backdropCol = s.RGBA(0, 0, 0, 0.42)
+	}
+	open := openSignal(func() bool { return m.open }, func(v bool) {
+		m.open = v
+		if !v {
+			m.onConfirm = nil
+			m.onConfirmCtx = nil
+		}
+	})
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(backdropCol))
+		panel.Style(s.Width(300), s.Direction(s.Vertical), s.Padding(20, 20, 16, 20), s.Gap(6), s.Align(s.Start),
+			s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.PopoverBorder), s.Radius(14),
+			s.Shadow(s.BoxShadow{Y: 16, Blur: 44, Spread: -4, Color: p.ShadowStrong}))
+
+		ui.Text(m.title).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(s.Palette.Text), s.LineHeight(1.4), s.Width(s.Fill))
 		if m.message != "" {
-			ui.Text(c, m.message).FontSize(12.5).TextColor(t.TextMuted).LineHeight(1.5).FillWidth()
+			ui.Text(m.message).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.5), s.Width(s.Fill))
 		}
 
 		cancelLabel := m.cancelText
@@ -257,21 +252,17 @@ func renderConfirmDialog(c *ui.Context, m *confirmModal, p applePalette, msg loc
 		}
 
 		renderPrimary := func(key, label string, onClick func()) {
-			btn := ui.ButtonBase(c).Key(key).Grow(1).Height(30).Center().Radius(8).AutoFocus()
-			switch {
-			case btn.Pressed():
-				btn.Background(t.AccentPressed)
-			case btn.Hovered():
-				btn.Background(t.AccentHover)
-			default:
-				btn.Background(t.Accent)
-			}
+			btn := ui.ButtonBase().Key(key).Style(s.Grow(1), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Radius(8),
+				s.Background(s.Palette.Accent),
+				s.Hover(s.Background(s.Palette.AccentHover)),
+				s.Pressed(s.Background(s.Palette.AccentPressed))).AutoFocus()
 			btn.Children(func() {
-				ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(t.AccentText)
+				ui.Text(label).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(s.Palette.AccentText))
 			})
-			if btn.Clicked() {
+			btn.OnClick(func() {
+				defer touch()
 				onClick()
-			}
+			})
 		}
 
 		renderCancel := func() {
@@ -289,57 +280,61 @@ func renderConfirmDialog(c *ui.Context, m *confirmModal, p applePalette, msg loc
 				fn()
 			}
 			if ctxFn != nil {
-				ctxFn(c)
+				ctxFn()
 			}
 		}
 
-		ui.Row(c).Gap(8).FillWidth().Padding(12, 0, 0, 0).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Width(s.Fill), s.Padding(12, 0, 0, 0)).Children(func() {
 			if m.destructive {
-				dangerBase := t.Danger.Alpha(0.12)
-				dangerHover := t.Danger.Alpha(0.20)
-				dangerPress := t.Danger.Alpha(0.28)
-				dangerText := ui.Hex("#d92d20")
+				dangerBase := s.Palette.Danger.Alpha(0.12)
+				dangerHover := s.Palette.Danger.Alpha(0.20)
+				dangerPress := s.Palette.Danger.Alpha(0.28)
+				dangerText := s.Hex("#d92d20")
 				if p.Dark {
-					dangerBase = t.Danger.Alpha(0.18)
-					dangerHover = t.Danger.Alpha(0.26)
-					dangerPress = t.Danger.Alpha(0.34)
-					dangerText = ui.Hex("#ff554a")
+					dangerBase = s.Palette.Danger.Alpha(0.18)
+					dangerHover = s.Palette.Danger.Alpha(0.26)
+					dangerPress = s.Palette.Danger.Alpha(0.34)
+					dangerText = s.Hex("#ff554a")
 				}
-				delBtn := ui.ButtonBase(c).Key("dialog-confirm").Grow(1).Height(30).Center().Radius(8)
-				switch {
-				case delBtn.Pressed():
-					delBtn.Background(dangerPress)
-				case delBtn.Hovered():
-					delBtn.Background(dangerHover)
-				default:
-					delBtn.Background(dangerBase)
-				}
+				delBtn := ui.ButtonBase().Key("dialog-confirm").Style(s.Grow(1), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Radius(8),
+					s.Background(dangerBase), s.Hover(s.Background(dangerHover)), s.Pressed(s.Background(dangerPress)))
 				delBtn.Children(func() {
-					ui.Text(c, confirmLabel).FontSize(13).FontWeight(500).TextColor(dangerText)
+					ui.Text(confirmLabel).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(dangerText))
 				})
-				if delBtn.Clicked() {
+				delBtn.OnClick(func() {
+					defer touch()
 					renderConfirm()
-				}
+				})
 				renderPrimary("dialog-cancel", cancelLabel, renderCancel)
 				return
 			}
 
-			cancelBtn := ui.ButtonBase(c).Key("dialog-cancel").Grow(1).Height(30).Center().Radius(8)
-			switch {
-			case cancelBtn.Pressed():
-				cancelBtn.Background(t.SurfacePressed)
-			case cancelBtn.Hovered():
-				cancelBtn.Background(t.SurfaceHover)
-			default:
-				cancelBtn.Background(t.Surface)
-			}
+			cancelBtn := ui.ButtonBase().Key("dialog-cancel").Style(s.Grow(1), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Radius(8),
+				s.Background(s.Palette.Surface), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
 			cancelBtn.Children(func() {
-				ui.Text(c, cancelLabel).FontSize(13).FontWeight(500).TextColor(t.Text)
+				ui.Text(cancelLabel).Style(s.FontSize(13), s.FontWeight(500), s.TextColor(s.Palette.Text))
 			})
-			if cancelBtn.Clicked() {
+			cancelBtn.OnClick(func() {
+				defer touch()
 				renderCancel()
-			}
+			})
 			renderPrimary("dialog-confirm", confirmLabel, renderConfirm)
 		})
 	})
+}
+
+// bindString returns a signal seeded from *p whose user edits are written
+// back to *p. The App keeps text-field state in plain string fields; the
+// root view is rebuilt on touch(), which re-seeds the signal from the field.
+func bindString(p *string) *ui.Signal[string] {
+	sig := ui.NewSignal(*p)
+	ui.Watch(sig.Get, func(v, _ string) { *p = v })
+	return sig
+}
+
+// bindBool is bindString for bool fields.
+func bindBool(p *bool) *ui.Signal[bool] {
+	sig := ui.NewSignal(*p)
+	ui.Watch(sig.Get, func(v, _ bool) { *p = v })
+	return sig
 }

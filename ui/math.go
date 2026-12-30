@@ -5,13 +5,14 @@ import (
 
 	"emberquire/internal/mathml"
 	"emberquire/internal/render"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // mathBox is a laid-out formula fragment with a baseline and a draw callback.
 type mathBox struct {
 	w, ascent, descent float32
-	draw               func(p *ui.Painter, x, baseline float32, color ui.Color)
+	draw               func(p *ui.Painter, x, baseline float32, color style.Color)
 }
 
 func (b *mathBox) height() float32 {
@@ -23,7 +24,7 @@ func (b *mathBox) height() float32 {
 
 type mathRender struct {
 	layout *mathBox
-	color  ui.Color
+	color  style.Color
 }
 
 func scaleFont(f ui.Font, factor float32) ui.Font {
@@ -44,7 +45,7 @@ func mathTextBox(text string, f ui.Font) *mathBox {
 		w:       w,
 		ascent:  ascent,
 		descent: descent,
-		draw: func(p *ui.Painter, x, baseline float32, color ui.Color) {
+		draw: func(p *ui.Painter, x, baseline float32, color style.Color) {
 			glyphs := ui.Shape(text, f)
 			if len(glyphs) > 0 {
 				p.Glyphs(glyphs, x, baseline, color)
@@ -83,7 +84,7 @@ func hconcat(boxes []*mathBox) *mathBox {
 		w:       w,
 		ascent:  ascent,
 		descent: descent,
-		draw: func(p *ui.Painter, x, baseline float32, color ui.Color) {
+		draw: func(p *ui.Painter, x, baseline float32, color style.Color) {
 			cx := x
 			for _, b := range nonNil {
 				if b.draw != nil {
@@ -165,7 +166,7 @@ func layoutMathNode(n *mathml.Node, f ui.Font, depth int) *mathBox {
 			w:       width,
 			ascent:  ascent,
 			descent: descent,
-			draw: func(p *ui.Painter, x, baseline float32, color ui.Color) {
+			draw: func(p *ui.Painter, x, baseline float32, color style.Color) {
 				if num.draw != nil {
 					num.draw(p, x+(width-num.w)/2, baseline+numBaseline, color)
 				}
@@ -226,7 +227,7 @@ func layoutMathNode(n *mathml.Node, f ui.Font, depth int) *mathBox {
 			w:       width,
 			ascent:  ascent,
 			descent: descent,
-			draw: func(p *ui.Painter, x, baseline float32, color ui.Color) {
+			draw: func(p *ui.Painter, x, baseline float32, color style.Color) {
 				if base.draw != nil {
 					base.draw(p, x, baseline, color)
 				}
@@ -255,7 +256,7 @@ func layoutMathNode(n *mathml.Node, f ui.Font, depth int) *mathBox {
 			w:       width,
 			ascent:  ascent,
 			descent: descent,
-			draw: func(p *ui.Painter, x, baseline float32, color ui.Color) {
+			draw: func(p *ui.Painter, x, baseline float32, color style.Color) {
 				if radical.draw != nil {
 					radical.draw(p, x, baseline, color)
 				}
@@ -286,7 +287,7 @@ func layoutMathNode(n *mathml.Node, f ui.Font, depth int) *mathBox {
 			w:       width,
 			ascent:  ascent,
 			descent: descent,
-			draw: func(p *ui.Painter, x, baseline float32, color ui.Color) {
+			draw: func(p *ui.Painter, x, baseline float32, color style.Color) {
 				rx := x + index.w*0.65
 				if index.draw != nil {
 					index.draw(p, x, baseline-radical.ascent-index.descent*0.5, color)
@@ -357,7 +358,7 @@ func layoutMathNode(n *mathml.Node, f ui.Font, depth int) *mathBox {
 			w:       width,
 			ascent:  ascent,
 			descent: descent,
-			draw: func(p *ui.Painter, x, baseline float32, color ui.Color) {
+			draw: func(p *ui.Painter, x, baseline float32, color style.Color) {
 				if base.draw != nil {
 					base.draw(p, x+(width-base.w)/2, baseline, color)
 				}
@@ -404,7 +405,7 @@ func layoutMathDisplay(block render.NativeBlock, family string, size float32) *m
 
 // makeMathInlineRender builds an inline object span for a NativeSpan with a
 // MathML tree. It falls back to plain linear text when layout is unavailable.
-func makeMathInlineRender(s render.NativeSpan, family string, size float32, fg, accent ui.Color) (ui.Span, mathRender, bool) {
+func makeMathInlineRender(s render.NativeSpan, family string, size float32, fg, accent style.Color) (ui.Span, mathRender, bool) {
 	if s.Math == nil {
 		return ui.Span{}, mathRender{}, false
 	}
@@ -427,7 +428,6 @@ func makeMathInlineRender(s render.NativeSpan, family string, size float32, fg, 
 		ObjectWidth:   box.w + pad*2,
 		ObjectHeight:  box.ascent,
 		ObjectDescent: box.descent,
-		Lang:          s.Lang,
 	}
 	return obj, mathRender{layout: box, color: color}, true
 }
@@ -442,33 +442,30 @@ func drawMathObject(p *ui.Painter, r ui.Rect, spec mathRender) {
 
 // renderMathBlock draws a display math block (centered when requested) and
 // exposes the linearized formula as its accessible label.
-func (a *App) renderMathBlock(c *ui.Context, block render.NativeBlock, family string, base float32, fg, muted, accent ui.Color) ui.Element {
+func (a *App) renderMathBlock(block render.NativeBlock, family string, base float32, fg, muted, accent style.Color) ui.Element {
 	size := base * 1.04
 	box := layoutMathDisplay(block, family, size)
 	if box == nil || box.w <= 0 {
-		return ui.Text(c, block.Text).
-			Font(effectiveBlockFamily(block, family)).
-			FontSize(base).
-			TextColor(fg).
-			Label(block.Text).
-			Role(ui.RoleImage).
-			FillWidth()
+		return ui.Text(block.Text).
+			Style(style.Font(effectiveBlockFamily(block, family)), style.FontSize(base), style.TextColor(fg), style.Width(style.Fill)).Label(block.Text).
+			Role(ui.RoleImage)
+
 	}
 	padTop := max(float32(4), block.MarginTop)
 	padBot := max(float32(4), block.MarginBottom)
-	align := ui.Center
+	align := style.Center
 	switch block.Align {
 	case "left":
-		align = ui.Start
+		align = style.Start
 	case "right":
-		align = ui.End
+		align = style.End
 	case "center", "":
-		align = ui.Center
+		align = style.Center
 	}
 	boxW := box.w + base*0.5
 	boxH := box.height() + base*0.4
-	el := ui.Row(c).FillWidth().Justify(align).Padding(padTop, 0, padBot, 4).Children(func() {
-		ui.Box(c).Width(boxW).Height(boxH).Label(block.Text).Role(ui.RoleImage).Draw(func(p *ui.Painter, r ui.Rect) {
+	el := ui.Row().Style(style.Width(style.Fill), style.Justify(align), style.Padding(padTop, 0, padBot, 4)).Children(func() {
+		ui.Box().Style(style.Width(boxW), style.Height(boxH)).Label(block.Text).Role(ui.RoleImage).Draw(func(p *ui.Painter, r ui.Rect) {
 			if box.draw == nil {
 				return
 			}
@@ -477,7 +474,7 @@ func (a *App) renderMathBlock(c *ui.Context, block render.NativeBlock, family st
 		})
 	})
 	if bg, ok := parseNativeColor(block.BackgroundColor); ok {
-		el.Background(bg).Radius(8)
+		el.Style(style.Background(bg), style.Radius(8))
 	}
 	return el
 }

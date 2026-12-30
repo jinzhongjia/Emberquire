@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"emberquire/internal/render"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -287,25 +288,24 @@ func fixedImageSourceFromBlock(b *render.NativeBlock) ui.ImageSource {
 }
 
 // renderFixedView draws the current fixed-layout spread (single or double).
-func (a *App) renderFixedView(c *ui.Context, viewW, viewH float32, effCols int, bg, fg, muted ui.Color, isDarkPaper bool, family string, leading float32) {
-	t := c.Theme()
+func (a *App) renderFixedView(viewW, viewH float32, effCols int, bg, fg, muted style.Color, isDarkPaper bool, family string, leading float32) {
 	plan := a.fixedPlan
 	if plan.Count == 0 {
 		return
 	}
 	matteBg := bg.Mix(fg, 0.04)
-	shadowCol := ui.RGBA(0, 0, 0, 0.16)
-	borderCol := ui.RGBA(0, 0, 0, 0.06)
+	shadowCol := style.RGBA(0, 0, 0, 0.16)
+	borderCol := style.RGBA(0, 0, 0, 0.06)
 	if isDarkPaper {
-		matteBg = ui.Hex("#0e0e10")
-		shadowCol = ui.RGBA(0, 0, 0, 0.55)
-		borderCol = ui.RGBA(255, 255, 255, 0.08)
+		matteBg = style.Hex("#0e0e10")
+		shadowCol = style.RGBA(0, 0, 0, 0.55)
+		borderCol = style.RGBA(255, 255, 255, 0.08)
 	}
-	paperFg := ui.Hex("#1d1d1f")
-	paperMuted := ui.Hex("#5f6470")
-	accent := t.Accent
+	paperFg := style.Hex("#1d1d1f")
+	paperMuted := style.Hex("#5f6470")
+	accent := style.Palette.Accent
 	if isDarkPaper {
-		paperFg = ui.Hex("#1d1d1f")
+		paperFg = style.Hex("#1d1d1f")
 	}
 	fit := a.fixedFitMode()
 	availW := max(float32(120), viewW-48)
@@ -314,7 +314,7 @@ func (a *App) renderFixedView(c *ui.Context, viewW, viewH float32, effCols int, 
 
 	renderSlotBox := func(model *fixedPageModel, pageW, pageH, scale float32) {
 		fullPageBox := func() {
-			a.renderFixedPageSheet(c, model, pageW, pageH, scale, family, leading, paperFg, paperMuted, accent, shadowCol, borderCol)
+			a.renderFixedPageSheet(model, pageW, pageH, scale, family, leading, paperFg, paperMuted, accent, shadowCol, borderCol)
 		}
 		fullPageBox()
 	}
@@ -331,14 +331,14 @@ func (a *App) renderFixedView(c *ui.Context, viewW, viewH float32, effCols int, 
 		}
 		pageW, pageH := fw*scale, fh*scale
 		if fit == "width" && pageH > availH+0.5 {
-			ui.Scroll(c).Fill().Background(matteBg).Children(func() {
-				ui.Column(c).Padding(24).Gap(16).AlignItems(ui.Center).Children(func() {
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(matteBg)).Children(func() {
+				ui.Column().Style(style.Padding(24), style.Gap(16), style.Align(style.Center)).Children(func() {
 					renderSlotBox(model, pageW, pageH, scale)
 				})
 			})
 			return
 		}
-		ui.Column(c).Fill().Padding(24).AlignItems(ui.Center).Justify(ui.Center).Background(matteBg).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Align(style.Center), style.Justify(style.Center), style.Background(matteBg)).Children(func() {
 			renderSlotBox(model, pageW, pageH, scale)
 		})
 		return
@@ -385,46 +385,46 @@ func (a *App) renderFixedView(c *ui.Context, viewW, viewH float32, effCols int, 
 	maxH := max(leftH, rightH)
 	needScroll := fit == "width" && maxH > availH+0.5
 	renderRow := func() {
-		ui.Row(c).Gap(gap).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(gap), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if left != nil {
 				renderSlotBox(left, leftW, leftH, scale)
 			} else {
-				ui.Box(c).Size(leftW, maxH)
+				ui.Box().Style(style.Width(leftW), style.Height(maxH))
 			}
 			if right != nil {
 				renderSlotBox(right, rightW, rightH, scale)
 			} else {
-				ui.Box(c).Size(rightW, maxH)
+				ui.Box().Style(style.Width(rightW), style.Height(maxH))
 			}
 		})
 	}
 	if needScroll {
-		ui.Scroll(c).Fill().Background(matteBg).Children(func() {
-			ui.Column(c).Padding(24).Gap(16).AlignItems(ui.Center).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(matteBg)).Children(func() {
+			ui.Column().Style(style.Padding(24), style.Gap(16), style.Align(style.Center)).Children(func() {
 				renderRow()
 			})
 		})
 		return
 	}
-	ui.Column(c).Fill().Padding(24).AlignItems(ui.Center).Justify(ui.Center).Background(matteBg).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Align(style.Center), style.Justify(style.Center), style.Background(matteBg)).Children(func() {
 		renderRow()
 	})
 }
 
-func (a *App) renderFixedPageSheet(c *ui.Context, model *fixedPageModel, pageW, pageH, scale float32, family string, leading float32, fg, muted, accent ui.Color, shadowCol, borderCol ui.Color) {
+func (a *App) renderFixedPageSheet(model *fixedPageModel, pageW, pageH, scale float32, family string, leading float32, fg, muted, accent style.Color, shadowCol, borderCol style.Color) {
 	if model == nil || model.page == nil {
 		return
 	}
 	if model.image != nil {
-		renderBitmapSheet(c, model.image, pageW, pageH, shadowCol, borderCol)
+		renderBitmapSheet(model.image, pageW, pageH, shadowCol, borderCol)
 		return
 	}
 	page := model.page
-	ui.Box(c).Size(pageW, pageH).Radius(4).Shadow(0, 8, 28, -2, shadowCol).Children(func() {
-		ui.Box(c).Size(pageW, pageH).Radius(4).Clip().Border(1, borderCol).Background(ui.Hex("#ffffff")).Children(func() {
+	ui.Box().Style(style.Width(pageW), style.Height(pageH), style.Radius(4), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 28, Spread: -2, Color: shadowCol})).Children(func() {
+		ui.Box().Style(style.Width(pageW), style.Height(pageH), style.Radius(4), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(borderCol), style.Background(style.Hex("#ffffff"))).Children(func() {
 			if model.background != nil {
-				ui.Box(c).Absolute().Left(0).Top(0).Size(pageW, pageH).ZIndex(-100000).Children(func() {
-					ui.Image(c, model.background).Fit(ui.FillBox).Size(pageW, pageH)
+				ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(pageW), style.Height(pageH), style.ZIndex(-100000)).Children(func() {
+					ui.Image(func() ui.ImageSource { return model.background }).Fit(ui.FillBox).Style(style.Width(pageW), style.Height(pageH))
 				})
 			}
 			var flowBlocks []int
@@ -470,33 +470,33 @@ func (a *App) renderFixedPageSheet(c *ui.Context, model *fixedPageModel, pageW, 
 							}
 						}
 					}
-					img := ui.Image(c, src).Fit(ui.FillBox).Absolute().Left(x).Top(y).ZIndex(box.ZIndex).Role(ui.RoleImage)
+					img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.FillBox).Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.ZIndex(box.ZIndex)).Role(ui.RoleImage)
 					if b.Alt != "" {
 						img.Label(b.Alt).Tooltip(b.Alt)
 					}
 					if w > 0 && h > 0 {
-						img.Size(w, h)
+						img.Style(style.Width(w), style.Height(h))
 					}
 					return
 				}
-				col := ui.Column(c).Absolute().Left(x).Top(y).ZIndex(box.ZIndex)
+				col := ui.Column().Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.ZIndex(box.ZIndex))
 				if box.HasW {
-					col.Width(w)
+					col.Style(style.Width(w))
 				} else {
-					col.Width(max(float32(40), pageW-x))
+					col.Style(style.Width(max(float32(40), pageW-x)))
 				}
 				col.Children(func() {
-					a.renderFixedBlockContent(c, b, idx, model.blockImages, scale, family, leading, pageW, pageH, fg, muted, accent)
+					a.renderFixedBlockContent(b, idx, model.blockImages, scale, family, leading, pageW, pageH, fg, muted, accent)
 				})
 			}
 			for _, idx := range negative {
 				renderFixedAbs(idx)
 			}
 			if len(flowBlocks) > 0 {
-				ui.Column(c).Width(pageW).Gap(0).Children(func() {
+				ui.Column().Style(style.Width(pageW), style.Gap(0)).Children(func() {
 					for _, idx := range flowBlocks {
 						b := &page.Blocks[idx]
-						a.renderFixedBlockContent(c, b, idx, model.blockImages, scale, family, leading, pageW, pageH, fg, muted, accent)
+						a.renderFixedBlockContent(b, idx, model.blockImages, scale, family, leading, pageW, pageH, fg, muted, accent)
 					}
 				})
 			}
@@ -507,7 +507,7 @@ func (a *App) renderFixedPageSheet(c *ui.Context, model *fixedPageModel, pageW, 
 	})
 }
 
-func (a *App) renderFixedBlockContent(c *ui.Context, b *render.NativeBlock, idx int, blockImages map[int]ui.ImageSource, scale float32, family string, leading float32, pageW, pageH float32, fg, muted, accent ui.Color) {
+func (a *App) renderFixedBlockContent(b *render.NativeBlock, idx int, blockImages map[int]ui.ImageSource, scale float32, family string, leading float32, pageW, pageH float32, fg, muted, accent style.Color) {
 	if b == nil {
 		return
 	}
@@ -515,12 +515,12 @@ func (a *App) renderFixedBlockContent(c *ui.Context, b *render.NativeBlock, idx 
 		src := blockImages[idx]
 		if src == nil {
 			if strings.TrimSpace(b.Alt) != "" {
-				ui.Text(c, b.Alt).Font(family).FontSize(12 * scale).TextColor(muted)
+				ui.Text(b.Alt).Style(style.Font(family), style.FontSize(12*scale), style.TextColor(muted))
 			}
 			return
 		}
 		drawW, drawH := fixedImageDrawSize(*b, src, pageW/scale, pageH/scale, scale)
-		img := ui.Image(c, src).Fit(ui.FillBox).Size(drawW, drawH).Role(ui.RoleImage)
+		img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.FillBox).Style(style.Width(drawW), style.Height(drawH)).Role(ui.RoleImage)
 		if b.Alt != "" {
 			img.Label(b.Alt).Tooltip(b.Alt)
 		}
@@ -541,15 +541,15 @@ func (a *App) renderFixedBlockContent(c *ui.Context, b *render.NativeBlock, idx 
 	}
 	if b.Kind == "heading" || b.Kind == "caption" || b.Kind == "paragraph" || b.Kind == "quote" || b.Kind == "list" || b.Kind == "code" {
 		if b.Kind == "code" {
-			ui.Text(c, b.Text).Font(nativeFontFamily("mono")).FontSize(size).TextColor(fg).LineHeight(1.5).FillWidth()
+			ui.Text(b.Text).Style(style.Font(nativeFontFamily("mono")), style.FontSize(size), style.TextColor(fg), style.LineHeight(1.5), style.Width(style.Fill))
 			return
 		}
-		el := a.renderBlockTextFor(c, *b, family, size, lh, fg, accent, b.Kind == "heading", false)
-		el.FillWidth()
+		el := a.renderBlockTextFor(*b, family, size, lh, fg, accent, b.Kind == "heading", false)
+		el.Style(style.Width(style.Fill))
 		return
 	}
 	// Tables and dividers fall back to the regular native block renderer.
-	a.renderNativeBlock(c, pageFragment{block: *b, origIdx: idx}, 16*scale, family, lh, pageW, pageH, fg, muted, accent, false, blockImages, false)
+	a.renderNativeBlock(pageFragment{block: *b, origIdx: idx}, 16*scale, family, lh, pageW, pageH, fg, muted, accent, false, blockImages, false)
 }
 
 // fixedImageDrawSize resolves CSS width/height constraints for a flow image

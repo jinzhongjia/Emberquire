@@ -235,8 +235,8 @@ func TestFixedComicSpreadPagingWithTester(t *testing.T) {
 		t.Fatalf("loadSpreadPages loaded %d pages, want 2 spread candidates", len(pages))
 	}
 	app.setNativePages(pages, 0)
-	tt := ui.NewTester(app.view, 1000, 720)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
+	frame(tt)
 	if app.page.Fixed == nil || app.page.Fixed.Width != 600 || app.page.Fixed.Height != 900 {
 		t.Fatalf("fixed page = %+v", app.page.Fixed)
 	}
@@ -248,7 +248,7 @@ func TestFixedComicSpreadPagingWithTester(t *testing.T) {
 	}
 	// RTL progression: Left key advances, by spread (0,1 -> 2,3).
 	tt.Key(0, ui.KeyLeft)
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 2 {
 		t.Fatalf("after Left key position = %d, want 2 (advance whole spread)", session.Position())
 	}
@@ -257,7 +257,7 @@ func TestFixedComicSpreadPagingWithTester(t *testing.T) {
 	}
 	// Next spread is the page-spread-center page 4, which is single.
 	tt.Key(0, ui.KeyLeft)
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 4 {
 		t.Fatalf("after second Left key position = %d, want 4", session.Position())
 	}
@@ -265,20 +265,20 @@ func TestFixedComicSpreadPagingWithTester(t *testing.T) {
 		t.Fatalf("center page plan = %+v, want center=4 single", app.fixedPlan)
 	}
 	// Left tap zone also advances in RTL, to the final single page 5.
-	tt.ClickAt(12, 300)
-	tt.Frame()
-	tt.Frame()
+	tt.ClickAt(ui.Point{X: 12, Y: 300})
+	frame(tt)
+	frame(tt)
 	if session.Position() != 5 {
 		t.Fatalf("left tap zone position = %d, want 5", session.Position())
 	}
 	// Right key (previous) returns to center page 4, then previous spread 2/3.
 	tt.Key(0, ui.KeyRight)
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 4 {
 		t.Fatalf("Right key from 5 = %d, want 4", session.Position())
 	}
 	tt.Key(0, ui.KeyRight)
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 2 {
 		t.Fatalf("Right key from 4 = %d, want previous spread start 2", session.Position())
 	}
@@ -287,8 +287,8 @@ func TestFixedComicSpreadPagingWithTester(t *testing.T) {
 func TestFixedGeneralPageRendersAndToggleFit(t *testing.T) {
 	app, session := openFixtureBookApp(t, testutil.PictureBookFXLEPUB(t), 1)
 	app.settingsOpen = true
-	tt := ui.NewTester(app.view, 1080, 760)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
+	frame(tt)
 	if session.Position() != 0 || app.page.Fixed == nil {
 		t.Fatalf("initial page fixed=%+v pos=%d", app.page.Fixed, session.Position())
 	}
@@ -303,7 +303,7 @@ func TestFixedGeneralPageRendersAndToggleFit(t *testing.T) {
 	if err := tt.Click("适应宽度"); err != nil {
 		t.Fatalf("click fit width: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.fixedFitMode() != "width" {
 		t.Fatalf("fixedFit = %q, want width", app.fixedFitMode())
 	}
@@ -328,9 +328,9 @@ func TestFixedGeneralPageRendersAndToggleFit(t *testing.T) {
 	}
 	// Single-page navigation advances one spine item and switches to page 2.
 	app.settingsOpen = false
-	tt.Frame()
+	frame(tt)
 	tt.Key(0, ui.KeyRight)
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 1 {
 		t.Fatalf("after Right key position = %d, want 1", session.Position())
 	}
@@ -349,8 +349,8 @@ func TestFixedFitAppliesRemoteSyncedSetting(t *testing.T) {
 	if app.fixedFitMode() != "page" {
 		t.Fatalf("initial fixed fit = %q, want page", app.fixedFitMode())
 	}
-	tt := ui.NewTester(app.view, 1080, 760)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
+	frame(tt)
 	if app.page.Fixed == nil {
 		t.Fatal("open book should be a fixed-layout page")
 	}
@@ -362,7 +362,7 @@ func TestFixedFitAppliesRemoteSyncedSetting(t *testing.T) {
 	if got, err := app.storage.Setting(context.Background(), "reader.fixed_fit"); err != nil || got != "width" {
 		t.Fatalf("stored remote reader.fixed_fit = %q err=%v", got, err)
 	}
-	tt.Frame()
+	frame(tt)
 	if app.page.Fixed == nil {
 		t.Fatalf("fixed page lost after remote fit change: %+v", app.page.Fixed)
 	}
@@ -374,7 +374,7 @@ func TestFixedFitAppliesRemoteSyncedSetting(t *testing.T) {
 	if app.fixedFitMode() != "page" {
 		t.Fatalf("after remote fixed_fit=page mode = %q, want page", app.fixedFitMode())
 	}
-	tt.Frame()
+	frame(tt)
 }
 
 func TestFixedMixedChaptersSwitchModes(t *testing.T) {
@@ -384,8 +384,8 @@ func TestFixedMixedChaptersSwitchModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.setNativePages(pages, 0)
-	tt := ui.NewTester(app.view, 1000, 720)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 1000, 720)
+	frame(tt)
 	if app.page.Fixed == nil || !containsTextContaining(tt.Texts(), "固定第一页") {
 		t.Fatalf("first fixed page missing: fixed=%+v texts=%v", app.page.Fixed, tt.Texts())
 	}
@@ -394,7 +394,7 @@ func TestFixedMixedChaptersSwitchModes(t *testing.T) {
 	}
 	// Next chapter is reflowable: switching happens at the chapter boundary.
 	tt.Key(0, ui.KeyRight)
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 1 {
 		t.Fatalf("position after first step = %d, want 1", session.Position())
 	}
@@ -406,7 +406,7 @@ func TestFixedMixedChaptersSwitchModes(t *testing.T) {
 	}
 	// Third chapter is fixed again.
 	tt.Key(0, ui.KeyRight)
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 2 {
 		t.Fatalf("position after second step = %d, want 2", session.Position())
 	}
@@ -418,12 +418,12 @@ func TestFixedMixedChaptersSwitchModes(t *testing.T) {
 	}
 	// Going back lands on reflowable chapter 1, then fixed chapter 0.
 	tt.Key(0, ui.KeyLeft)
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 1 || app.page.Fixed != nil {
 		t.Fatalf("back to reflowable failed: pos=%d fixed=%+v", session.Position(), app.page.Fixed)
 	}
 	tt.Key(0, ui.KeyLeft)
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 0 || app.page.Fixed == nil {
 		t.Fatalf("back to fixed failed: pos=%d fixed=%+v", session.Position(), app.page.Fixed)
 	}
@@ -436,15 +436,15 @@ func TestFixedNavigationInternalLinkAndTOC(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.setNativePages(pages, 0)
-	tt := ui.NewTester(app.view, 1080, 760)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
+	frame(tt)
 	if !containsTextContaining(tt.Texts(), "翻到第二页") {
 		t.Fatalf("internal link missing: %v", tt.Texts())
 	}
 	if err := tt.Click("翻到第二页"); err != nil {
 		t.Fatalf("click internal link: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 1 {
 		t.Fatalf("internal link position = %d, want 1", session.Position())
 	}
@@ -456,11 +456,11 @@ func TestFixedNavigationInternalLinkAndTOC(t *testing.T) {
 	}
 	// TOC jump back to the first fixed page.
 	app.panel = "toc"
-	tt.Frame()
+	frame(tt)
 	if err := tt.Click("第一页"); err != nil {
 		t.Fatalf("click TOC entry: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if session.Position() != 0 {
 		t.Fatalf("TOC jump position = %d, want 0", session.Position())
 	}
@@ -479,8 +479,8 @@ func TestFixedSVGPageParsedForRendering(t *testing.T) {
 		t.Fatalf("SVG fixed layout missing: %+v", page.Fixed)
 	}
 	app.setNativePages([]*render.NativePage{page}, 0)
-	tt := ui.NewTester(app.view, 900, 700)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(app.view) }, 900, 700)
+	frame(tt)
 	if app.page.Fixed == nil || !app.page.Fixed.SVG {
 		t.Fatalf("app page lost SVG fixed metadata: %+v", app.page.Fixed)
 	}

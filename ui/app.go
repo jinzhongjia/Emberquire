@@ -22,6 +22,7 @@ import (
 	esync "emberquire/internal/sync"
 	"emberquire/locales"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,7 +39,7 @@ type App struct {
 	settingsOpen        bool
 	confirm             confirmModal
 	window              *mygo.Window
-	grid                ui.GridState
+	shelfScroll         *ui.ScrollState
 	reader              *render.Session
 	page                render.NativePage
 	pageImage           ui.ImageSource
@@ -57,7 +58,6 @@ type App struct {
 	pageGen             int
 	pageCache           pagePaginationCache
 	verticalCache       verticalLayoutCache
-	readerScroll        ui.ScrollState
 	readerHistory       []readerLocation
 	pendingNav          *pendingNavigation
 	pendingLandBlock    int
@@ -188,6 +188,7 @@ type App struct {
 	infoLoading         bool
 	infoData            *core.BookInfo
 	infoErr             string
+	themeKey            string
 	active              atomic.Pointer[render.Session]
 	ctx                 context.Context
 	cancel              context.CancelFunc
@@ -200,7 +201,8 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, fontSize: 18, columns: 1, writingMode: "auto", publisherFonts: true, fixedFit: "page"}
+	a := &App{storage: storage, library: lib, books: books, ctx: ctx, cancel: cancel, scale: 1, fontSize: 18, columns: 1, writingMode: "auto", publisherFonts: true, fixedFit: "page",
+		shelfScroll: ui.NewScrollState()}
 	if value, err := storage.Setting(ctx, "reader.font_size"); err == nil {
 		if px, perr := strconv.ParseFloat(value, 64); perr == nil && px >= 12 && px <= 36 {
 			a.fontSize = clampFontSize(px)
@@ -258,6 +260,14 @@ func New(storage *store.Store, lib *library.Library) (*App, error) {
 	a.loadSyncState()
 	a.refreshShelfData()
 	return a, nil
+}
+
+// rscroll returns the reader's scroll state, making it for an App built
+// without New.
+// scrollY returns how far the reader is scrolled without making the view
+// depend on it (every scroll would rebuild the whole tree otherwise).
+func (a *App) scrollY() float32 {
+	return ui.Untrack(readerScrollState.Y)
 }
 
 // refreshShelfData reloads shelf metadata and per-book membership.
@@ -366,21 +376,26 @@ func (a *App) Run() error {
 			Title: "Emberquire", Width: 1180, Height: 760, MinWidth: 760, MinHeight: 520,
 			TitleBarStyle: mygo.TitleBarHiddenInset,
 			Vibrancy:      mygo.VibrancySidebar,
-			StateKey:      "main", Content: ui.View(a.view),
+			StateKey:      "main", Content: ui.View(func() { reactive(a.view) }),
 		})
 		a.window.OnFileDrop(func(e *mygo.FileDropEvent) {
-			if a.reader != nil || a.screen != "" || a.busy {
-				return
-			}
-			var paths []string
-			for _, path := range e.Paths {
-				if supportedExt(path) {
-					paths = append(paths, path)
+			// The window may call this off the UI thread: do the work in Update.
+			dropped := append([]string(nil), e.Paths...)
+			a.window.Update(func() {
+				defer touch()
+				if a.reader != nil || a.screen != "" || a.busy {
+					return
 				}
-			}
-			if len(paths) > 0 {
-				a.importPaths(paths)
-			}
+				var paths []string
+				for _, path := range dropped {
+					if supportedExt(path) {
+						paths = append(paths, path)
+					}
+				}
+				if len(paths) > 0 {
+					a.importPaths(paths)
+				}
+			})
 		})
 	})
 	return mygo.App.Run()
@@ -440,7 +455,7 @@ func (a *App) askConfirm(title, message, confirmText, cancelText string, destruc
 
 // askConfirmCtx is askConfirm for actions that need the current UI context
 // (for example opening a URL in the system browser).
-func (a *App) askConfirmCtx(title, message, confirmText, cancelText string, destructive bool, onConfirm func(*ui.Context)) {
+func (a *App) askConfirmCtx(title, message, confirmText, cancelText string, destructive bool, onConfirm func()) {
 	a.confirm = confirmModal{
 		open:         true,
 		title:        title,
@@ -452,36 +467,62 @@ func (a *App) askConfirmCtx(title, message, confirmText, cancelText string, dest
 	}
 }
 
-func (a *App) view(c *ui.Context) {
-	systemDark := c.Theme().Dark
-	c.SetTheme(emberTheme(c, a.appTheme, a.appAccent))
+// applyTheme installs Emberquire's theme on the window. It follows the system
+// appearance unless the user forced light or dark, and only touches the window
+// when what it would set changed, so the root view does not loop on it.
+func (a *App) applyTheme(c *ui.Context) {
+	prefs := c.Preferences()
+	key := fmt.Sprintf("%s|%s|%v", a.appTheme, a.appAccent, prefs)
+	if key == a.themeKey {
+		return
+	}
+	a.themeKey = key
+	ui.Untrack(func() struct{} {
+		switch a.appTheme {
+		case "light":
+			c.SetTheme(emberThemeFor(false, a.appAccent, prefs))
+		case "dark":
+			c.SetTheme(emberThemeFor(true, a.appAccent, prefs))
+		default:
+			c.SetThemes(emberThemeFor(false, a.appAccent, prefs), emberThemeFor(true, a.appAccent, prefs))
+		}
+		return struct{}{}
+	})
+}
+
+func (a *App) view() {
+	c := ui.Current()
+	a.applyTheme(c)
 	a.processPendingNavigation()
-	m := a.m(c)
-	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
+	m := a.m()
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
+		defer touch()
 		if !a.busy && a.reader == nil {
 			a.screen = "account"
 			a.loadDevices()
 		}
 	})
-	defer renderConfirmDialog(c, &a.confirm, paletteFor(c), m)
-	defer renderFootnoteDialog(c, a, m)
-	defer renderBookInfoDialog(c, a, m)
+	defer renderConfirmDialog(&a.confirm, paletteFor(), m)
+	defer renderFootnoteDialog(a, m)
+	defer renderBookInfoDialog(a, m)
 	if a.reader != nil {
-		a.readerView(c)
+		a.readerView()
 		return
 	}
 	if a.screen == "account" {
-		a.accountView(c)
+		a.accountView()
 		return
 	}
-	t := c.Theme()
-	p := paletteFor(c)
-	bar := c.TitleBar()
+
+	p := paletteFor()
+	// Read inside the root Dynamic, so a title bar change rebuilds the view.
+	bar := c.TitleBar().Get()
 	topBarH := max(float32(52), bar.Height)
 	readingN, unreadN, doneN, unfiledN, byShelf := a.shelfCounts()
 	sidebarBg := p.SidebarBg
-	if c.Vibrancy() && c.Theme().Dark == systemDark {
-		sidebarBg = ui.Transparent
+	// A translucent sidebar only while the app follows the system appearance.
+	if c.Vibrancy().Get() && a.appTheme == "" {
+		sidebarBg = style.Transparent
 	}
 
 	filtered := make([]core.Book, 0, len(a.books))
@@ -526,18 +567,18 @@ func (a *App) view(c *ui.Context) {
 		})
 	}
 
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		// Left translucent Apple Books sidebar.
-		ui.Column(c).Width(220).FillHeight().Shrink(0).Background(sidebarBg).Children(func() {
+		ui.Column().Style(style.Width(220), style.Height(style.Fill), style.NoShrink(true), style.Background(sidebarBg)).Children(func() {
 			// Window traffic-light clearance & quiet brand header.
 			brandTop := max(float32(14), bar.Bottom+10)
 			if bar.Left == 0 {
 				brandTop = 16
 			}
-			ui.Column(c).Shrink(0).DragWindow().Padding(brandTop, 16, 10, 16).Children(func() {
-				ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, bookMark).Size(17, 17).TextColor(t.Accent)
-					ui.Text(c, "Emberquire").FontSize(13.5).FontWeight(700).LetterSpacing(-0.2).TextColor(t.Text)
+			ui.Column().Style(style.NoShrink(true), style.Padding(brandTop, 16, 10, 16)).DragWindow().Children(func() {
+				ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+					ui.Icon(bookMark).Style(style.Width(17), style.Height(17), style.TextColor(style.Palette.Accent))
+					ui.Text("Emberquire").Style(style.FontSize(13.5), style.FontWeight(700), style.LetterSpacing(-0.2), style.TextColor(style.Palette.Text))
 				})
 			})
 
@@ -546,193 +587,208 @@ func (a *App) view(c *ui.Context) {
 				sideSel = "__all__"
 			}
 			var addShelfAnchor ui.Element
-			ui.Sidebar(c, &sideSel, func() {
-				ui.SidebarSection(c, m.ShelfSectionLibrary(), nil, func() {
-					allItem := ui.SidebarItem(c, "__all__", iconLibrary, m.ShelfFilterAll())
+			sideSig := ui.NewSignal(sideSel)
+			ui.Watch(sideSig.Get, func(v, _ string) {
+				next := v
+				if next == "__all__" {
+					next = ""
+				}
+				if next != a.shelfFilter {
+					a.shelfFilter = next
+					touch()
+				}
+			})
+			ui.Sidebar(sideSig, func() {
+				ui.SidebarSection(m.ShelfSectionLibrary(), nil, func() {
+					allItem := ui.SidebarItem("__all__", iconLibrary, m.ShelfFilterAll())
 					if len(a.books) > 0 {
-						allItem.Children(func() { ui.Badge(c, strconv.Itoa(len(a.books))) })
+						allItem.Children(func() { ui.Badge(strconv.Itoa(len(a.books))) })
 					}
-					rItem := ui.SidebarItem(c, "reading", iconReading, m.ShelfFilterReading())
+					rItem := ui.SidebarItem("reading", iconReading, m.ShelfFilterReading())
 					if readingN > 0 {
-						rItem.Children(func() { ui.Badge(c, strconv.Itoa(readingN)) })
+						rItem.Children(func() { ui.Badge(strconv.Itoa(readingN)) })
 					}
-					uItem := ui.SidebarItem(c, "unread", iconUnread, m.ShelfFilterUnread())
+					uItem := ui.SidebarItem("unread", iconUnread, m.ShelfFilterUnread())
 					if unreadN > 0 {
-						uItem.Children(func() { ui.Badge(c, strconv.Itoa(unreadN)) })
+						uItem.Children(func() { ui.Badge(strconv.Itoa(unreadN)) })
 					}
-					dItem := ui.SidebarItem(c, "done", iconDone, m.ShelfFilterDone())
+					dItem := ui.SidebarItem("done", iconDone, m.ShelfFilterDone())
 					if doneN > 0 {
-						dItem.Children(func() { ui.Badge(c, strconv.Itoa(doneN)) })
+						dItem.Children(func() { ui.Badge(strconv.Itoa(doneN)) })
 					}
 					if len(a.shelves) > 0 || a.shelfFilter == "-" {
-						nfItem := ui.SidebarItem(c, "-", iconUnfiled, m.ShelfFilterUnfiled())
+						nfItem := ui.SidebarItem("-", iconUnfiled, m.ShelfFilterUnfiled())
 						if unfiledN > 0 {
-							nfItem.Children(func() { ui.Badge(c, strconv.Itoa(unfiledN)) })
+							nfItem.Children(func() { ui.Badge(strconv.Itoa(unfiledN)) })
 						}
 					}
 				})
-				ui.SidebarSection(c, m.ShelfSectionCollections(), nil, func() {
+				ui.SidebarSection(m.ShelfSectionCollections(), nil, func() {
 					for _, shelf := range a.shelves {
 						s := shelf
-						item := ui.SidebarItem(c, s.ID, iconShelf, s.Name)
+						item := ui.SidebarItem(s.ID, iconShelf, s.Name)
 						if count := byShelf[s.ID]; count > 0 {
-							item.Children(func() { ui.Badge(c, strconv.Itoa(count)) })
+							item.Children(func() { ui.Badge(strconv.Itoa(count)) })
 						}
 						item.ContextMenu(func(menu *ui.Menu) {
-							if menu.Item(m.ShelfMoveUp()).Chosen() {
+							menu.Item(m.ShelfMoveUp()).OnClick(func() {
+								defer touch()
 								a.reorderShelf(s.ID, -1)
-							}
-							if menu.Item(m.ShelfMoveDown()).Chosen() {
+							})
+							menu.Item(m.ShelfMoveDown()).OnClick(func() {
+								defer touch()
 								a.reorderShelf(s.ID, 1)
-							}
-							if menu.Item(m.ShelfRenameEllipsis()).Chosen() {
+							})
+							menu.Item(m.ShelfRenameEllipsis()).OnClick(func() {
+								defer touch()
 								a.renameShelf, a.shelfDraft = s.ID, s.Name
-							}
+							})
 							menu.Separator()
-							if menu.Item(m.ShelfDeleteCollection()).Chosen() {
+							menu.Item(m.ShelfDeleteCollection()).OnClick(func() {
+								defer touch()
 								a.deleteShelf(s.ID)
-							}
+							})
 						})
 					}
-					addShelfAnchor = ui.ButtonBase(c).Key("shelf-new-toggle").Row().AlignItems(ui.Center).Justify(ui.Start).Gap(7).Padding(6, 8).Radius(7).WidthPercent(100)
-					if addShelfAnchor.Hovered() {
-						addShelfAnchor.Background(t.SurfaceHover)
-					}
+					addShelfAnchor = ui.ButtonBase().Key("shelf-new-toggle").Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Start), style.Gap(7), style.Padding(6, 8), style.Radius(7), style.Width(style.Percent(100)), style.Hover(style.Background(style.Palette.SurfaceHover)))
 					addShelfAnchor.Children(func() {
-						ui.Icon(c, iconPlus).Size(14, 14).TextColor(t.TextMuted)
-						ui.Text(c, m.ShelfNewCollection()).FontSize(13).TextColor(t.TextMuted)
+						ui.Icon(iconPlus).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
+						ui.Text(m.ShelfNewCollection()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
 					})
-					if addShelfAnchor.Clicked() {
+					addShelfAnchor.OnClick(func() {
+						defer touch()
 						a.newShelfOpen = !a.newShelfOpen
-					}
+					})
 				})
 				if len(a.tagNames) > 0 {
-					ui.SidebarSection(c, m.ShelfSectionTags(), nil, func() {
+					ui.SidebarSection(m.ShelfSectionTags(), nil, func() {
 						for _, tag := range a.tagNames {
 							n := tag
-							ui.SidebarItem(c, "@"+n, iconTag, "#"+n)
+							ui.SidebarItem("@"+n, iconTag, "#"+n)
 						}
 					})
 				}
-			}).Background(ui.Transparent).Grow(1)
-			if sideSel == "__all__" {
-				a.shelfFilter = ""
-			} else {
-				a.shelfFilter = sideSel
-			}
-			ui.PopoverBase(c, addShelfAnchor, &a.newShelfOpen, func(panel ui.Element) {
+			}).Style(style.Background(style.Transparent), style.Grow(1))
+			ui.PopoverBase(addShelfAnchor, openSignal(func() bool { return a.newShelfOpen }, func(v bool) { a.newShelfOpen = v }), func(panel ui.Element) {
 				styleApplePopover(panel, p)
 				panel.Children(func() {
-					ui.Text(c, m.ShelfNewCollectionTitle()).FontSize(13).FontWeight(600)
-					ui.TextInput(c, &a.newShelf).Placeholder(m.ShelfCollectionPlaceholder()).Label(m.ShelfCollectionLabel()).Width(220)
-					ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-						if ui.Button(c, m.CommonCancel()).Clicked() {
+					ui.Text(m.ShelfNewCollectionTitle()).Style(style.FontSize(13), style.FontWeight(600))
+					newShelfSig := bindString(&a.newShelf)
+					ui.TextInput(newShelfSig).Placeholder(m.ShelfCollectionPlaceholder()).Label(m.ShelfCollectionLabel()).Style(style.Width(220))
+					ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+						ui.Button(m.CommonCancel()).OnClick(func() {
+							defer touch()
 							a.newShelfOpen = false
-						}
-						if ui.PrimaryButton(c, m.CommonCreate()).Key("shelf-new").Disabled(a.busy || strings.TrimSpace(a.newShelf) == "").Clicked() {
+						})
+						ui.PrimaryButton(m.CommonCreate()).Key("shelf-new").Disabled(func() bool { return a.busy || strings.TrimSpace(newShelfSig.Get()) == "" }).OnClick(func() {
+							defer touch()
 							a.newShelfOpen = false
 							a.createShelf()
-						}
+						})
 					})
 				})
 			})
 
-			ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-			ui.Column(c).Padding(8, 10, 12, 10).Gap(2).AlignItems(ui.Stretch).Children(func() {
-				statsBtn := ui.ButtonBase(c).Key("stats-toggle").Row().AlignItems(ui.Center).Justify(ui.Start).Gap(7).Padding(5, 8).Radius(7).WidthPercent(100)
-				statsCol := t.TextMuted
-				switch {
-				case a.statsOpen:
-					statsBtn.Background(t.Accent.Alpha(0.14))
-					statsCol = t.Accent
-				case statsBtn.Hovered():
-					statsBtn.Background(t.SurfaceHover)
-					statsCol = t.Text
+			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
+			ui.Column().Style(style.Padding(8, 10, 12, 10), style.Gap(2), style.Align(style.Stretch)).Children(func() {
+				statsBtn := ui.ButtonBase().Key("stats-toggle").Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Start), style.Gap(7), style.Padding(5, 8), style.Radius(7), style.Width(style.Percent(100)))
+				if a.statsOpen {
+					statsBtn.Style(style.Background(style.Palette.Accent.Alpha(0.14)), style.TextColor(style.Palette.Accent))
+				} else {
+					statsBtn.Style(style.TextColor(style.Palette.TextMuted), style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))
 				}
 				statsBtn.Children(func() {
-					ui.Icon(c, iconChart).Size(14, 14).TextColor(statsCol)
-					ui.Text(c, m.ShelfReadingStats()).FontSize(12.5).FontWeight(500).TextColor(statsCol)
+					ui.Icon(iconChart).Style(style.Width(14), style.Height(14))
+					ui.Text(m.ShelfReadingStats()).Style(style.FontSize(12.5), style.FontWeight(500))
 				})
-				if statsBtn.Clicked() {
+				statsBtn.OnClick(func() {
+					defer touch()
 					a.toggleStats()
-				}
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					acctBtn := ui.ButtonBase(c).Key("account").Disabled(a.busy).Row().AlignItems(ui.Center).Justify(ui.Start).Gap(7).Padding(5, 8).Radius(7).Grow(1)
-					acctCol := t.TextMuted
-					if acctBtn.Hovered() && !a.busy {
-						acctBtn.Background(t.SurfaceHover)
-						acctCol = t.Text
+				})
+				ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+					acctBtn := ui.ButtonBase().Key("account").Disabled(a.busy).Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Justify(style.Start), style.Gap(7), style.Padding(5, 8), style.Radius(7), style.Grow(1))
+					acctBtn.Style(style.TextColor(style.Palette.TextMuted))
+					if !a.busy {
+						acctBtn.Style(style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text)))
 					}
 					acctBtn.Children(func() {
-						ui.Icon(c, iconSettings).Size(14, 14).TextColor(acctCol)
-						ui.Text(c, m.ShelfSettings()).FontSize(12.5).FontWeight(500).TextColor(acctCol).SingleLine().Grow(1)
+						ui.Icon(iconSettings).Style(style.Width(14), style.Height(14))
+						ui.Text(m.ShelfSettings()).Style(style.FontSize(12.5), style.FontWeight(500), style.SingleLine(true), style.Grow(1))
 						if a.account != "" {
-							ui.Box(c).Size(6, 6).Radius(999).Background(t.Success)
+							ui.Box().Style(style.Width(6), style.Height(6), style.Radius(999), style.Background(style.Palette.Success))
 						}
 					})
-					if acctBtn.Clicked() {
+					acctBtn.OnClick(func() {
+						defer touch()
 						a.screen = "account"
 						a.loadDevices()
-					}
+					})
 					if a.engine.Load() != nil {
-						if ghostIconButton(c, "sync", iconSync, m.ShelfSyncNow(), false, a.busy) {
+						ghostIconButton("sync", iconSync, m.ShelfSyncNow(), false, a.busy, func() {
 							a.syncNow()
-						}
+						})
 					}
 				})
 			})
 		})
 
 		// Crisp 1px vertical hairline separating sidebar and canvas.
-		ui.Box(c).Width(1).FillHeight().Background(p.Hairline)
+		ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(p.Hairline))
 
 		// Right main library canvas.
-		ui.Column(c).Grow(1).FillHeight().Background(t.Background).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
 			// Unified top toolbar.
 			var moreAnchor ui.Element
-			ui.Row(c).Height(topBarH).Shrink(0).DragWindow().Padding(0, 24).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, a.currentShelfTitle(m)).FontSize(17).FontWeight(700).LetterSpacing(-0.25).SingleLine()
-					ui.Text(c, m.ShelfBookCount(len(a.books))).FontSize(12).TextColor(t.TextMuted)
+			ui.Row().Style(style.Height(topBarH), style.NoShrink(true), style.Padding(0, 24), style.Gap(10), style.Align(style.Center)).DragWindow().Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(a.currentShelfTitle(m)).Style(style.FontSize(17), style.FontWeight(700), style.LetterSpacing(-0.25), style.SingleLine(true))
+					ui.Text(m.ShelfBookCount(len(a.books))).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				})
 				for _, shelf := range a.shelves {
 					if shelf.ID != a.shelfFilter {
 						continue
 					}
 					s := shelf
-					ui.PopoverMenuButton(c, m.CommonManage(), func(menu *ui.Menu) {
-						if menu.Item(m.ShelfMoveUp()).Chosen() {
+					ui.PopoverMenuButton(m.CommonManage(), func(menu *ui.Menu) {
+						menu.Item(m.ShelfMoveUp()).OnClick(func() {
+							defer touch()
 							a.reorderShelf(s.ID, -1)
-						}
-						if menu.Item(m.ShelfMoveDown()).Chosen() {
+						})
+						menu.Item(m.ShelfMoveDown()).OnClick(func() {
+							defer touch()
 							a.reorderShelf(s.ID, 1)
-						}
-						if menu.Item(m.ShelfRenameEllipsis()).Chosen() {
+						})
+						menu.Item(m.ShelfRenameEllipsis()).OnClick(func() {
+							defer touch()
 							a.renameShelf, a.shelfDraft = s.ID, s.Name
-						}
+						})
 						menu.Separator()
-						if menu.Item(m.ShelfDeleteCollection()).Chosen() {
+						menu.Item(m.ShelfDeleteCollection()).OnClick(func() {
+							defer touch()
 							a.deleteShelf(s.ID)
-						}
-					}, appleMenuOpts(p)).FontSize(12.5).Padding(4, 9).Radius(7)
+						})
+					}, appleMenuOpts(p)).Style(style.FontSize(12.5), style.Padding(4, 9), style.Radius(7))
 					break
 				}
 				if a.formatFilter != "" {
-					if ui.Button(c, m.ShelfFormatFilterPill(strings.ToUpper(a.formatFilter))).Key("clear-format").FontSize(12).Padding(3, 9).Radius(999).Clicked() {
+					ui.Button(m.ShelfFormatFilterPill(strings.ToUpper(a.formatFilter))).Key("clear-format").Style(style.FontSize(12), style.Padding(3, 9), style.Radius(999)).OnClick(func() {
+						defer touch()
 						a.setFormat("")
-					}
+					})
 				}
-				ui.Spacer(c)
-				searchEl := ui.SearchField(c, &a.query).Placeholder(m.ShelfSearchPlaceholder()).Label(m.ShelfSearchLabel()).Width(220)
-				if searchEl.Submitted() && strings.TrimSpace(a.query) != "" && !a.busy && !a.search {
-					a.searchAll()
-				}
-				if strings.TrimSpace(a.query) != "" {
-					if ghostTextButton(c, "search", iconSearch, m.ShelfFullTextSearch(), false, a.busy || a.search) {
+				ui.Spacer()
+				ui.SearchField(bindString(&a.query)).Placeholder(m.ShelfSearchPlaceholder()).OnSubmit(func() {
+					defer touch()
+					if strings.TrimSpace(a.query) != "" && !a.busy && !a.search {
 						a.searchAll()
 					}
+				}).Label(m.ShelfSearchLabel()).Style(style.Width(220))
+				if strings.TrimSpace(a.query) != "" {
+					ghostTextButton("search", iconSearch, m.ShelfFullTextSearch(), false, a.busy || a.search, func() {
+						a.searchAll()
+					})
 				}
-				moreAnchor = ui.PopoverMenuButton(c, m.ShelfOrganize(), func(menu *ui.Menu) {
+				moreAnchor = ui.PopoverMenuButton(m.ShelfOrganize(), func(menu *ui.Menu) {
 					menu.Submenu(m.ShelfSort(), func(menu *ui.Menu) {
 						for _, opt := range []struct{ value, label string }{
 							{"", m.ShelfSortAdded()},
@@ -741,127 +797,148 @@ func (a *App) view(c *ui.Context) {
 							{"author", m.ShelfSortAuthor()},
 							{"progress", m.ShelfSortProgress()},
 						} {
-							if menu.Item(opt.label).Radio(a.sortBy == opt.value).Chosen() {
+							menu.Item(opt.label).Radio(a.sortBy == opt.value).OnClick(func() {
+								defer touch()
 								a.setSort(opt.value)
-							}
+							})
 						}
 					})
 					menu.Submenu(m.ShelfFormat(), func(menu *ui.Menu) {
-						if menu.Item(m.CommonAll()).Radio(a.formatFilter == "").Chosen() {
+						menu.Item(m.CommonAll()).Radio(a.formatFilter == "").OnClick(func() {
+							defer touch()
 							a.setFormat("")
-						}
+						})
 						for _, format := range formatOrder {
-							if menu.Item(strings.ToUpper(format)).Radio(a.formatFilter == format).Chosen() {
+							menu.Item(strings.ToUpper(format)).Radio(a.formatFilter == format).OnClick(func() {
+								defer touch()
 								a.setFormat(format)
-							}
+							})
 						}
 					})
 					menu.Separator()
-					if menu.Item(m.ShelfImportFromURLEllipsis()).Chosen() {
+					menu.Item(m.ShelfImportFromURLEllipsis()).OnClick(func() {
+						defer touch()
 						a.urlOpen = true
-					}
+					})
 					menu.Separator()
-					if menu.Item(m.ShelfExportMarkdown()).Chosen() {
+					menu.Item(m.ShelfExportMarkdown()).OnClick(func() {
+						defer touch()
 						a.exportAllNotes()
-					}
-					if menu.Item(m.ShelfExportJSON()).Chosen() {
+					})
+					menu.Item(m.ShelfExportJSON()).OnClick(func() {
+						defer touch()
 						a.exportAllNotesJSON()
-					}
+					})
 				}, appleMenuOpts(p))
-				moreAnchor.FontSize(13).Padding(5, 10).Radius(7)
-				if ui.PrimaryButton(c, m.ShelfImportBooks()).Disabled(a.busy).FontSize(13).Padding(5, 12).Radius(8).Clicked() {
+				moreAnchor.Style(style.FontSize(13), style.Padding(5, 10), style.Radius(7))
+				ui.PrimaryButton(m.ShelfImportBooks()).Disabled(a.busy).Style(style.FontSize(13), style.Padding(5, 12), style.Radius(8)).OnClick(func() {
+					defer touch()
 					a.importBooks()
-				}
+				})
 			})
-			ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
+			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
 
-			ui.PopoverBase(c, moreAnchor, &a.urlOpen, func(panel ui.Element) {
+			ui.PopoverBase(moreAnchor, openSignal(func() bool { return a.urlOpen }, func(v bool) { a.urlOpen = v }), func(panel ui.Element) {
 				styleApplePopover(panel, p)
 				panel.Children(func() {
-					ui.Text(c, m.ShelfImportFromURL()).FontSize(13).FontWeight(600)
-					ui.TextInput(c, &a.urlDraft).Placeholder(m.ShelfURLPlaceholder()).Label(m.ShelfURLLabel()).Width(280)
-					ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-						if ui.Button(c, m.CommonCancel()).Clicked() {
+					ui.Text(m.ShelfImportFromURL()).Style(style.FontSize(13), style.FontWeight(600))
+					urlSig := bindString(&a.urlDraft)
+					ui.TextInput(urlSig).Placeholder(m.ShelfURLPlaceholder()).Label(m.ShelfURLLabel()).Style(style.Width(280))
+					ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+						ui.Button(m.CommonCancel()).OnClick(func() {
+							defer touch()
 							a.urlOpen = false
-						}
-						if ui.PrimaryButton(c, m.ShelfImport()).Key("url-import").Disabled(a.busy || strings.TrimSpace(a.urlDraft) == "").Clicked() {
+						})
+						ui.PrimaryButton(m.ShelfImport()).Key("url-import").Disabled(func() bool { return a.busy || strings.TrimSpace(urlSig.Get()) == "" }).OnClick(func() {
+							defer touch()
 							a.urlOpen = false
 							a.importFromURL()
-						}
+						})
 					})
 				})
 			})
 
 			// Main content area.
-			ui.Column(c).Grow(1).Padding(20, 28, 12, 28).Gap(16).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Padding(20, 28, 12, 28), style.Gap(16)).Children(func() {
 				if a.tagBook != "" {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Padding(10, 14).Background(p.ElevatedSubtle).Border(1, p.Hairline).Radius(10).Children(func() {
-						ui.Icon(c, iconTag).Size(14, 14).TextColor(t.TextMuted)
-						ui.Text(c, m.BookAddTagHeader(a.bookTitle(a.tagBook))).FontSize(12.5).TextColor(t.TextMuted)
+					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true), style.Padding(10, 14), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
+						ui.Icon(iconTag).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
+						ui.Text(m.BookAddTagHeader(a.bookTitle(a.tagBook))).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 						for _, name := range a.tagsBy[a.tagBook] {
 							n := name
-							if ui.Button(c, "#"+n+" ×").Key("untag-"+n).Disabled(a.busy).FontSize(12).Radius(999).Padding(2, 9).Clicked() {
+							ui.Button("#"+n+" ×").Key("untag-"+n).Disabled(a.busy).Style(style.FontSize(12), style.Radius(999), style.Padding(2, 9)).OnClick(func() {
+								defer touch()
 								a.removeTag(n)
-							}
+							})
 						}
-						ui.TextInput(c, &a.tagDraft).Placeholder(m.BookTagPlaceholder()).Width(140)
-						if ui.PrimaryButton(c, m.CommonAdd()).Key("tag-add").Disabled(a.busy || strings.TrimSpace(a.tagDraft) == "").FontSize(12.5).Padding(4, 10).Clicked() {
+						tagSig := bindString(&a.tagDraft)
+						ui.TextInput(tagSig).Placeholder(m.BookTagPlaceholder()).Style(style.Width(140))
+						ui.PrimaryButton(m.CommonAdd()).Key("tag-add").Disabled(func() bool { return a.busy || strings.TrimSpace(tagSig.Get()) == "" }).Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.addTag()
-						}
-						if ui.Button(c, m.CommonCancel()).Key("tag-cancel").FontSize(12.5).Padding(4, 10).Clicked() {
+						})
+						ui.Button(m.CommonCancel()).Key("tag-cancel").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.tagBook, a.tagDraft = "", ""
-						}
+						})
 					})
 				}
 				if a.renameShelf != "" {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 14).Background(p.ElevatedSubtle).Border(1, p.Hairline).Radius(10).Children(func() {
-						ui.Text(c, m.ShelfRenameCollection()).FontSize(12.5).TextColor(t.TextMuted)
-						ui.TextInput(c, &a.shelfDraft).Placeholder(m.ShelfCollectionPlaceholder()).Width(180)
-						if ui.PrimaryButton(c, m.ShelfSaveCollectionName()).Key("shelf-rename-save").Disabled(a.busy || strings.TrimSpace(a.shelfDraft) == "").FontSize(12.5).Padding(4, 10).Clicked() {
+					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(10, 14), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
+						ui.Text(m.ShelfRenameCollection()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
+						shelfDraftSig := bindString(&a.shelfDraft)
+						ui.TextInput(shelfDraftSig).Placeholder(m.ShelfCollectionPlaceholder()).Style(style.Width(180))
+						ui.PrimaryButton(m.ShelfSaveCollectionName()).Key("shelf-rename-save").Disabled(func() bool { return a.busy || strings.TrimSpace(shelfDraftSig.Get()) == "" }).Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.saveShelfName()
-						}
-						if ui.Button(c, m.ShelfCancelRename()).Key("shelf-rename-cancel").FontSize(12.5).Padding(4, 10).Clicked() {
+						})
+						ui.Button(m.ShelfCancelRename()).Key("shelf-rename-cancel").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.renameShelf = ""
-						}
+						})
 					})
 				}
 				if a.editBook != "" {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 14).Background(p.ElevatedSubtle).Border(1, p.Hairline).Radius(10).Children(func() {
-						ui.Text(c, m.BookEditInfoHeader()).FontSize(12.5).TextColor(t.TextMuted)
-						ui.TextInput(c, &a.editTitle).Placeholder(m.BookTitlePlaceholder()).Width(200)
-						ui.TextInput(c, &a.editAuthor).Placeholder(m.BookAuthorPlaceholder()).Width(160)
-						if ui.PrimaryButton(c, m.BookSaveInfo()).Key("meta-save").Disabled(a.busy || strings.TrimSpace(a.editTitle) == "").FontSize(12.5).Padding(4, 10).Clicked() {
+					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(10, 14), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
+						ui.Text(m.BookEditInfoHeader()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
+						editTitleSig := bindString(&a.editTitle)
+						ui.TextInput(editTitleSig).Placeholder(m.BookTitlePlaceholder()).Style(style.Width(200))
+						ui.TextInput(bindString(&a.editAuthor)).Placeholder(m.BookAuthorPlaceholder()).Style(style.Width(160))
+						ui.PrimaryButton(m.BookSaveInfo()).Key("meta-save").Disabled(func() bool { return a.busy || strings.TrimSpace(editTitleSig.Get()) == "" }).Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.saveBookMeta()
-						}
-						if ui.Button(c, m.CommonCancel()).Key("meta-cancel").FontSize(12.5).Padding(4, 10).Clicked() {
+						})
+						ui.Button(m.CommonCancel()).Key("meta-cancel").Style(style.FontSize(12.5), style.Padding(4, 10)).OnClick(func() {
+							defer touch()
 							a.editBook = ""
-						}
+						})
 					})
 				}
 				if a.statsOpen {
-					a.statsView(c)
+					a.statsView()
 				}
 				if a.search {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 12).Background(p.ElevatedSubtle).Border(1, p.Hairline).Radius(10).Children(func() {
-						ui.Text(c, m.ShelfSearchingFullText()).FontSize(12.5).TextColor(t.TextMuted)
+					ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(8, 12), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
+						ui.Text(m.ShelfSearchingFullText()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 					})
 				}
 				if len(a.hits) > 0 {
-					ui.Column(c).Gap(6).Padding(12, 14).Background(p.ElevatedSubtle).Border(1, p.Hairline).Radius(12).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, m.ShelfSearchResults(len(a.hits))).FontSize(12).FontWeight(600).TextColor(t.TextMuted)
-							ui.Spacer(c)
-							if ghostIconButton(c, "clear-hits", iconClose, m.CommonClearResults(), false, false) {
+					ui.Column().Style(style.Gap(6), style.Padding(12, 14), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(12)).Children(func() {
+						ui.Row().Style(style.Align(style.Center)).Children(func() {
+							ui.Text(m.ShelfSearchResults(len(a.hits))).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+							ui.Spacer()
+							ghostIconButton("clear-hits", iconClose, m.CommonClearResults(), false, false, func() {
 								a.hits = nil
-							}
+							})
 						})
 						for i, hit := range a.hits {
 							h := hit
-							ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(6, 10).Background(p.Elevated).Border(1, p.Hairline).Radius(8).Children(func() {
-								ui.Text(c, h.Book.Title+" · "+h.Snippet).FontSize(12.5).Grow(1).SingleLine()
-								if ui.Button(c, m.ShelfOpenBook(h.Book.Title)).Key(fmt.Sprintf("hit-%d", i)).Disabled(a.busy).FontSize(12).Padding(3, 9).Clicked() {
+							ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Padding(6, 10), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(8)).Children(func() {
+								ui.Text(h.Book.Title+" · "+h.Snippet).Style(style.FontSize(12.5), style.Grow(1), style.SingleLine(true))
+								ui.Button(m.ShelfOpenBook(h.Book.Title)).Key(fmt.Sprintf("hit-%d", i)).Disabled(a.busy).Style(style.FontSize(12), style.Padding(3, 9)).OnClick(func() {
+									defer touch()
 									a.openBookAt(h.Book.ID, h.Index())
-								}
+								})
 							})
 						}
 					})
@@ -879,26 +956,27 @@ func (a *App) view(c *ui.Context) {
 						}
 						if lastBook.ID != "" {
 							pct := a.progressBy[lastBook.ID]
-							ui.Row(c).Gap(14).AlignItems(ui.Center).Padding(12, 16).Background(p.ElevatedSubtle).Border(1, p.Hairline).Radius(12).Children(func() {
-								ui.Box(c).Size(38, 54).Radius(2, 4, 4, 2).Clip().Shadow(0, 3, 10, -1, p.BookShadow).Children(func() {
-									renderBookCoverThumb(c, lastBook, a.coverFor(lastBook), 38, 54, p)
+							ui.Row().Style(style.Gap(14), style.Align(style.Center), style.Padding(12, 16), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(12)).Children(func() {
+								ui.Box().Style(style.Width(38), style.Height(54), style.Overflow(style.Clip), style.Shadow(style.BoxShadow{X: 0, Y: 3, Blur: 10, Spread: -1, Color: p.BookShadow}), style.Radius(2, 4, 4, 2)).Children(func() {
+									renderBookCoverThumb(lastBook, a.coverFor(lastBook), 38, 54, p)
 								})
-								ui.Column(c).Gap(3).Grow(1).Children(func() {
-									ui.Text(c, m.ShelfContinueReading()).FontSize(11).FontWeight(600).TextColor(t.Accent)
-									ui.Text(c, lastBook.Title).FontSize(14.5).FontWeight(600).TextColor(t.Text).SingleLine()
-									ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+								ui.Column().Style(style.Gap(3), style.Grow(1)).Children(func() {
+									ui.Text(m.ShelfContinueReading()).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(style.Palette.Accent))
+									ui.Text(lastBook.Title).Style(style.FontSize(14.5), style.FontWeight(600), style.TextColor(style.Palette.Text), style.SingleLine(true))
+									ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 										if lastBook.Author != "" {
-											ui.Text(c, lastBook.Author).FontSize(12).TextColor(t.TextMuted).SingleLine()
+											ui.Text(lastBook.Author).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 										}
 										if pct > 0 {
-											ui.Progress(c, pct).Height(3).Width(140).Radius(2)
-											ui.Textf(c, "%.0f%%", pct*100).FontSize(11).TextColor(p.TextTertiary)
+											ui.ProgressBar(pct).Style(style.Height(3), style.Width(140), style.Radius(2))
+											ui.Textf("%.0f%%", pct*100).Style(style.FontSize(11), style.TextColor(p.TextTertiary))
 										}
 									})
 								})
-								if ui.PrimaryButton(c, m.ShelfContinueReading()).Key("continue").Disabled(a.busy).FontSize(13).Padding(6, 14).Radius(8).Clicked() {
+								ui.PrimaryButton(m.ShelfContinueReading()).Key("continue").Disabled(a.busy).Style(style.FontSize(13), style.Padding(6, 14), style.Radius(8)).OnClick(func() {
+									defer touch()
 									a.openBook(lastBook.ID)
-								}
+								})
 							})
 						}
 					}
@@ -906,76 +984,84 @@ func (a *App) view(c *ui.Context) {
 
 				switch {
 				case len(a.books) == 0:
-					ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-						ui.Column(c).Size(56, 56).Center().Background(t.Surface).Radius(16).Children(func() {
-							ui.Icon(c, iconReading).Size(26, 26).TextColor(t.TextMuted)
+					ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+						ui.Column().Style(style.Width(56), style.Height(56), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Palette.Surface), style.Radius(16)).Children(func() {
+							ui.Icon(iconReading).Style(style.Width(26), style.Height(26), style.TextColor(style.Palette.TextMuted))
 						})
-						ui.Text(c, m.ShelfEmptyTitle()).FontSize(17).FontWeight(600).TextColor(t.Text)
-						ui.Text(c, m.ShelfEmptySubtitle()).FontSize(13).TextColor(t.TextMuted)
-						ui.Row(c).Gap(10).Padding(6, 0, 0, 0).Children(func() {
-							if ui.PrimaryButton(c, m.ShelfImportBooks()).Disabled(a.busy).Padding(6, 16).Radius(8).Clicked() {
+						ui.Text(m.ShelfEmptyTitle()).Style(style.FontSize(17), style.FontWeight(600), style.TextColor(style.Palette.Text))
+						ui.Text(m.ShelfEmptySubtitle()).Style(style.FontSize(13), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Gap(10), style.Padding(6, 0, 0, 0)).Children(func() {
+							ui.PrimaryButton(m.ShelfImportBooks()).Disabled(a.busy).Style(style.Padding(6, 16), style.Radius(8)).OnClick(func() {
+								defer touch()
 								a.importBooks()
-							}
-							if ui.Button(c, m.ShelfImportFromURL()).Disabled(a.busy).Padding(6, 14).Radius(8).Clicked() {
+							})
+							ui.Button(m.ShelfImportFromURL()).Disabled(a.busy).Style(style.Padding(6, 14), style.Radius(8)).OnClick(func() {
+								defer touch()
 								a.urlOpen = true
-							}
+							})
 						})
 					})
 				case len(filtered) == 0:
-					ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-						ui.Text(c, m.ShelfFilteredEmpty()).FontSize(15).FontWeight(500).TextColor(t.TextMuted)
-						if ui.Button(c, m.CommonResetFilters()).Padding(5, 14).Radius(8).Clicked() {
+					ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+						ui.Text(m.ShelfFilteredEmpty()).Style(style.FontSize(15), style.FontWeight(500), style.TextColor(style.Palette.TextMuted))
+						ui.Button(m.CommonResetFilters()).Style(style.Padding(5, 14), style.Radius(8)).OnClick(func() {
+							defer touch()
 							a.shelfFilter = ""
 							a.query = ""
 							if a.formatFilter != "" {
 								a.setFormat("")
 							}
-						}
+						})
 					})
 				default:
-					ui.GridView(c, &a.grid, len(filtered), 164, 286, func(i int) {
-						b := filtered[i]
+					ui.GridView(filtered, func(b core.Book) string { return b.ID }, func(b core.Book, _ ui.ListRow) {
 						percent := a.progressBy[b.ID]
 						menu := func(menu *ui.Menu) {
-							if menu.Item(m.BookInfoEllipsis()).Chosen() {
+							menu.Item(m.BookInfoEllipsis()).OnClick(func() {
+								defer touch()
 								a.openBookInfo(b.ID)
-							}
-							if menu.Item(m.BookTagsEllipsis()).Chosen() {
+							})
+							menu.Item(m.BookTagsEllipsis()).OnClick(func() {
+								defer touch()
 								a.tagBook = b.ID
 								a.tagDraft = ""
-							}
-							if menu.Item(m.BookEditInfoEllipsis()).Chosen() {
+							})
+							menu.Item(m.BookEditInfoEllipsis()).OnClick(func() {
+								defer touch()
 								a.editBook, a.editTitle, a.editAuthor = b.ID, b.Title, b.Author
-							}
+							})
 							_, nextName := a.nextShelfID(b.ID)
-							if menu.Item(m.BookMoveTo(truncateLabel(nextName, 8))).Chosen() {
+							menu.Item(m.BookMoveTo(truncateLabel(nextName, 8))).OnClick(func() {
+								defer touch()
 								a.moveBookShelf(b.ID)
-							}
+							})
 							if percent > 0 && percent < 1 {
-								if menu.Item(m.BookMarkFinished()).Chosen() {
+								menu.Item(m.BookMarkFinished()).OnClick(func() {
+									defer touch()
 									a.markFinished(b.ID)
-								}
+								})
 							}
 							menu.Separator()
-							if menu.Item(m.BookDeleteEllipsis()).Chosen() {
+							menu.Item(m.BookDeleteEllipsis()).OnClick(func() {
+								defer touch()
 								a.deleteBook(b)
-							}
+							})
 						}
-						bookCoverCard(c, b, a.coverFor(b), percent, p, m, func() { a.openBook(b.ID) }, menu)
-					}).Grow(1).Gap(22)
+						bookCoverCard(b, a.coverFor(b), percent, p, m, func() { a.openBook(b.ID) }, menu)
+					}).CellSize(164, 286).Style(style.Grow(1), style.Gap(22)).TrackScroll(a.shelfScroll)
 				}
 			})
 
 			// Quiet status footer.
 			if a.status != "" || a.lastSync != "" {
-				ui.Box(c).Height(1).FillWidth().Background(p.Hairline)
-				ui.Row(c).Padding(6, 28, 8, 28).AlignItems(ui.Center).Children(func() {
+				ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(p.Hairline))
+				ui.Row().Style(style.Padding(6, 28, 8, 28), style.Align(style.Center)).Children(func() {
 					if a.status != "" {
-						ui.Text(c, a.status).FontSize(12).TextColor(t.TextMuted).SingleLine()
+						ui.Text(a.status).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					}
-					ui.Spacer(c)
+					ui.Spacer()
 					if a.lastSync != "" {
-						ui.Text(c, m.ShelfLastSynced(a.lastSync)).FontSize(11.5).TextColor(p.TextTertiary)
+						ui.Text(m.ShelfLastSynced(a.lastSync)).Style(style.FontSize(11.5), style.TextColor(p.TextTertiary))
 					}
 				})
 			}
@@ -997,6 +1083,7 @@ func (a *App) createShelf() {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfCreateFailed(err.Error())
@@ -1033,6 +1120,7 @@ func (a *App) addTag() {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusTagAddFailed(err.Error())
@@ -1064,6 +1152,7 @@ func (a *App) moveBookShelf(bookID string) {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusMoveFailed(err.Error())
@@ -1118,6 +1207,7 @@ func (a *App) searchAll() {
 		defer a.jobs.Done()
 		hits, err := a.storage.Search(a.ctx, query)
 		a.window.Update(func() {
+			defer touch()
 			a.search = false
 			if err != nil {
 				a.status = a.bgm().StatusSearchFailed(err.Error())
@@ -1175,6 +1265,7 @@ func (a *App) performDeleteBook(book core.Book) {
 		}
 		books, loadErr := a.storage.Books(a.ctx)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if loadErr == nil {
 				a.books = books
@@ -1249,6 +1340,7 @@ func (a *App) finishImport(added int, fails []string) {
 		a.kickSync()
 	}
 	a.window.Update(func() {
+		defer touch()
 		a.busy = false
 		if loadErr == nil {
 			a.books = books
@@ -1274,34 +1366,33 @@ func formatDuration(seconds int64, m locales.Messages) string {
 }
 
 // statsView renders the local reading-time panel with clean Apple KPI cards.
-func (a *App) statsView(c *ui.Context) {
-	t := c.Theme()
-	p := paletteFor(c)
-	m := a.m(c)
-	ui.Column(c).Gap(12).Padding(16, 18).Background(p.ElevatedSubtle).Border(1, p.Hairline).Radius(12).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, m.StatsTitle()).FontSize(14).FontWeight(600).TextColor(t.Text)
-			ui.Spacer(c)
-			if ghostIconButton(c, "stats-close", iconClose, m.StatsClose(), false, false) {
+func (a *App) statsView() {
+	p := paletteFor()
+	m := a.m()
+	ui.Column().Style(style.Gap(12), style.Padding(16, 18), style.Background(p.ElevatedSubtle), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(12)).Children(func() {
+		ui.Row().Style(style.Align(style.Center)).Children(func() {
+			ui.Text(m.StatsTitle()).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(style.Palette.Text))
+			ui.Spacer()
+			ghostIconButton("stats-close", iconClose, m.StatsClose(), false, false, func() {
 				a.statsOpen = false
-			}
+			})
 		})
 		if a.statsLoading {
-			ui.Text(c, m.StatsLoading()).FontSize(12.5).TextColor(t.TextMuted)
+			ui.Text(m.StatsLoading()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 			return
 		}
-		ui.Row(c).Gap(12).Children(func() {
+		ui.Row().Style(style.Gap(12)).Children(func() {
 			kpi := func(label, value string) {
-				ui.Column(c).Grow(1).Gap(2).Padding(10, 14).Background(p.Elevated).Border(1, p.Hairline).Radius(10).Children(func() {
-					ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(t.TextMuted)
-					ui.Text(c, value).FontSize(19).FontWeight(700).LetterSpacing(-0.3).TextColor(t.Text)
+				ui.Column().Style(style.Grow(1), style.Gap(2), style.Padding(10, 14), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Radius(10)).Children(func() {
+					ui.Text(label).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(style.Palette.TextMuted))
+					ui.Text(value).Style(style.FontSize(19), style.FontWeight(700), style.LetterSpacing(-0.3), style.TextColor(style.Palette.Text))
 				})
 			}
 			kpi(m.StatsTotal(), formatDuration(a.statsTotal, m))
 			kpi(m.StatsLast7Days(), formatDuration(a.statsWeek, m))
 		})
 		if len(a.stats) == 0 {
-			ui.Text(c, m.StatsEmpty()).FontSize(12.5).TextColor(t.TextMuted)
+			ui.Text(m.StatsEmpty()).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 			return
 		}
 		maxSec := int64(1)
@@ -1310,20 +1401,20 @@ func (a *App) statsView(c *ui.Context) {
 				maxSec = stat.Seconds
 			}
 		}
-		ui.Column(c).Gap(8).Children(func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
 			for i, stat := range a.stats {
 				title := a.bookTitle(stat.BookID)
 				if title == "" {
 					title = m.BookDeletedPlaceholder()
 				}
 				ratio := float64(stat.Seconds) / float64(maxSec)
-				ui.Column(c).Gap(4).Children(func() {
-					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, title).FontSize(12.5).FontWeight(500).Grow(1).SingleLine().Key(fmt.Sprintf("stat-%d", i))
-						ui.Text(c, formatDuration(stat.Seconds, m)).FontSize(12).TextColor(t.Text)
-						ui.Text(c, m.StatsDays(stat.Days)).FontSize(11.5).TextColor(p.TextTertiary).Width(56).TextAlign(ui.End)
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+						ui.Text(title).Style(style.FontSize(12.5), style.FontWeight(500), style.Grow(1), style.SingleLine(true)).Key(fmt.Sprintf("stat-%d", i))
+						ui.Text(formatDuration(stat.Seconds, m)).Style(style.FontSize(12), style.TextColor(style.Palette.Text))
+						ui.Text(m.StatsDays(stat.Days)).Style(style.FontSize(11.5), style.TextColor(p.TextTertiary), style.Width(56), style.TextAlign(style.End))
 					})
-					ui.Progress(c, ratio).Height(3).Radius(2)
+					ui.ProgressBar(ratio).Style(style.Height(3), style.Radius(2))
 				})
 			}
 		})
@@ -1343,6 +1434,7 @@ func (a *App) toggleStats() {
 		total, err2 := a.storage.ReadingTotal(a.ctx)
 		week, err3 := a.storage.ReadingSince(a.ctx, 7)
 		a.window.Update(func() {
+			defer touch()
 			a.statsLoading = false
 			if err != nil || err2 != nil || err3 != nil {
 				a.status = a.bgm().StatsReadFailed()
@@ -1436,6 +1528,7 @@ func (a *App) markFinished(bookID string) {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusMarkFailed(err.Error())
@@ -1473,6 +1566,7 @@ func (a *App) performDeleteShelf(id string) {
 		}
 		shelves, loadErr := a.storage.Shelves(a.ctx)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfDeleteFailed(err.Error())
@@ -1507,6 +1601,7 @@ func (a *App) removeTag(name string) {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusTagRemoveFailed(err.Error())
@@ -1539,7 +1634,7 @@ func (a *App) importFromURL() {
 		}
 		a.finishImport(map[bool]int{true: 1, false: 0}[added], fails)
 		if added {
-			a.window.Update(func() { a.urlDraft = "" })
+			a.window.Update(func() { a.urlDraft = ""; touch() })
 		}
 	}()
 }
@@ -1559,6 +1654,7 @@ func (a *App) saveBookMeta() {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusBookMetaFailed(err.Error())
@@ -1644,6 +1740,7 @@ func (a *App) exportAllNotes() {
 			err = os.WriteFile(path, []byte(data), 0o600)
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusExportFailed(err.Error())
@@ -1672,6 +1769,7 @@ func (a *App) exportAllNotesJSON() {
 			err = os.WriteFile(path, append(data, '\n'), 0o600)
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusExportFailed(err.Error())
@@ -1712,6 +1810,7 @@ func (a *App) saveShelfName() {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfRenameFailed(err.Error())
@@ -1753,6 +1852,7 @@ func (a *App) reorderShelf(id string, dir int) {
 		}
 		shelves, _ := a.storage.Shelves(a.ctx)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfReorderFailed(err.Error())

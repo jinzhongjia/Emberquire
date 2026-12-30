@@ -10,6 +10,7 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/internal/render"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -129,7 +130,7 @@ func TestPaginateReflowableSplitIntegrity(t *testing.T) {
 		}
 	}
 
-	cols := paginateBlocks(blocks, blockImgs, 380, 520, 17.5, nativeFontFamily("serif"), 1.88, ui.Hex("#1d1d1f"), ui.Hex("#0a84ff"), false)
+	cols := paginateBlocks(blocks, blockImgs, 380, 520, 17.5, nativeFontFamily("serif"), 1.88, style.Hex("#1d1d1f"), style.Hex("#0a84ff"), false)
 	if len(cols) < 2 {
 		t.Fatalf("expected >= 2 columns for long chapter, got %d", len(cols))
 	}
@@ -188,7 +189,7 @@ func TestReaderMultiPageNavigation(t *testing.T) {
 	}
 	a.setNativePage(&render.NativePage{Blocks: longSampleChapter()})
 
-	tt := ui.NewTester(a.view, 1280, 780)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1280, 780)
 	for _, want := range []string{"页面布局", "单页", "双页", "三页", "1 / 6 章"} {
 		if !tt.HasText(want) {
 			t.Fatalf("EPUB reader missing %q in %v", want, tt.Texts())
@@ -199,7 +200,7 @@ func TestReaderMultiPageNavigation(t *testing.T) {
 	if err := tt.Click("双页"); err != nil {
 		t.Fatalf("click 双页 failed: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if a.columns != 2 {
 		t.Fatalf("expected columns=2 after clicking cols-2, got %d", a.columns)
 	}
@@ -212,21 +213,21 @@ func TestReaderMultiPageNavigation(t *testing.T) {
 
 	// Step next spread within chapter.
 	a.stepNext(2)
-	tt.Frame()
+	frame(tt)
 	if a.spreadIdx != 1 {
 		t.Fatalf("expected spreadIdx=1 after stepNext, got %d", a.spreadIdx)
 	}
 
 	// Step back to spread 0.
 	a.stepPrev(2)
-	tt.Frame()
+	frame(tt)
 	if a.spreadIdx != 0 {
 		t.Fatalf("expected spreadIdx=0 after stepPrev, got %d", a.spreadIdx)
 	}
 
 	// Switch to English locale and verify Aa layout labels.
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"Page Layout", "1 Page", "2 Pages", "3 Pages"} {
 		if !tt.HasText(want) {
 			t.Fatalf("EN reader missing %q in %v", want, tt.Texts())
@@ -249,7 +250,7 @@ func TestReaderMultiPageNavigation(t *testing.T) {
 		testBitmapPage(color.RGBA{R: 245, G: 242, B: 235, A: 255}),
 		testBitmapPage(color.RGBA{R: 238, G: 243, B: 248, A: 255}),
 	}, 0)
-	pdfTT := ui.NewTester(pdfApp.view, 1280, 780)
+	pdfTT := ui.NewTester(func() { reactive(pdfApp.view) }, 1280, 780)
 	pdfTT.Frame()
 	for _, want := range []string{"页面布局", "单页", "双页", "三页", "缩放", "100%", "1–2 / 10 页"} {
 		if !pdfTT.HasText(want) {
@@ -326,7 +327,7 @@ func TestCustomFontSize(t *testing.T) {
 	}
 	a.setNativePage(&render.NativePage{Blocks: longSampleChapter()})
 
-	tt := ui.NewTester(a.view, 1280, 780)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1280, 780)
 	if !tt.HasText("18 px") {
 		t.Fatalf("expected '18 px' in Aa popover, got %v", tt.Texts())
 	}
@@ -337,13 +338,13 @@ func TestCustomFontSize(t *testing.T) {
 	if err := tt.Click("A+"); err != nil {
 		t.Fatalf("click A+ failed: %v", err)
 	}
-	tt.Frame()
+	frame(tt)
 	if a.resolvedFontSize() != 19 || !tt.HasText("19 px") {
 		t.Fatalf("expected fontSize 19 after A+, got %.1f texts=%v", a.resolvedFontSize(), tt.Texts())
 	}
 
 	a.setFontSize(24)
-	tt.Frame()
+	frame(tt)
 	if a.resolvedFontSize() != 24 || !tt.HasText("24 px") {
 		t.Fatalf("expected fontSize 24, got %.1f texts=%v", a.resolvedFontSize(), tt.Texts())
 	}

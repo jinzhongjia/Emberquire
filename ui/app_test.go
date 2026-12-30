@@ -14,7 +14,7 @@ import (
 
 func TestEmptyShelf(t *testing.T) {
 	a := &App{}
-	tt := ui.NewTester(a.view, 1080, 720)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1080, 720)
 	if !tt.HasText("Emberquire") || !tt.HasText("书架还是空的，导入第一本书开始。 ") {
 		t.Fatalf("unexpected view: %v", tt.Texts())
 	}
@@ -30,7 +30,7 @@ func TestShelfCover(t *testing.T) {
 	if a.coverFor(book) == nil {
 		t.Fatal("cached cover not used")
 	}
-	tt := ui.NewTester(a.view, 1080, 720)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1080, 720)
 	if !tt.HasText("有封面") {
 		t.Fatalf("unexpected shelf: %v", tt.Texts())
 	}
@@ -44,7 +44,7 @@ func TestShelfCover(t *testing.T) {
 
 func TestShelfSearch(t *testing.T) {
 	a := &App{books: []core.Book{{Title: "Go Programming", Format: "epub"}, {Title: "其他书籍", Format: "pdf"}}, query: "go"}
-	tt := ui.NewTester(a.view, 1080, 720)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1080, 720)
 	if !tt.HasText("Go Programming") || tt.HasText("其他书籍") {
 		t.Fatalf("unexpected filtered view: %v", tt.Texts())
 	}
@@ -59,7 +59,7 @@ func TestFormatFilter(t *testing.T) {
 	if a.formatFilter != "epub" {
 		t.Fatalf("format: %q", a.formatFilter)
 	}
-	tt := ui.NewTester(a.view, 1080, 720)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1080, 720)
 	if !tt.HasText("EPUB 书") || tt.HasText("PDF 书") {
 		t.Fatalf("filtered view: %v", tt.Texts())
 	}
@@ -81,12 +81,12 @@ func TestShelfSortModes(t *testing.T) {
 	}
 	a := &App{books: books, progressBy: map[string]float64{"a": 0.2, "b": 0.9, "c": 0.5}}
 	a.sortBy = "author"
-	text := strings.Join(ui.NewTester(a.view, 1080, 720).Texts(), "|")
+	text := strings.Join(ui.NewTester(func() { reactive(a.view) }, 1080, 720).Texts(), "|")
 	if !(strings.Index(text, "Alpha") < strings.Index(text, "Zeta") && strings.Index(text, "Zeta") < strings.Index(text, "NoAuthor")) {
 		t.Fatalf("author order: %s", text)
 	}
 	a.sortBy = "progress"
-	text = strings.Join(ui.NewTester(a.view, 1080, 720).Texts(), "|")
+	text = strings.Join(ui.NewTester(func() { reactive(a.view) }, 1080, 720).Texts(), "|")
 	if !(strings.Index(text, "Alpha") < strings.Index(text, "NoAuthor") && strings.Index(text, "NoAuthor") < strings.Index(text, "Zeta")) {
 		t.Fatalf("progress order: %s", text)
 	}
@@ -149,7 +149,7 @@ func TestCustomConfirmDialog(t *testing.T) {
 	if !a.confirm.open {
 		t.Fatal("confirm dialog did not open")
 	}
-	tt := ui.NewTester(a.view, 1080, 720)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1080, 720)
 	for _, want := range []string{"删除《Maple Tree Algorithm Notes》？", "书籍会从书架移除，导入的本机文件保留。", "取消", "删除"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %v", want, tt.Texts())
@@ -166,7 +166,7 @@ func TestCustomConfirmDialog(t *testing.T) {
 	a.askConfirm("删除分组「测试」？", "分组内的书籍不会被删除，将回到未归档。", "删除", "取消", true, func() {
 		confirmed = true
 	})
-	tt.Frame()
+	frame(tt)
 	if err := tt.Click("删除"); err != nil {
 		t.Fatalf("click confirm: %v", err)
 	}

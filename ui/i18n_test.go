@@ -9,6 +9,7 @@ import (
 	"emberquire/internal/core"
 	"emberquire/internal/store"
 	"emberquire/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,9 +23,9 @@ func TestCatalogLanguages(t *testing.T) {
 func TestEnglishAndChineseViews(t *testing.T) {
 	// Library English
 	lib := sampleLibraryApp(t)
-	tt := ui.NewTester(lib.view, 1180, 760)
+	tt := ui.NewTester(func() { reactive(lib.view) }, 1180, 760)
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"All Books", "Collections", "Continue Reading", "Import Books", "6 books", "Reading Stats"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing English library string %q in %v", want, tt.Texts())
@@ -33,9 +34,9 @@ func TestEnglishAndChineseViews(t *testing.T) {
 
 	// Reader English
 	rdr := sampleReaderApp("light", "toc", true)
-	tt = ui.NewTester(rdr.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(rdr.view) }, 1180, 760)
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"Library", "Contents", "Font Size", "Appearance", "Theme: Light", "Font", "Line Height"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing English reader string %q in %v", want, tt.Texts())
@@ -45,16 +46,16 @@ func TestEnglishAndChineseViews(t *testing.T) {
 	// Settings English & Chinese switching
 	acct := sampleLibraryApp(t)
 	acct.screen = "account"
-	tt = ui.NewTester(acct.view, 1180, 760)
+	tt = ui.NewTester(func() { reactive(acct.view) }, 1180, 760)
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"Settings & Sync", "Appearance & Language", "Language", "System Default", "Cloud Sync Account", "AI Reading Assistant (Optional)"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing English settings string %q in %v", want, tt.Texts())
 		}
 	}
 	tt.SetLocale("zh-Hans")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"设置与同步", "外观与语言", "语言", "跟随系统", "云同步账号"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing Chinese settings string %q in %v", want, tt.Texts())
@@ -80,7 +81,7 @@ func TestSetLanguagePersists(t *testing.T) {
 	}
 	// Confirm dialog uses active language override immediately.
 	a.deleteBook(core.Book{ID: "b1", Title: "Dune"})
-	tt := ui.NewTester(a.view, 1080, 720)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1080, 720)
 	for _, want := range []string{`Delete "Dune"?`, "Cancel", "Delete"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %v", want, tt.Texts())
@@ -107,12 +108,12 @@ func TestAppearanceAndAccentControls(t *testing.T) {
 
 	// Sidebar shows clear Settings entry in both languages.
 	lib := sampleLibraryApp(t)
-	tt := ui.NewTester(lib.view, 1180, 760)
+	tt := ui.NewTester(func() { reactive(lib.view) }, 1180, 760)
 	if !tt.HasText("设置") {
 		t.Fatalf("missing zh-Hans Settings label in sidebar: %v", tt.Texts())
 	}
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("Settings") {
 		t.Fatalf("missing en Settings label in sidebar: %v", tt.Texts())
 	}
@@ -134,13 +135,14 @@ func TestAppearanceAndAccentControls(t *testing.T) {
 	}
 
 	var gotDark bool
-	var gotAccent ui.Color
-	tt = ui.NewTester(func(c *ui.Context) {
-		th := emberTheme(c, a.appTheme, a.appAccent)
+	var gotAccent s.Color
+	tt = ui.NewTester(func() {
+		c := ui.Current()
+		th := emberTheme(a.appTheme, a.appAccent)
 		c.SetTheme(th)
 		gotDark = th.Dark
 		gotAccent = th.Accent
-		a.accountView(c)
+		a.accountView()
 	}, 1180, 760)
 	if !gotDark {
 		t.Fatal("expected dark theme override to apply")
@@ -155,7 +157,7 @@ func TestAppearanceAndAccentControls(t *testing.T) {
 		}
 	}
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	for _, want := range []string{"Appearance & Language", "Appearance", "Accent Color", "Language", "Light", "Dark"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing English %q in %v", want, tt.Texts())
@@ -171,7 +173,7 @@ func TestSettingsAppearanceAndLanguageClick(t *testing.T) {
 	defer st.Close()
 
 	a := &App{storage: st, ctx: context.Background(), screen: "account"}
-	tt := ui.NewTester(a.view, 1180, 760)
+	tt := ui.NewTester(func() { reactive(a.view) }, 1180, 760)
 
 	// Toggle appearance modes via clicks.
 	if err := tt.Click("深色"); err != nil {
@@ -198,12 +200,13 @@ func TestSettingsAppearanceAndLanguageClick(t *testing.T) {
 	if !ok {
 		t.Fatalf("language menu button not found in %v", tt.AccessAll())
 	}
-	tt.ClickAt(langInfo.Bounds.X+langInfo.Bounds.W/2, langInfo.Bounds.Y+langInfo.Bounds.H/2)
-	menu := tt.Menu()
-	if !slices.Contains(menu, "English") || !slices.Contains(menu, "简体中文") {
-		t.Fatalf("language menu did not open properly: %v", menu)
+	tt.ClickAt(ui.Point{X: langInfo.Bounds.X + langInfo.Bounds.W/2, Y: langInfo.Bounds.Y + langInfo.Bounds.H/2})
+	tt.Frame()
+	// PopoverMenuButton draws its menu inside the window, so its items are texts.
+	if !tt.HasExactText("English") || !tt.HasExactText("简体中文") {
+		t.Fatalf("language menu did not open properly: %v", tt.Texts())
 	}
-	if err := tt.ChooseMenuItem("English"); err != nil {
+	if err := tt.Click("English"); err != nil {
 		t.Fatalf("choose English: %v", err)
 	}
 	if a.lang != "en" || !tt.HasText("Settings & Sync") {

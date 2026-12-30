@@ -7,6 +7,7 @@ import (
 
 	"emberquire/internal/render"
 	"emberquire/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,7 +34,7 @@ func (a *App) pushReaderHistory() {
 	a.readerHistory = append(a.readerHistory, readerLocation{
 		index:     a.reader.Position(),
 		spreadIdx: a.spreadIdx,
-		scrollY:   a.readerScroll.Y,
+		scrollY:   readerScrollY(),
 	})
 	const maxHistory = 50
 	if len(a.readerHistory) > maxHistory {
@@ -106,6 +107,7 @@ func (a *App) navigateReaderTarget(index int, fragment string, block, offset int
 			pages, pageErr = loadSpreadPages(session, index, a.columns)
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx != nil && a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -190,7 +192,7 @@ func (a *App) applyNavigationTarget(pages []*render.NativePage, index int, fragm
 		a.pendingLandOffset = targetOffset
 		a.hasLandBlock = true
 		a.hasPendingScroll = false
-		a.readerScroll.Y = 0
+		setReaderScrollY(0)
 		a.setAnchor(targetBlock, targetOffset)
 		// The target position is a user navigation event: allow its precise
 		// CFI to be persisted immediately rather than waiting for throttle.
@@ -262,7 +264,8 @@ func (a *App) confirmExternalLink(url string) {
 		return
 	}
 	m := a.bgm()
-	a.askConfirmCtx(m.ReaderOpenLinkTitle(), m.ReaderOpenLinkMessage(url), m.ReaderOpenLinkConfirm(), m.CommonCancel(), false, func(c *ui.Context) {
+	a.askConfirmCtx(m.ReaderOpenLinkTitle(), m.ReaderOpenLinkMessage(url), m.ReaderOpenLinkConfirm(), m.CommonCancel(), false, func() {
+		c := ui.Current()
 		c.OpenURL(url)
 	})
 }
@@ -297,47 +300,44 @@ func (a *App) handleLinkClick(span render.NativeSpan) {
 	a.jumpReader(span.Href.Spine, span.Href.Fragment)
 }
 
-func renderFootnoteDialog(c *ui.Context, a *App, m locales.Messages) {
+func renderFootnoteDialog(a *App, m locales.Messages) {
+	c := ui.Current()
 	if !a.footnoteOpen || a.reader == nil {
 		return
 	}
 	t := c.Theme()
-	p := paletteFor(c)
-	backdropCol := ui.RGBA(0, 0, 0, 0.14)
+	p := paletteFor()
+	backdropCol := s.RGBA(0, 0, 0, 0.14)
 	if p.Dark {
-		backdropCol = ui.RGBA(0, 0, 0, 0.42)
+		backdropCol = s.RGBA(0, 0, 0, 0.42)
 	}
 	_, fg, muted := readerPageColors(t, a.theme)
 	isDarkPaper := a.theme == "dark" || (a.theme == "" && t.Dark)
-	_, _, _, _, _, base, family, leading := a.readerStyleParams(c)
-	ui.DialogBase(c, &a.footnoteOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(backdropCol)
-		panel.Width(420).
-			Column().
-			Padding(18, 18, 14, 18).
-			Gap(10).
-			Background(p.Elevated).
-			Border(1, p.PopoverBorder).
-			Radius(14).
-			Shadow(0, 16, 44, -4, p.ShadowStrong)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+	_, _, _, _, _, base, family, leading := a.readerStyleParams()
+	ui.DialogBase(fieldSig(&a.footnoteOpen), func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(backdropCol))
+		panel.Style(s.Width(420), s.Direction(s.Vertical), s.Padding(18, 18, 14, 18), s.Gap(10),
+			s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.PopoverBorder), s.Radius(14),
+			s.Shadow(s.BoxShadow{Y: 16, Blur: 44, Spread: -4, Color: p.ShadowStrong}))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			title := m.ReaderFootnote()
 			if strings.TrimSpace(a.footnoteTitle) != "" {
 				title += " · " + truncateLabel(a.footnoteTitle, 24)
 			}
-			ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(fg).Grow(1).SingleLine()
-			if ui.Button(c, m.CommonClose()).Key("footnote-close").FontSize(12).Padding(4, 10).Radius(7).Clicked() {
+			ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(fg), s.Grow(1), s.SingleLine(true))
+			ui.Button(m.CommonClose()).Key("footnote-close").Style(s.FontSize(12), s.Padding(4, 10), s.Radius(7)).OnClick(func() {
+				defer touch()
 				a.footnoteOpen = false
-			}
+			})
 		})
 		if len(a.footnoteBlocks) == 0 {
-			ui.Text(c, m.ReaderFootnoteEmpty()).FontSize(12.5).TextColor(muted).LineHeight(1.5).FillWidth()
+			ui.Text(m.ReaderFootnoteEmpty()).Style(s.FontSize(12.5), s.TextColor(muted), s.LineHeight(1.5), s.Width(s.Fill))
 			return
 		}
-		ui.Scroll(c).MaxHeight(340).FillWidth().Children(func() {
-			ui.Column(c).Gap(10).Children(func() {
+		ui.ScrollView().Style(s.MaxHeight(340), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Gap(10)).Children(func() {
 				for i, block := range a.footnoteBlocks {
-					a.renderNativeBlock(c, pageFragment{block: block, origIdx: i}, base, family, leading, 380, 260, fg, muted, t.Accent, isDarkPaper, nil, i == 0)
+					a.renderNativeBlock(pageFragment{block: block, origIdx: i}, base, family, leading, 380, 260, fg, muted, s.Palette.Accent, isDarkPaper, nil, i == 0)
 				}
 			})
 		})

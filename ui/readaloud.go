@@ -286,13 +286,19 @@ func (r *readAloudController) Close() {
 
 // tickReadAloud runs the state machine once per frame and asks for another
 // frame while playback advances.
-func (a *App) tickReadAloud(c *ui.Context) {
+func (a *App) tickReadAloud() {
+	c := ui.Current()
 	if a.readAloud == nil {
 		return
 	}
 	a.readAloud.Tick()
 	if a.readAloud.IsPlaying() {
-		c.After(60 * time.Millisecond)
+		// Ask for a frame later: a rebuild runs this again. Only one request is
+		// pending, so other redraws do not pile them up.
+		if readAloudTickCancel != nil {
+			readAloudTickCancel()
+		}
+		readAloudTickCancel = c.After(60*time.Millisecond, touch)
 	}
 }
 
@@ -314,7 +320,7 @@ func (a *App) revealReadAloud(entry readAloudEntry) {
 		a.pendingLandBlock = entry.Segment.Block
 		a.hasLandBlock = true
 		a.hasPendingScroll = false
-		a.readerScroll.Y = 0
+		resetReaderScroll()
 	}
 }
 
@@ -348,6 +354,10 @@ func (a *App) startReadAloud() {
 }
 
 func (a *App) stopReadAloud() {
+	if readAloudTickCancel != nil {
+		readAloudTickCancel()
+		readAloudTickCancel = nil
+	}
 	if a.readAloud != nil {
 		a.readAloud.Close()
 		a.readAloud = nil

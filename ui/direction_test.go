@@ -34,8 +34,8 @@ func renderDirectionPage(t *testing.T, blocks []render.NativeBlock) *ui.Tester {
 		reader: session, theme: "light", font: "serif", scale: 1, fontSize: 22, columns: 1, leading: 1.85, status: "阅读视图已加载",
 		page: render.NativePage{WritingMode: "horizontal-tb", PageDirection: "ltr", Blocks: blocks},
 	}
-	tt := ui.NewTester(a.view, 800, 500)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(a.view) }, 800, 500)
+	frame(tt)
 	return tt
 }
 

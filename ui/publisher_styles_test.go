@@ -11,6 +11,7 @@ import (
 	"emberquire/internal/library"
 	"emberquire/internal/render"
 	"emberquire/internal/store"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -135,9 +136,9 @@ func pageSpanColor(app *App, text string) (color string, found bool) {
 
 func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 	app := openPublisherStylesApp(t, false)
-	tt := ui.NewTester(app.view, 1080, 760)
+	tt := ui.NewTester(func() { reactive(app.view) }, 1080, 760)
 	tt.SetLocale("zh-Hans")
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("出版商样式") || !tt.HasText("对比度足够时采用书内配色") {
 		t.Fatalf("publisher styles setting not shown: %v", tt.Texts())
 	}
@@ -158,8 +159,8 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 	if info.Checked {
 		t.Fatalf("switch should start off: %+v", info)
 	}
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
-	tt.Frame()
+	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
+	frame(tt)
 	if !app.publisherStyles {
 		t.Fatal("switch did not enable publisher styles")
 	}
@@ -179,10 +180,10 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 		t.Fatalf("dark background on light theme must fall back, got %q", bg)
 	}
 	// Rendered UI spans carry the accepted color.
-	spans := buildUISpansFor(app.page.Blocks[0], 18, ui.Hex("#1d1d1f"), ui.Hex("#c2410c"), false)
+	spans := buildUISpansFor(app.page.Blocks[0], 18, s.Hex("#1d1d1f"), s.Hex("#c2410c"), false)
 	sawColor := false
 	for _, sp := range spans {
-		if sp.Color == ui.Hex("#1a4d8f") {
+		if s.Resolve(sp.Style).TextColor() == s.Hex("#1a4d8f") {
 			sawColor = true
 		}
 	}
@@ -192,7 +193,7 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 
 	// English localization of the new setting.
 	tt.SetLocale("en")
-	tt.Frame()
+	frame(tt)
 	if !tt.HasText("Publisher Styles") || !tt.HasText("Use book colors when contrast is sufficient") {
 		t.Fatalf("English publisher styles strings missing: %v", tt.Texts())
 	}
@@ -202,8 +203,8 @@ func TestPublisherStylesSwitchChangesColors(t *testing.T) {
 	if !ok {
 		t.Fatalf("English switch missing: %+v", tt.AccessAll())
 	}
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
-	tt.Frame()
+	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
+	frame(tt)
 	if app.publisherStyles {
 		t.Fatal("switch did not disable publisher styles")
 	}

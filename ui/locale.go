@@ -7,10 +7,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// windowContext returns the current window's context, or nil outside the
+// window's thread (background goroutines, where ui.Current panics).
+func windowContext() (c *ui.Context) {
+	defer func() {
+		if recover() != nil {
+			c = nil
+		}
+	}()
+	return ui.Current()
+}
+
 // activeLocale returns the effective BCP 47 locale tag for UI rendering or
 // background status messages: explicit user override, then the active window
 // or tester locale, then the app locale, defaulting to Simplified Chinese.
-func (a *App) activeLocale(c *ui.Context) string {
+func (a *App) activeLocale() string {
+	c := windowContext()
 	if a.lang != "" {
 		return a.lang
 	}
@@ -27,13 +39,13 @@ func (a *App) activeLocale(c *ui.Context) string {
 }
 
 // m returns typed localized messages for the current build frame.
-func (a *App) m(c *ui.Context) locales.Messages {
-	return locales.In(a.activeLocale(c))
+func (a *App) m() locales.Messages {
+	return locales.In(a.activeLocale())
 }
 
 // bgm returns typed localized messages for background goroutines.
 func (a *App) bgm() locales.Messages {
-	return locales.In(a.activeLocale(nil))
+	return locales.In(a.activeLocale())
 }
 
 // setLanguage switches the UI language immediately ("" = System Default) and

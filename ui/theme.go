@@ -3,6 +3,7 @@ package ui
 import (
 	"hash/fnv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,35 +11,35 @@ import (
 // ui.Theme for Apple-style macOS Light and Dark chrome.
 type applePalette struct {
 	Dark            bool
-	SidebarBg       ui.Color
-	SettingsBg      ui.Color
-	Elevated        ui.Color
-	ElevatedSubtle  ui.Color
-	Hairline        ui.Color
-	PopoverBorder   ui.Color
-	ShadowSubtle    ui.Color
-	ShadowStrong    ui.Color
-	BookShadow      ui.Color
-	BookShadowHover ui.Color
-	TextTertiary    ui.Color
+	SidebarBg       style.Color
+	SettingsBg      style.Color
+	Elevated        style.Color
+	ElevatedSubtle  style.Color
+	Hairline        style.Color
+	PopoverBorder   style.Color
+	ShadowSubtle    style.Color
+	ShadowStrong    style.Color
+	BookShadow      style.Color
+	BookShadowHover style.Color
+	TextTertiary    style.Color
 }
 
 type accentSwatch struct {
 	id         string
-	lightColor ui.Color
-	darkColor  ui.Color
+	lightColor style.Color
+	darkColor  style.Color
 }
 
 var accentSwatches = []accentSwatch{
-	{id: "blue", lightColor: ui.Hex("#007aff"), darkColor: ui.Hex("#0a84ff")},
-	{id: "ember", lightColor: ui.Hex("#c8622a"), darkColor: ui.Hex("#e0824d")},
-	{id: "purple", lightColor: ui.Hex("#af52de"), darkColor: ui.Hex("#bf5af2")},
-	{id: "pink", lightColor: ui.Hex("#ff2d55"), darkColor: ui.Hex("#ff375f")},
-	{id: "green", lightColor: ui.Hex("#248a3d"), darkColor: ui.Hex("#30d158")},
-	{id: "graphite", lightColor: ui.Hex("#6e6e73"), darkColor: ui.Hex("#8e8e93")},
+	{id: "blue", lightColor: style.Hex("#007aff"), darkColor: style.Hex("#0a84ff")},
+	{id: "ember", lightColor: style.Hex("#c8622a"), darkColor: style.Hex("#e0824d")},
+	{id: "purple", lightColor: style.Hex("#af52de"), darkColor: style.Hex("#bf5af2")},
+	{id: "pink", lightColor: style.Hex("#ff2d55"), darkColor: style.Hex("#ff375f")},
+	{id: "green", lightColor: style.Hex("#248a3d"), darkColor: style.Hex("#30d158")},
+	{id: "graphite", lightColor: style.Hex("#6e6e73"), darkColor: style.Hex("#8e8e93")},
 }
 
-func resolveAccentColor(id string, dark bool) (ui.Color, bool) {
+func resolveAccentColor(id string, dark bool) (style.Color, bool) {
 	for _, s := range accentSwatches {
 		if s.id == id {
 			if dark {
@@ -47,13 +48,14 @@ func resolveAccentColor(id string, dark bool) (ui.Color, bool) {
 			return s.lightColor, true
 		}
 	}
-	return ui.Color{}, false
+	return style.Color{}, false
 }
 
 // emberTheme returns Emberquire's crisp Apple macOS Light/Dark theme,
 // honoring optional app-level appearance mode ("", "light", "dark") and
 // accent color overrides ("" = system default).
-func emberTheme(c *ui.Context, mode, accent string) *ui.Theme {
+func emberTheme(mode, accent string) *ui.Theme {
+	c := ui.Current()
 	dark := c.Theme().Dark
 	switch mode {
 	case "light":
@@ -61,27 +63,33 @@ func emberTheme(c *ui.Context, mode, accent string) *ui.Theme {
 	case "dark":
 		dark = true
 	}
+	return emberThemeFor(dark, accent, c.Preferences())
+}
+
+// emberThemeFor builds the light or dark Emberquire theme with the accent
+// override and the desktop preferences applied.
+func emberThemeFor(dark bool, accent string, prefs ui.Preferences) *ui.Theme {
 	var t *ui.Theme
 	if dark {
 		t = &ui.Theme{
 			Dark:            true,
-			Background:      ui.Hex("#161618"),
-			Surface:         ui.Hex("#26262a"),
-			SurfaceHover:    ui.Hex("#303035"),
-			SurfacePressed:  ui.Hex("#3a3a40"),
-			Border:          ui.RGBA(255, 255, 255, 0.10),
-			Text:            ui.Hex("#f5f5f7"),
-			TextMuted:       ui.Hex("#98989d"),
-			Accent:          ui.Hex("#0a84ff"),
-			AccentHover:     ui.Hex("#3399ff"),
-			AccentPressed:   ui.Hex("#0070e0"),
-			AccentText:      ui.Hex("#ffffff"),
-			Danger:          ui.Hex("#ff453a"),
-			Warning:         ui.Hex("#ff9f0a"),
-			Success:         ui.Hex("#30d158"),
-			Selection:       ui.RGBA(10, 132, 255, 0.28),
-			Focus:           ui.RGBA(10, 132, 255, 0.55),
-			Scrollbar:       ui.RGBA(255, 255, 255, 0.24),
+			Background:      style.Hex("#161618"),
+			Surface:         style.Hex("#26262a"),
+			SurfaceHover:    style.Hex("#303035"),
+			SurfacePressed:  style.Hex("#3a3a40"),
+			Border:          style.RGBA(255, 255, 255, 0.10),
+			Text:            style.Hex("#f5f5f7"),
+			TextMuted:       style.Hex("#98989d"),
+			Accent:          style.Hex("#0a84ff"),
+			AccentHover:     style.Hex("#3399ff"),
+			AccentPressed:   style.Hex("#0070e0"),
+			AccentText:      style.Hex("#ffffff"),
+			Danger:          style.Hex("#ff453a"),
+			Warning:         style.Hex("#ff9f0a"),
+			Success:         style.Hex("#30d158"),
+			Selection:       style.RGBA(10, 132, 255, 0.28),
+			Focus:           style.RGBA(10, 132, 255, 0.55),
+			Scrollbar:       style.RGBA(255, 255, 255, 0.24),
 			ScrollbarWidth:  5,
 			FocusRingWidth:  2,
 			FocusRingOffset: 1,
@@ -91,23 +99,23 @@ func emberTheme(c *ui.Context, mode, accent string) *ui.Theme {
 		}
 	} else {
 		t = &ui.Theme{
-			Background:      ui.Hex("#ffffff"),
-			Surface:         ui.Hex("#f2f2f7"),
-			SurfaceHover:    ui.Hex("#e8e8ed"),
-			SurfacePressed:  ui.Hex("#dcdce2"),
-			Border:          ui.RGBA(0, 0, 0, 0.09),
-			Text:            ui.Hex("#1d1d1f"),
-			TextMuted:       ui.Hex("#6e6e73"),
-			Accent:          ui.Hex("#007aff"),
-			AccentHover:     ui.Hex("#0066d6"),
-			AccentPressed:   ui.Hex("#0055b3"),
-			AccentText:      ui.Hex("#ffffff"),
-			Danger:          ui.Hex("#ff3b30"),
-			Warning:         ui.Hex("#ff9500"),
-			Success:         ui.Hex("#34c759"),
-			Selection:       ui.RGBA(0, 122, 255, 0.18),
-			Focus:           ui.RGBA(0, 122, 255, 0.50),
-			Scrollbar:       ui.RGBA(0, 0, 0, 0.22),
+			Background:      style.Hex("#ffffff"),
+			Surface:         style.Hex("#f2f2f7"),
+			SurfaceHover:    style.Hex("#e8e8ed"),
+			SurfacePressed:  style.Hex("#dcdce2"),
+			Border:          style.RGBA(0, 0, 0, 0.09),
+			Text:            style.Hex("#1d1d1f"),
+			TextMuted:       style.Hex("#6e6e73"),
+			Accent:          style.Hex("#007aff"),
+			AccentHover:     style.Hex("#0066d6"),
+			AccentPressed:   style.Hex("#0055b3"),
+			AccentText:      style.Hex("#ffffff"),
+			Danger:          style.Hex("#ff3b30"),
+			Warning:         style.Hex("#ff9500"),
+			Success:         style.Hex("#34c759"),
+			Selection:       style.RGBA(0, 122, 255, 0.18),
+			Focus:           style.RGBA(0, 122, 255, 0.50),
+			Scrollbar:       style.RGBA(0, 0, 0, 0.22),
 			ScrollbarWidth:  5,
 			FocusRingWidth:  2,
 			FocusRingOffset: 1,
@@ -116,67 +124,67 @@ func emberTheme(c *ui.Context, mode, accent string) *ui.Theme {
 			FontSize:        13,
 		}
 	}
-	prefs := c.Preferences()
 	if accent != "" {
 		if col, ok := resolveAccentColor(accent, dark); ok {
 			t = t.WithAccent(col)
-			prefs.Accent = ui.Color{}
+			prefs.Accent = style.Color{}
 		}
 	}
 	return t.WithPreferences(prefs)
 }
 
 // paletteFor returns the supplemental Apple palette matching the active theme.
-func paletteFor(c *ui.Context) applePalette {
+func paletteFor() applePalette {
+	c := ui.Current()
 	if c.Theme().Dark {
 		return applePalette{
 			Dark:            true,
-			SidebarBg:       ui.Hex("#1d1d20"),
-			SettingsBg:      ui.Hex("#141416"),
-			Elevated:        ui.Hex("#232327"),
-			ElevatedSubtle:  ui.Hex("#1e1e22"),
-			Hairline:        ui.RGBA(255, 255, 255, 0.08),
-			PopoverBorder:   ui.RGBA(255, 255, 255, 0.12),
-			ShadowSubtle:    ui.RGBA(0, 0, 0, 0.28),
-			ShadowStrong:    ui.RGBA(0, 0, 0, 0.48),
-			BookShadow:      ui.RGBA(0, 0, 0, 0.50),
-			BookShadowHover: ui.RGBA(0, 0, 0, 0.65),
-			TextTertiary:    ui.Hex("#6e6e73"),
+			SidebarBg:       style.Hex("#1d1d20"),
+			SettingsBg:      style.Hex("#141416"),
+			Elevated:        style.Hex("#232327"),
+			ElevatedSubtle:  style.Hex("#1e1e22"),
+			Hairline:        style.RGBA(255, 255, 255, 0.08),
+			PopoverBorder:   style.RGBA(255, 255, 255, 0.12),
+			ShadowSubtle:    style.RGBA(0, 0, 0, 0.28),
+			ShadowStrong:    style.RGBA(0, 0, 0, 0.48),
+			BookShadow:      style.RGBA(0, 0, 0, 0.50),
+			BookShadowHover: style.RGBA(0, 0, 0, 0.65),
+			TextTertiary:    style.Hex("#6e6e73"),
 		}
 	}
 	return applePalette{
-		SidebarBg:       ui.Hex("#f5f5f7"),
-		SettingsBg:      ui.Hex("#f5f5f7"),
-		Elevated:        ui.Hex("#ffffff"),
-		ElevatedSubtle:  ui.Hex("#f7f7f9"),
-		Hairline:        ui.RGBA(0, 0, 0, 0.08),
-		PopoverBorder:   ui.RGBA(0, 0, 0, 0.10),
-		ShadowSubtle:    ui.RGBA(0, 0, 0, 0.06),
-		ShadowStrong:    ui.RGBA(0, 0, 0, 0.14),
-		BookShadow:      ui.RGBA(0, 0, 0, 0.18),
-		BookShadowHover: ui.RGBA(0, 0, 0, 0.26),
-		TextTertiary:    ui.Hex("#8e8e93"),
+		SidebarBg:       style.Hex("#f5f5f7"),
+		SettingsBg:      style.Hex("#f5f5f7"),
+		Elevated:        style.Hex("#ffffff"),
+		ElevatedSubtle:  style.Hex("#f7f7f9"),
+		Hairline:        style.RGBA(0, 0, 0, 0.08),
+		PopoverBorder:   style.RGBA(0, 0, 0, 0.10),
+		ShadowSubtle:    style.RGBA(0, 0, 0, 0.06),
+		ShadowStrong:    style.RGBA(0, 0, 0, 0.14),
+		BookShadow:      style.RGBA(0, 0, 0, 0.18),
+		BookShadowHover: style.RGBA(0, 0, 0, 0.26),
+		TextTertiary:    style.Hex("#8e8e93"),
 	}
 }
 
 type clothTone struct {
-	from, to ui.Color
+	from, to style.Color
 }
 
 var bookCloths = []clothTone{
-	{from: ui.Hex("#2c313a"), to: ui.Hex("#1f232b")}, // Charcoal Slate
-	{from: ui.Hex("#253349"), to: ui.Hex("#192334")}, // Midnight Navy
-	{from: ui.Hex("#233a33"), to: ui.Hex("#182924")}, // Deep Pine
-	{from: ui.Hex("#4a252d"), to: ui.Hex("#34181e")}, // Warm Burgundy
-	{from: ui.Hex("#3d3027"), to: ui.Hex("#2a2019")}, // Espresso Umber
-	{from: ui.Hex("#372c42"), to: ui.Hex("#261e2e")}, // Slate Plum
+	{from: style.Hex("#2c313a"), to: style.Hex("#1f232b")}, // Charcoal Slate
+	{from: style.Hex("#253349"), to: style.Hex("#192334")}, // Midnight Navy
+	{from: style.Hex("#233a33"), to: style.Hex("#182924")}, // Deep Pine
+	{from: style.Hex("#4a252d"), to: style.Hex("#34181e")}, // Warm Burgundy
+	{from: style.Hex("#3d3027"), to: style.Hex("#2a2019")}, // Espresso Umber
+	{from: style.Hex("#372c42"), to: style.Hex("#261e2e")}, // Slate Plum
 }
 
 // bookCloth deterministically picks a refined editorial cloth palette for a
 // book that has no embedded cover artwork.
-func bookCloth(seed string) (from, to, ink, sub ui.Color) {
+func bookCloth(seed string) (from, to, ink, sub style.Color) {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(seed))
 	tone := bookCloths[int(h.Sum32())%len(bookCloths)]
-	return tone.from, tone.to, ui.Hex("#f5f5f7"), ui.RGBA(245, 245, 247, 0.65)
+	return tone.from, tone.to, style.Hex("#f5f5f7"), style.RGBA(245, 245, 247, 0.65)
 }

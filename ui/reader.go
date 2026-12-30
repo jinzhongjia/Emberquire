@@ -14,22 +14,24 @@ import (
 	"emberquire/internal/render"
 	"emberquire/locales"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) readerView(c *ui.Context) {
+func (a *App) readerView() {
+	c := ui.Current()
 	session := a.reader
-	a.tickReadAloud(c)
-	m := a.m(c)
+	a.tickReadAloud()
+	m := a.m()
 	position := session.Position()
 	unit := unitFor(session.Book.Format, m)
 	unitLong := unitLongFor(session.Book.Format, m)
 	reflowable := !isBitmapFormat(session.Book.Format)
 	fixed := a.page.Fixed != nil
 	flowable := reflowable && !fixed
-	viewW, viewH := a.readerCanvasSize(c)
+	viewW, viewH := a.readerCanvasSize()
 	effCols := effectiveColumns(a.columns, viewW)
-	_, _, _, _, _, layoutBase, layoutFamily, layoutLeading := a.readerStyleParams(c)
+	_, _, _, _, _, layoutBase, layoutFamily, layoutLeading := a.readerStyleParams()
 	a.layoutChangePreservesAnchor(
 		makeLayoutKey(effCols, viewW, viewH, layoutBase, layoutLeading, layoutFamily, flowable && a.effectiveVertical(), fixed, a.fixedFitMode()),
 		flowable,
@@ -45,12 +47,12 @@ func (a *App) readerView(c *ui.Context) {
 	}
 	a.lastEffCols = effCols
 	if flowable && a.effectiveVertical() {
-		layout := a.ensureVertical(c, viewW, viewH, effCols)
+		layout := a.ensureVertical(viewW, viewH, effCols)
 		block, off := a.anchorFromVertical(layout, effCols)
 		a.setAnchor(block, off)
 		a.scheduleProgress(false)
 	} else if flowable && effCols >= 2 {
-		cols := a.ensurePagination(c, viewW, viewH, effCols)
+		cols := a.ensurePagination(viewW, viewH, effCols)
 		block, off := a.anchorFromPagination(cols, effCols)
 		a.setAnchor(block, off)
 		a.scheduleProgress(false)
@@ -74,22 +76,26 @@ func (a *App) readerView(c *ui.Context) {
 		prevKey, nextKey = ui.KeyRight, ui.KeyLeft
 	}
 	if !c.FocusTakesText() {
-		c.OnShortcut(0, prevKey, func() {
+		ui.Shortcut(0, prevKey, func() {
+			defer touch()
 			if !a.busy && canPrev {
 				a.stepPrev(effCols)
 			}
 		})
-		c.OnShortcut(0, nextKey, func() {
+		ui.Shortcut(0, nextKey, func() {
+			defer touch()
 			if !a.busy && canNext {
 				a.stepNext(effCols)
 			}
 		})
-		c.OnShortcut(ui.Alt, ui.KeyLeft, func() {
+		ui.Shortcut(ui.Alt, ui.KeyLeft, func() {
+			defer touch()
 			if !a.busy && len(a.readerHistory) > 0 {
 				a.readerBack()
 			}
 		})
-		c.OnShortcut(0, ui.KeyHome, func() {
+		ui.Shortcut(0, ui.KeyHome, func() {
+			defer touch()
 			if !a.busy && canPrev {
 				a.spreadIdx = 0
 				first := 0
@@ -101,7 +107,8 @@ func (a *App) readerView(c *ui.Context) {
 				}
 			}
 		})
-		c.OnShortcut(0, ui.KeyEnd, func() {
+		ui.Shortcut(0, ui.KeyEnd, func() {
+			defer touch()
 			if !a.busy && canNext {
 				last := session.Count - 1
 				if v, ok := session.LastLinear(); ok {
@@ -123,7 +130,8 @@ func (a *App) readerView(c *ui.Context) {
 			}
 		})
 	}
-	c.OnShortcut(0, ui.KeyEscape, func() {
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		defer touch()
 		if a.footnoteOpen {
 			a.footnoteOpen = false
 			return
@@ -133,8 +141,8 @@ func (a *App) readerView(c *ui.Context) {
 		}
 	})
 	t := c.Theme()
-	p := paletteFor(c)
-	bar := c.TitleBar()
+	p := paletteFor()
+	bar := c.TitleBar().Get()
 	topBarH := max(float32(48), bar.Height)
 	leftPad := max(float32(16), bar.Left+12)
 	bg, fg, muted := readerPageColors(t, a.theme)
@@ -150,174 +158,203 @@ func (a *App) readerView(c *ui.Context) {
 	}
 	barBg, chromeBorder, controlHover := readerChromeColors(t, a.theme)
 
-	iconBtn := func(key string, icon *ui.SVG, label string, active, disabled bool) bool {
-		btn := ui.ButtonBase(c).Key(key).Label(label).Tooltip(label).Disabled(disabled).Size(28, 28).Center().Radius(7)
-		ic := muted
+	// chromeState is the look of a top-bar button: its background and the
+	// colour of its content, given whether the pointer is over it.
+	chromeState := func(hovered, active, disabled bool, base style.Color) (style.Color, style.Color) {
 		switch {
 		case active:
-			btn.Background(t.Accent.Alpha(0.16))
-			ic = t.Accent
-		case btn.Pressed() && !disabled:
-			btn.Background(controlHover)
-			ic = fg
-		case btn.Hovered() && !disabled:
-			btn.Background(controlHover)
-			ic = fg
+			return style.Palette.Accent.Alpha(0.16), style.Palette.Accent
+		case hovered && !disabled:
+			return controlHover, fg
 		}
-		btn.Children(func() {
-			ui.Icon(c, icon).Size(15, 15).TextColor(ic)
-		})
-		return btn.Clicked()
+		return style.Transparent, base
 	}
 
-	textBtn := func(key string, icon *ui.SVG, text string, trailingIcon *ui.SVG, active, disabled bool) bool {
-		btn := ui.ButtonBase(c).Key(key).Disabled(disabled).Row().AlignItems(ui.Center).Gap(4).Padding(4, 9).Radius(7)
-		color := muted
-		switch {
-		case active:
-			btn.Background(t.Accent.Alpha(0.16))
-			color = t.Accent
-		case btn.Pressed() && !disabled:
-			btn.Background(controlHover)
-			color = fg
-		case btn.Hovered() && !disabled:
-			btn.Background(controlHover)
-			color = fg
+	iconBtn := func(key string, icon *ui.SVG, label string, active, disabled bool, onClick func()) {
+		btn := ui.ButtonBase().Key(key).Label(label).Tooltip(label).Disabled(disabled).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
+		hov := hoverSig(btn)
+		btn.Style(style.Background(func() style.Color {
+			bg, _ := chromeState(hov.Get(), active, disabled, muted)
+			return bg
+		}))
+		btn.Children(func() {
+			ui.Icon(icon).Style(style.Width(15), style.Height(15), style.TextColor(func() style.Color {
+				_, ic := chromeState(hov.Get(), active, disabled, muted)
+				return ic
+			}))
+		})
+		btn.OnClick(func() {
+			defer touch()
+			onClick()
+		})
+	}
+
+	textBtn := func(key string, icon *ui.SVG, text string, trailingIcon *ui.SVG, active, disabled bool, onClick func()) {
+		btn := ui.ButtonBase().Key(key).Disabled(disabled).Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Padding(4, 9), style.Radius(7))
+		hov := hoverSig(btn)
+		btn.Style(style.Background(func() style.Color {
+			bg, _ := chromeState(hov.Get(), active, disabled, muted)
+			return bg
+		}))
+		color := func() style.Color {
+			_, c := chromeState(hov.Get(), active, disabled, muted)
+			return c
 		}
 		btn.Children(func() {
 			if icon != nil {
-				ui.Icon(c, icon).Size(14, 14).TextColor(color)
+				ui.Icon(icon).Style(style.Width(14), style.Height(14), style.TextColor(color))
 			}
 			if text != "" {
-				ui.Text(c, text).FontSize(12.5).FontWeight(500).TextColor(color).SingleLine()
+				ui.Text(text).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(color), style.SingleLine(true))
 			}
 			if trailingIcon != nil {
-				ui.Icon(c, trailingIcon).Size(14, 14).TextColor(color)
+				ui.Icon(trailingIcon).Style(style.Width(14), style.Height(14), style.TextColor(color))
 			}
 		})
-		return btn.Clicked()
+		btn.OnClick(func() {
+			defer touch()
+			onClick()
+		})
 	}
 
 	drawer := func(title string, width float32, rightBorder bool, headerExtra func(), build func()) {
 		drawerBody := func() {
-			ui.Column(c).Width(width).FillHeight().Shrink(0).Background(barBg).Children(func() {
-				ui.Row(c).Padding(11, 14).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(fg).Grow(1).SingleLine()
+			ui.Column().Style(style.Width(width), style.Height(style.Fill), style.NoShrink(true), style.Background(barBg)).Children(func() {
+				ui.Row().Style(style.Padding(11, 14), style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.Text(title).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(fg), style.Grow(1), style.SingleLine(true))
 					if headerExtra != nil {
 						headerExtra()
 					}
-					if iconBtn("panel-close-"+a.panel, iconClose, m.ReaderClosePanel(), false, false) {
+					iconBtn("panel-close-"+a.panel, iconClose, m.ReaderClosePanel(), false, false, func() {
 						a.panel = ""
-					}
+					})
 				})
-				ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
-				ui.Scroll(c).Grow(1).Children(func() {
-					ui.Column(c).Gap(6).Padding(12).Children(build)
+				ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
+				ui.ScrollView().Style(style.Grow(1)).Children(func() {
+					ui.Column().Style(style.Gap(6), style.Padding(12)).Children(build)
 				})
 			})
 		}
 		if rightBorder {
 			drawerBody()
-			ui.Box(c).Width(1).FillHeight().Background(chromeBorder)
+			ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(chromeBorder))
 		} else {
-			ui.Box(c).Width(1).FillHeight().Background(chromeBorder)
+			ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(chromeBorder))
 			drawerBody()
 		}
 	}
 
-	ui.Column(c).Fill().Background(bg).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(bg)).Children(func() {
 		// Minimalist unified top bar harmonized with the reading surface.
 		var settingsAnchor ui.Element
-		ui.Row(c).Height(topBarH).Shrink(0).DragWindow().Background(barBg).Padding(0, 14, 0, leftPad).Gap(6).AlignItems(ui.Center).Children(func() {
-			if textBtn("back", iconBack, m.CommonBackToShelf(), nil, false, a.busy) {
+		ui.Row().Style(style.Height(topBarH), style.NoShrink(true), style.Background(barBg), style.Padding(0, 14, 0, leftPad), style.Gap(6), style.Align(style.Center)).DragWindow().Children(func() {
+			textBtn("back", iconBack, m.CommonBackToShelf(), nil, false, a.busy, func() {
 				a.closeBook()
-			}
+			})
 			if len(a.readerHistory) > 0 {
-				if textBtn("reader-history-back", iconChevronLeft, m.ReaderBack(), nil, false, a.busy) {
+				textBtn("reader-history-back", iconChevronLeft, m.ReaderBack(), nil, false, a.busy, func() {
 					a.readerBack()
-				}
+				})
 			}
-			ui.Box(c).Width(1).Height(16).Background(chromeBorder).Margin(0, 4)
+			ui.Box().Style(style.Width(1), style.Height(16), style.Background(chromeBorder), style.Margin(0, 4))
 			if len(session.TOC) > 0 {
-				if iconBtn("toc", iconTOC, m.ReaderTOC(), a.panel == "toc", false) {
+				iconBtn("toc", iconTOC, m.ReaderTOC(), a.panel == "toc", false, func() {
 					a.togglePanel("toc")
-				}
+				})
 			}
-			if iconBtn("marks", iconBookmark, m.ReaderBookmarks(), a.panel == "marks", false) {
+			iconBtn("marks", iconBookmark, m.ReaderBookmarks(), a.panel == "marks", false, func() {
 				a.togglePanel("marks")
-			}
-			if iconBtn("notes", iconNote, m.ReaderNotes(), a.panel == "notes", false) {
+			})
+			iconBtn("notes", iconNote, m.ReaderNotes(), a.panel == "notes", false, func() {
 				a.togglePanel("notes")
-			}
-
-			ui.Row(c).Grow(1).Center().Padding(0, 12).Children(func() {
-				ui.Text(c, session.Book.Title).FontSize(13.5).FontWeight(600).TextColor(fg).SingleLine().Tooltip(session.Book.Title)
 			})
 
-			if iconBtn("find", iconSearch, m.ReaderFindInBook(), a.panel == "find", false) {
+			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 12)).Children(func() {
+				ui.Text(session.Book.Title).Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true)).Tooltip(session.Book.Title)
+			})
+
+			iconBtn("find", iconSearch, m.ReaderFindInBook(), a.panel == "find", false, func() {
 				a.togglePanel("find")
-			}
-			if textBtn("ai", iconAI, m.ReaderAI(), nil, a.panel == "ai", false) {
-				a.togglePanel("ai")
-			}
-			settingsAnchor = ui.ButtonBase(c).Key("settings").Label(m.ReaderSettings()).Tooltip(m.ReaderSettingsTooltip()).Size(32, 28).Center().Radius(7)
-			aaColor := muted
-			switch {
-			case a.settingsOpen:
-				settingsAnchor.Background(t.Accent.Alpha(0.16))
-				aaColor = t.Accent
-			case settingsAnchor.Hovered():
-				settingsAnchor.Background(controlHover)
-				aaColor = fg
-			}
-			settingsAnchor.Children(func() {
-				ui.Text(c, "Aa").FontSize(14).FontWeight(600).TextColor(aaColor)
 			})
-			if settingsAnchor.Clicked() {
+			textBtn("ai", iconAI, m.ReaderAI(), nil, a.panel == "ai", false, func() {
+				a.togglePanel("ai")
+			})
+			settingsAnchor = ui.ButtonBase().Key("settings").Label(m.ReaderSettings()).Tooltip(m.ReaderSettingsTooltip()).Style(style.Width(32), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
+			settingsHover := hoverSig(settingsAnchor)
+			settingsLook := func() (style.Color, style.Color) {
+				switch {
+				case a.settingsOpen:
+					return style.Palette.Accent.Alpha(0.16), style.Palette.Accent
+				case settingsHover.Get():
+					return controlHover, fg
+				}
+				return style.Transparent, muted
+			}
+			settingsAnchor.Style(style.Background(func() style.Color {
+				bg, _ := settingsLook()
+				return bg
+			}))
+			settingsAnchor.Children(func() {
+				ui.Text("Aa").Style(style.FontSize(14), style.FontWeight(600), style.TextColor(func() style.Color {
+					_, col := settingsLook()
+					return col
+				}))
+			})
+			settingsAnchor.OnClick(func() {
+				defer touch()
 				a.settingsOpen = !a.settingsOpen
-			}
-			moreBtn := ui.ButtonBase(c).Key("reader-more").Label(m.CommonMoreActions()).Tooltip(m.CommonMoreActions()).Size(28, 28).Center().Radius(7)
-			if moreBtn.Hovered() {
-				moreBtn.Background(controlHover)
-			}
+			})
+			moreBtn := ui.ButtonBase().Key("reader-more").Label(m.CommonMoreActions()).Tooltip(m.CommonMoreActions()).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
+			moreHover := hoverSig(moreBtn)
+			moreBtn.Style(style.Background(func() style.Color {
+				if moreHover.Get() {
+					return controlHover
+				}
+				return style.Transparent
+			}))
 			moreBtn.Children(func() {
-				ui.Icon(c, iconMore).Size(15, 15).TextColor(muted)
+				ui.Icon(iconMore).Style(style.Width(15), style.Height(15), style.TextColor(muted))
 			})
 			moreBtn.PopoverMenuButton(func(menu *ui.Menu) {
-				if menu.Item(m.ReaderFindInBook()).Chosen() {
+				menu.Item(m.ReaderFindInBook()).OnClick(func() {
+					defer touch()
 					a.togglePanel("find")
-				}
-				if menu.Item(m.ReaderBookmarkThis(unitLong)).Disabled(a.busy).Chosen() {
+				})
+				menu.Item(m.ReaderBookmarkThis(unitLong)).Disabled(a.busy).OnClick(func() {
+					defer touch()
 					a.addBookmark()
-				}
+				})
 				menu.Separator()
 				readAloudLabel := m.ReaderReadAloud()
 				if a.readAloud != nil {
 					readAloudLabel = m.ReaderStopReadAloud()
 				}
-				if menu.Item(readAloudLabel).Disabled(a.busy).Chosen() {
+				menu.Item(readAloudLabel).Disabled(a.busy).OnClick(func() {
+					defer touch()
 					a.toggleReadAloud()
-				}
-				if menu.Item(m.BookInfoEllipsis()).Chosen() {
+				})
+				menu.Item(m.BookInfoEllipsis()).OnClick(func() {
+					defer touch()
 					a.openBookInfo(session.Book.ID)
-				}
+				})
 				menu.Separator()
-				if menu.Item(m.ReaderExportNotes()).Disabled(a.busy).Chosen() {
+				menu.Item(m.ReaderExportNotes()).Disabled(a.busy).OnClick(func() {
+					defer touch()
 					a.exportNotes()
-				}
+				})
 			}, appleMenuOpts(p))
 		})
-		ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 
 		// Apple Books-style visual Aa typography popover.
-		ui.PopoverBase(c, settingsAnchor, &a.settingsOpen, func(panel ui.Element) {
+		ui.PopoverBase(settingsAnchor, fieldSig(&a.settingsOpen), func(panel ui.Element) {
 			styleApplePopover(panel, p)
-			panel.AttachTo(settingsAnchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).MarginTop(8).Width(280).Gap(14)
+			panel.Style(style.Margin(8, 0, 0, 0), style.Width(280), style.Gap(14))
 			panel.Children(func() {
 				if fixed {
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Text(c, m.ReaderFixedFit()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-						ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Text(m.ReaderFixedFit()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Background(style.Palette.Surface), style.Radius(8), style.Padding(3), style.Gap(2)).Children(func() {
 							for _, opt := range []struct {
 								id, label, key string
 							}{
@@ -326,22 +363,23 @@ func (a *App) readerView(c *ui.Context) {
 							} {
 								o := opt
 								active := a.fixedFitMode() == o.id
-								bgCol := ui.Transparent
-								fgCol := t.TextMuted
+								bgCol := style.Transparent
+								fgCol := style.Palette.TextMuted
 								if active {
 									bgCol = p.Elevated
-									fgCol = t.Text
+									fgCol = style.Palette.Text
 								}
-								el := ui.ButtonBase(c).Key(o.key).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
+								el := ui.ButtonBase().Key(o.key).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 0), style.Background(bgCol), style.Radius(6))
 								if active {
-									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+									el.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowSubtle}))
 								}
 								el.Children(func() {
-									ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
+									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
 								})
-								if el.Clicked() {
+								el.OnClick(func() {
+									defer touch()
 									a.setFixedFit(o.id)
-								}
+								})
 							}
 						})
 					})
@@ -362,78 +400,83 @@ func (a *App) readerView(c *ui.Context) {
 						a.fontSizeDraft = formatFontSize(curSize)
 						a.fontSizeDraftFor = curSize
 					}
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, m.ReaderFontSize()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-							ui.Spacer(c)
-							ui.Text(c, formatFontSize(curSize)+" px").FontSize(11.5).TextColor(t.TextMuted)
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Row().Style(style.Align(style.Center)).Children(func() {
+							ui.Text(m.ReaderFontSize()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+							ui.Spacer()
+							ui.Text(formatFontSize(curSize)+" px").Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 						})
-						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-							dec := ui.ButtonBase(c).Key("font-down").Disabled(a.busy || curSize <= 12).Width(44).Height(30).Center().Background(t.Surface).Radius(8)
-							if dec.Hovered() && !a.busy && curSize > 12 {
-								dec.Background(t.SurfaceHover)
-							}
+						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							dec := ui.ButtonBase().Key("font-down").Disabled(a.busy || curSize <= 12).Style(style.Width(44), style.Height(30), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Palette.Surface), style.Radius(8))
+							hoverBackground(dec, style.Palette.SurfaceHover, !a.busy && curSize > 12)
 							dec.Children(func() {
-								ui.Text(c, "A−").FontSize(13).FontWeight(600).TextColor(t.Text)
+								ui.Text("A−").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
-							if dec.Clicked() {
+							dec.OnClick(func() {
+								defer touch()
 								a.setFontSize(math.Floor(curSize - 0.01))
-							}
-							ui.Row(c).Grow(1).Height(30).Gap(5).AlignItems(ui.Center).Children(func() {
-								in := ui.TextInput(c.Key("font-size-input"), &a.fontSizeDraft).Label(m.ReaderFontSize()).Grow(1).Height(30).FontSize(12.5).TextAlign(ui.Center)
-								if in.Submitted() || in.FocusLeft() {
+							})
+							ui.Row().Style(style.Grow(1), style.Height(30), style.Gap(5), style.Align(style.Center)).Children(func() {
+								draftSig := fieldSig(&a.fontSizeDraft)
+								ui.TextInput(draftSig).OnSubmit(func() {
+									defer touch()
+									a.fontSizeDraft = draftSig.Peek()
 									applyDraft()
-								}
-								ui.Text(c, "px").FontSize(11.5).TextColor(t.TextMuted).Shrink(0)
+								}).Key("font-size-input").Label(m.ReaderFontSize()).Style(style.Grow(1), style.Height(30), style.FontSize(12.5), style.TextAlign(style.Center)).OnFocusLeave(func() {
+									defer touch()
+									a.fontSizeDraft = draftSig.Peek()
+									applyDraft()
+								})
+								ui.Text("px").Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 							})
-							inc := ui.ButtonBase(c).Key("font-up").Disabled(a.busy || curSize >= 36).Width(44).Height(30).Center().Background(t.Surface).Radius(8)
-							if inc.Hovered() && !a.busy && curSize < 36 {
-								inc.Background(t.SurfaceHover)
-							}
+							inc := ui.ButtonBase().Key("font-up").Disabled(a.busy || curSize >= 36).Style(style.Width(44), style.Height(30), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Palette.Surface), style.Radius(8))
+							hoverBackground(inc, style.Palette.SurfaceHover, !a.busy && curSize < 36)
 							inc.Children(func() {
-								ui.Text(c, "A+").FontSize(15).FontWeight(600).TextColor(t.Text)
+								ui.Text("A+").Style(style.FontSize(15), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
-							if inc.Clicked() {
+							inc.OnClick(func() {
+								defer touch()
 								a.setFontSize(math.Ceil(curSize + 0.01))
-							}
+							})
 						})
-						if ui.Slider(c, &a.fontSlider, 12, 36).FillWidth().Changed() {
+						fontSlider := ui.NewSignal(a.fontSlider)
+						ui.Slider(fontSlider, 12, 36).Style(style.Width(style.Fill)).OnChange(func() {
+							defer touch()
+							a.fontSlider = fontSlider.Peek()
 							a.setFontSize(math.Round(a.fontSlider))
-						}
+						})
 					})
 				} else {
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Text(c, m.ReaderZoom()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-						ui.Row(c).Background(t.Surface).Radius(10).Padding(3).AlignItems(ui.Center).Children(func() {
-							dec := ui.ButtonBase(c).Key("font-down").Disabled(a.busy || a.scale <= 0.6).Grow(1).Center().Padding(6, 0).Radius(7)
-							if dec.Hovered() && !a.busy && a.scale > 0.6 {
-								dec.Background(t.SurfaceHover)
-							}
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Text(m.ReaderZoom()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Background(style.Palette.Surface), style.Radius(10), style.Padding(3), style.Align(style.Center)).Children(func() {
+							dec := ui.ButtonBase().Key("font-down").Disabled(a.busy || a.scale <= 0.6).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(6, 0), style.Radius(7))
+							hoverBackground(dec, style.Palette.SurfaceHover, !a.busy && a.scale > 0.6)
 							dec.Children(func() {
-								ui.Text(c, "A−").FontSize(13).FontWeight(600).TextColor(t.Text)
+								ui.Text("A−").Style(style.FontSize(13), style.FontWeight(600), style.TextColor(style.Palette.Text))
 							})
-							if dec.Clicked() {
+							dec.OnClick(func() {
+								defer touch()
 								a.changeStyle(a.scale-0.1, a.theme, a.font, a.leading)
-							}
-							ui.Textf(c, "%.0f%%", a.scale*100).FontSize(12).TextColor(t.TextMuted).Width(46).TextAlign(ui.Center)
-							inc := ui.ButtonBase(c).Key("font-up").Disabled(a.busy || a.scale >= 2).Grow(1).Center().Padding(6, 0).Radius(7)
-							if inc.Hovered() && !a.busy && a.scale < 2 {
-								inc.Background(t.SurfaceHover)
-							}
-							inc.Children(func() {
-								ui.Text(c, "A+").FontSize(15).FontWeight(600).TextColor(t.Text)
 							})
-							if inc.Clicked() {
+							ui.Textf("%.0f%%", a.scale*100).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.Width(46), style.TextAlign(style.Center))
+							inc := ui.ButtonBase().Key("font-up").Disabled(a.busy || a.scale >= 2).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(6, 0), style.Radius(7))
+							hoverBackground(inc, style.Palette.SurfaceHover, !a.busy && a.scale < 2)
+							inc.Children(func() {
+								ui.Text("A+").Style(style.FontSize(15), style.FontWeight(600), style.TextColor(style.Palette.Text))
+							})
+							inc.OnClick(func() {
+								defer touch()
 								a.changeStyle(a.scale+0.1, a.theme, a.font, a.leading)
-							}
+							})
 						})
 					})
 				}
 
 				if !fixed {
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Text(c, m.ReaderPageLayout()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-						ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Text(m.ReaderPageLayout()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Background(style.Palette.Surface), style.Radius(8), style.Padding(3), style.Gap(2)).Children(func() {
 							for _, opt := range []struct {
 								cols  int
 								label string
@@ -444,31 +487,32 @@ func (a *App) readerView(c *ui.Context) {
 							} {
 								o := opt
 								active := clampColumns(a.columns) == o.cols
-								bgCol := ui.Transparent
-								fgCol := t.TextMuted
+								bgCol := style.Transparent
+								fgCol := style.Palette.TextMuted
 								if active {
 									bgCol = p.Elevated
-									fgCol = t.Text
+									fgCol = style.Palette.Text
 								}
-								el := ui.ButtonBase(c).Key(fmt.Sprintf("cols-%d", o.cols)).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
+								el := ui.ButtonBase().Key(fmt.Sprintf("cols-%d", o.cols)).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 0), style.Background(bgCol), style.Radius(6))
 								if active {
-									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+									el.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowSubtle}))
 								}
 								el.Children(func() {
-									ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
+									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
 								})
-								if el.Clicked() {
+								el.OnClick(func() {
+									defer touch()
 									a.setColumns(o.cols)
-								}
+								})
 							}
 						})
 					})
 				}
 
 				if flowable {
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Text(c, m.ReaderWritingMode()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-						ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Text(m.ReaderWritingMode()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Background(style.Palette.Surface), style.Radius(8), style.Padding(3), style.Gap(2)).Children(func() {
 							for _, opt := range []struct {
 								id    string
 								label string
@@ -479,68 +523,70 @@ func (a *App) readerView(c *ui.Context) {
 							} {
 								o := opt
 								active := normalizeWritingModePref(a.writingMode) == o.id
-								bgCol := ui.Transparent
-								fgCol := t.TextMuted
+								bgCol := style.Transparent
+								fgCol := style.Palette.TextMuted
 								if active {
 									bgCol = p.Elevated
-									fgCol = t.Text
+									fgCol = style.Palette.Text
 								}
-								el := ui.ButtonBase(c).Key("writing-"+o.id).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
+								el := ui.ButtonBase().Key("writing-"+o.id).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 0), style.Background(bgCol), style.Radius(6))
 								if active {
-									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+									el.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowSubtle}))
 								}
 								el.Children(func() {
-									ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
+									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
 								})
-								if el.Clicked() {
+								el.OnClick(func() {
+									defer touch()
 									a.setWritingMode(o.id)
-								}
+								})
 							}
 						})
 					})
 				}
 
 				if flowable {
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Row(c).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, m.ReaderAppearance()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-							ui.Spacer(c)
-							ui.Text(c, m.ReaderThemeLabel(themeName(a.theme, m))).FontSize(11.5).TextColor(t.TextMuted)
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Row().Style(style.Align(style.Center)).Children(func() {
+							ui.Text(m.ReaderAppearance()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+							ui.Spacer()
+							ui.Text(m.ReaderThemeLabel(themeName(a.theme, m))).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 						})
 						swatches := []struct {
 							id, tip string
-							bg, fg  ui.Color
+							bg, fg  style.Color
 						}{
-							{"", m.ReaderThemeAuto(), t.Background, t.Text},
-							{"light", m.ReaderThemeLight(), ui.Hex("#fcfcfb"), ui.Hex("#1d1d1f")},
-							{"sepia", m.ReaderThemeSepia(), ui.Hex("#f7f1e3"), ui.Hex("#3d3226")},
-							{"dark", m.ReaderThemeDark(), ui.Hex("#141416"), ui.Hex("#dcdce0")},
-							{"eink", m.ReaderThemeEink(), ui.Hex("#ffffff"), ui.Hex("#000000")},
+							{"", m.ReaderThemeAuto(), style.Palette.Background, style.Palette.Text},
+							{"light", m.ReaderThemeLight(), style.Hex("#fcfcfb"), style.Hex("#1d1d1f")},
+							{"sepia", m.ReaderThemeSepia(), style.Hex("#f7f1e3"), style.Hex("#3d3226")},
+							{"dark", m.ReaderThemeDark(), style.Hex("#141416"), style.Hex("#dcdce0")},
+							{"eink", m.ReaderThemeEink(), style.Hex("#ffffff"), style.Hex("#000000")},
 						}
-						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							for _, sw := range swatches {
 								s := sw
 								active := a.theme == s.id
 								border := p.PopoverBorder
 								bw := float32(1)
 								if active {
-									border = t.Accent
+									border = style.Palette.Accent
 									bw = 2
 								}
-								el := ui.ButtonBase(c).Key("theme-"+s.id).Tooltip(s.tip).Label(s.tip).Grow(1).Height(34).Center().Background(s.bg).Border(bw, border).Radius(8)
+								el := ui.ButtonBase().Key("theme-"+s.id).Tooltip(s.tip).Label(s.tip).Style(style.Grow(1), style.Height(34), style.Align(style.Center), style.Justify(style.Center), style.Background(s.bg), style.BorderWidth(bw), style.BorderColor(border), style.Radius(8))
 								el.Children(func() {
-									ui.Text(c, "Aa").FontSize(12.5).FontWeight(600).TextColor(s.fg)
+									ui.Text("Aa").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(s.fg))
 								})
-								if el.Clicked() {
+								el.OnClick(func() {
+									defer touch()
 									a.changeStyle(a.scale, s.id, a.font, a.leading)
-								}
+								})
 							}
 						})
 					})
 
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Text(c, m.ReaderFont()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-						ui.Row(c).Gap(6).Children(func() {
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Text(m.ReaderFont()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Gap(6)).Children(func() {
 							for _, f := range []struct{ id, label string }{
 								{"serif", m.ReaderFontSerif()},
 								{"sans", m.ReaderFontSans()},
@@ -549,28 +595,29 @@ func (a *App) readerView(c *ui.Context) {
 							} {
 								item := f
 								active := a.font == item.id || (a.font == "" && item.id == "serif")
-								bgCol := t.Surface
-								fgCol := t.Text
-								borderCol := ui.Transparent
+								bgCol := style.Palette.Surface
+								fgCol := style.Palette.Text
+								borderCol := style.Transparent
 								if active {
-									bgCol = t.Accent.Alpha(0.14)
-									fgCol = t.Accent
-									borderCol = t.Accent
+									bgCol = style.Palette.Accent.Alpha(0.14)
+									fgCol = style.Palette.Accent
+									borderCol = style.Palette.Accent
 								}
-								el := ui.ButtonBase(c).Key("font-"+item.id).Grow(1).Center().Padding(6, 0).Background(bgCol).Border(1, borderCol).Radius(8)
+								el := ui.ButtonBase().Key("font-"+item.id).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(6, 0), style.Background(bgCol), style.BorderWidth(1), style.BorderColor(borderCol), style.Radius(8))
 								el.Children(func() {
-									ui.Text(c, item.label).Font(nativeFontFamily(item.id)).FontSize(12.5).FontWeight(500).TextColor(fgCol)
+									ui.Text(item.label).Style(style.Font(nativeFontFamily(item.id)), style.FontSize(12.5), style.FontWeight(500), style.TextColor(fgCol))
 								})
-								if el.Clicked() {
+								el.OnClick(func() {
+									defer touch()
 									a.changeStyle(a.scale, a.theme, item.id, a.leading)
-								}
+								})
 							}
 						})
 					})
 
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Text(c, m.ReaderLineHeight()).FontSize(11.5).FontWeight(600).TextColor(t.TextMuted)
-						ui.Row(c).Background(t.Surface).Radius(8).Padding(3).Gap(2).Children(func() {
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Text(m.ReaderLineHeight()).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted))
+						ui.Row().Style(style.Background(style.Palette.Surface), style.Radius(8), style.Padding(3), style.Gap(2)).Children(func() {
 							for _, opt := range []struct {
 								key   string
 								value float64
@@ -582,49 +629,52 @@ func (a *App) readerView(c *ui.Context) {
 							} {
 								o := opt
 								active := leadingKey(a.leading) == o.key
-								bgCol := ui.Transparent
-								fgCol := t.TextMuted
+								bgCol := style.Transparent
+								fgCol := style.Palette.TextMuted
 								if active {
 									bgCol = p.Elevated
-									fgCol = t.Text
+									fgCol = style.Palette.Text
 								}
-								el := ui.ButtonBase(c).Key("leading-"+o.key).Grow(1).Center().Padding(5, 0).Background(bgCol).Radius(6)
+								el := ui.ButtonBase().Key("leading-"+o.key).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 0), style.Background(bgCol), style.Radius(6))
 								if active {
-									el.Shadow(0, 1, 3, 0, p.ShadowSubtle)
+									el.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 3, Color: p.ShadowSubtle}))
 								}
 								el.Children(func() {
-									ui.Text(c, o.label).FontSize(12).FontWeight(500).TextColor(fgCol)
+									ui.Text(o.label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fgCol))
 								})
-								if el.Clicked() {
+								el.OnClick(func() {
+									defer touch()
 									a.changeStyle(a.scale, a.theme, a.font, o.value)
-								}
+								})
 							}
 						})
 					})
 
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-							ui.Column(c).Gap(1).Grow(1).Children(func() {
-								ui.Text(c, m.ReaderPublisherStyles()).FontSize(12.5).FontWeight(500).TextColor(t.Text)
-								ui.Text(c, m.ReaderPublisherStylesSub()).FontSize(11).TextColor(t.TextMuted)
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+							ui.Column().Style(style.Gap(1), style.Grow(1)).Children(func() {
+								ui.Text(m.ReaderPublisherStyles()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(style.Palette.Text))
+								ui.Text(m.ReaderPublisherStylesSub()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 							})
-							on := a.publisherStyles
-							if ui.Switch(c.Key("toggle-publisher-styles"), &on).Label(m.ReaderPublisherStyles()).Changed() {
-								a.setPublisherStyles(on)
-							}
+							on := ui.NewSignal(a.publisherStyles)
+							ui.Switch(on, m.ReaderPublisherStyles()).Key("toggle-publisher-styles").OnChange(func() {
+								defer touch()
+								a.setPublisherStyles(on.Peek())
+							})
 						})
 					})
 
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-							ui.Column(c).Gap(1).Grow(1).Children(func() {
-								ui.Text(c, m.ReaderPublisherFonts()).FontSize(12.5).FontWeight(500).TextColor(t.Text)
-								ui.Text(c, m.ReaderPublisherFontsSub()).FontSize(11).TextColor(t.TextMuted)
+					ui.Column().Style(style.Gap(6)).Children(func() {
+						ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+							ui.Column().Style(style.Gap(1), style.Grow(1)).Children(func() {
+								ui.Text(m.ReaderPublisherFonts()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(style.Palette.Text))
+								ui.Text(m.ReaderPublisherFontsSub()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 							})
-							on := a.publisherFonts
-							if ui.Switch(c.Key("toggle-publisher-fonts"), &on).Label(m.ReaderPublisherFonts()).Changed() {
-								a.setPublisherFonts(on)
-							}
+							on := ui.NewSignal(a.publisherFonts)
+							ui.Switch(on, m.ReaderPublisherFonts()).Key("toggle-publisher-fonts").OnChange(func() {
+								defer touch()
+								a.setPublisherFonts(on.Peek())
+							})
 						})
 					})
 				}
@@ -632,7 +682,7 @@ func (a *App) readerView(c *ui.Context) {
 		})
 
 		// Main reading workspace: left drawer | edge-to-edge page | right AI drawer.
-		ui.Row(c).Grow(1).AlignItems(ui.Stretch).Children(func() {
+		ui.Row().Style(style.Grow(1), style.Align(style.Stretch)).Children(func() {
 			switch a.panel {
 			case "toc":
 				if len(session.TOC) > 0 {
@@ -641,63 +691,66 @@ func (a *App) readerView(c *ui.Context) {
 							e := entry
 							active := e.Index == position
 							label := strings.Repeat("　", e.Depth) + e.Label
-							btn := ui.ButtonBase(c).Key(fmt.Sprintf("toc-%d", i)).Disabled(a.busy).WidthPercent(100).Row().AlignItems(ui.Center).Padding(7, 10).Radius(7)
+							btn := ui.ButtonBase().Key(fmt.Sprintf("toc-%d", i)).Disabled(a.busy).Style(style.Width(style.Percent(100)), style.Direction(style.Horizontal), style.Align(style.Center), style.Padding(7, 10), style.Radius(7))
 							color := fg
 							weight := 400
-							switch {
-							case active:
-								btn.Background(t.Accent.Alpha(0.14))
-								color = t.Accent
+							if active {
+								btn.Style(style.Background(style.Palette.Accent.Alpha(0.14)))
+								color = style.Palette.Accent
 								weight = 600
-							case btn.Hovered():
-								btn.Background(controlHover)
+							} else {
+								hoverBackground(btn, controlHover, true)
 							}
 							btn.Children(func() {
-								ui.Text(c, label).FontSize(12.5).FontWeight(weight).TextColor(color).SingleLine()
+								ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(style.Weight(weight)), style.TextColor(color), style.SingleLine(true))
 							})
-							if btn.Clicked() {
+							btn.OnClick(func() {
+								defer touch()
 								a.jumpReader(e.Index, e.Fragment)
-							}
+							})
 						}
 					})
 				}
 			case "marks":
 				drawer(m.ReaderBookmarks(), 272, true, func() {
-					if iconBtn("add-mark-drawer", iconPlus, m.ReaderBookmarkThis(unitLong), false, a.busy) {
+					iconBtn("add-mark-drawer", iconPlus, m.ReaderBookmarkThis(unitLong), false, a.busy, func() {
 						a.addBookmark()
-					}
+					})
 				}, func() {
 					if len(a.marks) == 0 {
-						ui.Text(c, m.ReaderNoBookmarks()).FontSize(12.5).TextColor(muted).Padding(8, 2)
+						ui.Text(m.ReaderNoBookmarks()).Style(style.FontSize(12.5), style.TextColor(muted), style.Padding(8, 2))
 					}
 					for _, mark := range a.marks {
 						mk := mark
-						ui.Column(c).Gap(6).Padding(8, 10).Background(bg).Border(1, chromeBorder).Radius(9).Children(func() {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								jump := ui.ButtonBase(c).Key("mark-" + mk.ID).Disabled(a.busy).Grow(1).Row().AlignItems(ui.Center).Gap(6)
+						ui.Column().Style(style.Gap(6), style.Padding(8, 10), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(9)).Children(func() {
+							ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+								jump := ui.ButtonBase().Key("mark-"+mk.ID).Disabled(a.busy).Style(style.Grow(1), style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(6))
 								jump.Children(func() {
-									ui.Icon(c, iconBookmark).Size(12, 12).TextColor(t.Accent)
-									ui.Text(c, mk.Label).FontSize(12.5).FontWeight(500).TextColor(fg).SingleLine()
+									ui.Icon(iconBookmark).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Accent))
+									ui.Text(mk.Label).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
 								})
-								if jump.Clicked() {
+								jump.OnClick(func() {
+									defer touch()
 									a.jumpLocator(mk.Locator, "")
-								}
-								if iconBtn("rename-"+mk.ID, iconEdit, m.ReaderRenameItem(mk.Label), a.editMark == mk.ID, a.busy) {
+								})
+								iconBtn("rename-"+mk.ID, iconEdit, m.ReaderRenameItem(mk.Label), a.editMark == mk.ID, a.busy, func() {
 									a.editMark, a.markDraft = mk.ID, mk.Label
-								}
-								if iconBtn("unmark-"+mk.ID, iconTrash, m.ReaderDeleteItem(mk.Label), false, a.busy) {
+								})
+								iconBtn("unmark-"+mk.ID, iconTrash, m.ReaderDeleteItem(mk.Label), false, a.busy, func() {
 									a.deleteBookmark(mk.ID)
-								}
+								})
 							})
 							if a.editMark == mk.ID {
-								ui.TextInput(c, &a.markDraft).Placeholder(m.ReaderBookmarkNamePlaceholder())
-								ui.Row(c).Gap(6).Justify(ui.End).Children(func() {
-									if ui.Button(c, m.CommonCancel()).Key("rencancel-"+mk.ID).FontSize(12).Padding(3, 8).Clicked() {
+								ui.TextInput(fieldSig(&a.markDraft)).Placeholder(m.ReaderBookmarkNamePlaceholder())
+								ui.Row().Style(style.Gap(6), style.Justify(style.End)).Children(func() {
+									ui.Button(m.CommonCancel()).Key("rencancel-"+mk.ID).Style(style.FontSize(12), style.Padding(3, 8)).OnClick(func() {
+										defer touch()
 										a.editMark = ""
-									}
-									if ui.PrimaryButton(c, m.CommonSave()).Key("rensave-"+mk.ID).Disabled(a.busy || a.markDraft == "").FontSize(12).Padding(3, 8).Clicked() {
+									})
+									ui.PrimaryButton(m.CommonSave()).Key("rensave-"+mk.ID).Disabled(a.busy || a.markDraft == "").Style(style.FontSize(12), style.Padding(3, 8)).OnClick(func() {
+										defer touch()
 										a.renameBookmark(mk.ID)
-									}
+									})
 								})
 							}
 						})
@@ -705,67 +758,76 @@ func (a *App) readerView(c *ui.Context) {
 				})
 			case "find":
 				drawer(m.ReaderFindInBook(), 296, true, nil, func() {
-					el := ui.SearchField(c, &a.bookQuery).Placeholder(m.ReaderFindPlaceholder()).Label(m.ReaderFindInBook()).WidthPercent(100)
-					if el.Submitted() && !a.busy && !a.bookSearch && strings.TrimSpace(a.bookQuery) != "" {
+					bookQuery := fieldSig(&a.bookQuery)
+					ui.SearchField(bookQuery).OnSubmit(func() {
+						defer touch()
+						a.bookQuery = bookQuery.Peek()
+						if !a.busy && !a.bookSearch && strings.TrimSpace(a.bookQuery) != "" {
+							a.searchBook()
+						}
+					}).Placeholder(m.ReaderFindPlaceholder()).Label(m.ReaderFindInBook()).Style(style.Width(style.Percent(100)))
+					ui.PrimaryButton(m.ReaderFindGo()).Key("find-go").Disabled(a.busy || a.bookSearch || strings.TrimSpace(a.bookQuery) == "").Style(style.Width(style.Percent(100)), style.FontSize(12.5), style.Padding(5, 10)).OnClick(func() {
+						defer touch()
 						a.searchBook()
-					}
-					if ui.PrimaryButton(c, m.ReaderFindGo()).Key("find-go").Disabled(a.busy || a.bookSearch || strings.TrimSpace(a.bookQuery) == "").WidthPercent(100).FontSize(12.5).Padding(5, 10).Clicked() {
-						a.searchBook()
-					}
+					})
 					if a.bookSearch {
-						ui.Text(c, m.ReaderFinding()).FontSize(12.5).TextColor(muted)
+						ui.Text(m.ReaderFinding()).Style(style.FontSize(12.5), style.TextColor(muted))
 					}
 					for i, hit := range a.bookHits {
 						h := hit
-						btn := ui.ButtonBase(c).Key(fmt.Sprintf("find-%d", i)).Disabled(a.busy).WidthPercent(100).Padding(8, 10).Background(bg).Border(1, chromeBorder).Radius(8).Row().AlignItems(ui.Start)
-						if btn.Hovered() {
-							btn.Background(controlHover)
-						}
+						btn := ui.ButtonBase().Key(fmt.Sprintf("find-%d", i)).Disabled(a.busy).Style(style.Width(style.Percent(100)), style.Padding(8, 10), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(8), style.Direction(style.Horizontal), style.Align(style.Start))
+						hoverBackground(btn, controlHover, true)
 						btn.Children(func() {
-							ui.Text(c, h.Snippet).FontSize(12).TextColor(fg).LineHeight(1.45).MaxLines(3)
+							ui.Text(h.Snippet).Style(style.FontSize(12), style.TextColor(fg), style.LineHeight(1.45), style.MaxLines(3))
 						})
-						if btn.Clicked() {
+						btn.OnClick(func() {
+							defer touch()
 							if h.CFI != "" {
 								a.jumpLocator(core.Locator{Kind: session.Book.Format, CFI: h.CFI, SpineIndex: h.Index()}, a.bookSearchQuery)
 							} else {
 								a.moveReaderSearch(h.Index(), a.bookSearchQuery)
 							}
-						}
+						})
 					}
 				})
 			case "notes":
 				drawer(m.ReaderNotes(), 304, true, nil, func() {
 					// Composer card at top.
-					ui.Column(c).Gap(8).Padding(10).Background(bg).Border(1, chromeBorder).Radius(10).Children(func() {
-						ui.TextInput(c, &a.draftNote).Placeholder(m.ReaderNotePlaceholder()).Label(m.ReaderNoteLabel()).WidthPercent(100)
-						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Column().Style(style.Gap(8), style.Padding(10), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(10)).Children(func() {
+						ui.TextInput(fieldSig(&a.draftNote)).Placeholder(m.ReaderNotePlaceholder()).Label(m.ReaderNoteLabel()).Style(style.Width(style.Percent(100)))
+						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							for _, col := range []string{"yellow", "green", "blue", "pink"} {
 								cname := col
 								selected := a.noteColor == cname || (a.noteColor == "" && cname == "yellow")
-								ring := ui.Transparent
+								ring := style.Transparent
 								if selected {
 									ring = fg.Alpha(0.7)
 								}
 								colorLabel := noteColorName(cname, m)
-								dot := ui.ButtonBase(c).Key("note-color-"+cname).Label(m.ReaderNoteColorLabel(colorLabel)).Tooltip(colorLabel).Size(20, 20).Center().Radius(999).Border(1.5, ring)
+								dot := ui.ButtonBase().Key("note-color-"+cname).Label(m.ReaderNoteColorLabel(colorLabel)).Tooltip(colorLabel).Style(style.Width(20), style.Height(20), style.Align(style.Center), style.Justify(style.Center), style.Radius(999), style.BorderWidth(1.5), style.BorderColor(ring))
 								dot.Children(func() {
-									ui.Box(c).Size(12, 12).Radius(999).Background(noteUIColor(cname))
+									ui.Box().Style(style.Width(12), style.Height(12), style.Radius(999), style.Background(noteUIColor(cname)))
 								})
-								if dot.Clicked() {
+								dot.OnClick(func() {
+									defer touch()
 									a.noteColor = cname
-								}
+								})
 							}
-							ui.Spacer(c)
-							if a.editNoteID != "" && ui.Button(c, m.CommonCancel()).Key("note-cancel").FontSize(12).Padding(3, 8).Clicked() {
-								a.editNoteID, a.draftNote, a.noteColor = "", "", ""
+							ui.Spacer()
+							if a.editNoteID != "" {
+								ui.Button(m.CommonCancel()).Key("note-cancel").Style(style.FontSize(12), style.Padding(3, 8)).OnClick(func() {
+									defer touch()
+									a.editNoteID, a.draftNote, a.noteColor = "", "", ""
+								})
 							}
 							saveLabel := m.CommonSave()
 							if a.editNoteID != "" {
 								saveLabel = m.CommonUpdate()
 							}
-							if ui.PrimaryButton(c, saveLabel).Key("save-note").Disabled(a.busy).FontSize(12).Padding(4, 11).Clicked() {
+							ui.PrimaryButton(saveLabel).Key("save-note").Disabled(a.busy).Style(style.FontSize(12), style.Padding(4, 11)).OnClick(func() {
+								defer touch()
 								a.addNote()
-							}
+							})
 						})
 					})
 
@@ -780,9 +842,10 @@ func (a *App) readerView(c *ui.Context) {
 						if a.hideAINotes {
 							label = m.ReaderNoteShowAI(aiNotes)
 						}
-						if ui.Button(c, label).Key("toggle-ai-notes").FontSize(11.5).Padding(3, 8).WidthPercent(100).Clicked() {
+						ui.Button(label).Key("toggle-ai-notes").Style(style.FontSize(11.5), style.Padding(3, 8), style.Width(style.Percent(100))).OnClick(func() {
+							defer touch()
 							a.hideAINotes = !a.hideAINotes
-						}
+						})
 					}
 					visible := 0
 					for _, note := range a.notes {
@@ -793,9 +856,9 @@ func (a *App) readerView(c *ui.Context) {
 					}
 					if visible == 0 {
 						if len(a.notes) > 0 && a.hideAINotes {
-							ui.Text(c, m.ReaderNoteAIHidden()).FontSize(12.5).TextColor(muted).Padding(6, 2)
+							ui.Text(m.ReaderNoteAIHidden()).Style(style.FontSize(12.5), style.TextColor(muted), style.Padding(6, 2))
 						} else {
-							ui.Text(c, m.ReaderNoNotes()).FontSize(12.5).TextColor(muted).Padding(6, 2)
+							ui.Text(m.ReaderNoNotes()).Style(style.FontSize(12.5), style.TextColor(muted), style.Padding(6, 2))
 						}
 					}
 					for _, note := range a.notes {
@@ -808,26 +871,27 @@ func (a *App) readerView(c *ui.Context) {
 							title = n.Text
 						}
 						title = noteSummaryTitle(title, 60, m)
-						ui.Row(c).Gap(8).AlignItems(ui.Stretch).Padding(8, 10).Background(bg).Border(1, chromeBorder).Radius(9).Children(func() {
-							ui.Box(c).Width(3).Background(noteUIColor(n.Color)).Radius(2)
-							ui.Column(c).Grow(1).Gap(4).Children(func() {
+						ui.Row().Style(style.Gap(8), style.Align(style.Stretch), style.Padding(8, 10), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(9)).Children(func() {
+							ui.Box().Style(style.Width(3), style.Background(noteUIColor(n.Color)), style.Radius(2))
+							ui.Column().Style(style.Grow(1), style.Gap(4)).Children(func() {
 								if n.Source == "ai" {
-									ui.Text(c, m.ReaderNoteAIBadge()).FontSize(10).FontWeight(600).TextColor(t.Accent)
+									ui.Text(m.ReaderNoteAIBadge()).Style(style.FontSize(10), style.FontWeight(600), style.TextColor(style.Palette.Accent))
 								}
-								jump := ui.ButtonBase(c).Key("note-" + n.ID).Disabled(a.busy).WidthPercent(100).Row()
+								jump := ui.ButtonBase().Key("note-"+n.ID).Disabled(a.busy).Style(style.Width(style.Percent(100)), style.Direction(style.Horizontal))
 								jump.Children(func() {
-									ui.Text(c, title).FontSize(12.5).TextColor(fg).LineHeight(1.45)
+									ui.Text(title).Style(style.FontSize(12.5), style.TextColor(fg), style.LineHeight(1.45))
 								})
-								if jump.Clicked() {
+								jump.OnClick(func() {
+									defer touch()
 									a.jumpLocator(n.Locator, "")
-								}
-								ui.Row(c).Gap(2).Justify(ui.End).Children(func() {
-									if iconBtn("ednote-"+n.ID, iconEdit, m.ReaderNoteEdit(), false, a.busy) {
+								})
+								ui.Row().Style(style.Gap(2), style.Justify(style.End)).Children(func() {
+									iconBtn("ednote-"+n.ID, iconEdit, m.ReaderNoteEdit(), false, a.busy, func() {
 										a.editNoteID, a.draftNote, a.noteColor = n.ID, n.Note, n.Color
-									}
-									if iconBtn("unnote-"+n.ID, iconTrash, m.ReaderNoteDelete(), false, a.busy) {
+									})
+									iconBtn("unnote-"+n.ID, iconTrash, m.ReaderNoteDelete(), false, a.busy, func() {
 										a.deleteNote(n.ID)
-									}
+									})
 								})
 							})
 						})
@@ -836,98 +900,99 @@ func (a *App) readerView(c *ui.Context) {
 			}
 
 			// Seamless edge-to-edge reading page canvas.
-			a.nativePageView(c)
+			a.nativePageView()
 
 			// Right-hand AI reading assistant inspector.
 			if a.panel == "ai" {
-				ui.Box(c).Width(1).FillHeight().Background(chromeBorder)
-				ui.Column(c).Width(340).FillHeight().Shrink(0).Background(barBg).Children(func() {
-					ui.Row(c).Padding(11, 14).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, iconAI).Size(14, 14).TextColor(t.Accent)
-						ui.Text(c, m.ReaderAITitle()).FontSize(13).FontWeight(600).TextColor(fg).Grow(1)
-						if iconBtn("ai-new", iconPlus, m.ReaderAINewChat(), false, a.busy || a.aiBusy) {
+				ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(chromeBorder))
+				ui.Column().Style(style.Width(340), style.Height(style.Fill), style.NoShrink(true), style.Background(barBg)).Children(func() {
+					ui.Row().Style(style.Padding(11, 14), style.Gap(6), style.Align(style.Center)).Children(func() {
+						ui.Icon(iconAI).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Accent))
+						ui.Text(m.ReaderAITitle()).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(fg), style.Grow(1))
+						iconBtn("ai-new", iconPlus, m.ReaderAINewChat(), false, a.busy || a.aiBusy, func() {
 							a.newChat()
-						}
-						if iconBtn("panel-close-ai", iconClose, m.ReaderAIClose(), false, false) {
+						})
+						iconBtn("panel-close-ai", iconClose, m.ReaderAIClose(), false, false, func() {
 							a.panel = ""
-						}
+						})
 					})
-					ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
+					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 
 					if len(a.convos) > 1 {
-						ui.ScrollHorizontal(c).Shrink(0).Children(func() {
-							ui.Row(c).Gap(6).Padding(8, 12, 4, 12).Children(func() {
+						ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.NoShrink(true)).Children(func() {
+							ui.Row().Style(style.Gap(6), style.Padding(8, 12, 4, 12)).Children(func() {
 								for _, conv := range a.convos {
 									cv := conv
 									active := cv.ID == a.convID
-									btn := ui.ButtonBase(c).Key("conv-"+cv.ID).Disabled(a.busy || a.aiBusy).Padding(3, 9).Radius(999)
+									btn := ui.ButtonBase().Key("conv-"+cv.ID).Disabled(a.busy || a.aiBusy).Style(style.Padding(3, 9), style.Radius(999))
 									if active {
-										btn.Background(t.Accent.Alpha(0.16))
+										btn.Style(style.Background(style.Palette.Accent.Alpha(0.16)))
 									} else {
-										btn.Background(controlHover)
+										btn.Style(style.Background(controlHover))
 									}
 									btn.Children(func() {
 										cCol := muted
 										if active {
-											cCol = t.Accent
+											cCol = style.Palette.Accent
 										}
-										ui.Text(c, truncateLabel(cv.Title, 10)).FontSize(11.5).FontWeight(500).TextColor(cCol).SingleLine()
+										ui.Text(truncateLabel(cv.Title, 10)).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(cCol), style.SingleLine(true))
 									})
-									if btn.Clicked() {
+									btn.OnClick(func() {
+										defer touch()
 										a.selectChat(cv.ID)
-									}
+									})
 								}
 							})
 						})
 					}
 
-					ui.Row(c).Gap(6).Padding(10, 12, 6, 12).Children(func() {
+					ui.Row().Style(style.Gap(6), style.Padding(10, 12, 6, 12)).Children(func() {
 						quickBtn := func(key, label string, onClick func()) {
-							btn := ui.ButtonBase(c).Key(key).Disabled(a.busy || a.aiBusy).Grow(1).Center().Padding(5, 8).Background(bg).Border(1, chromeBorder).Radius(7)
-							if btn.Hovered() && !a.busy && !a.aiBusy {
-								btn.Background(controlHover)
-							}
+							btn := ui.ButtonBase().Key(key).Disabled(a.busy || a.aiBusy).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(5, 8), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(7))
+							hoverBackground(btn, controlHover, !a.busy && !a.aiBusy)
 							btn.Children(func() {
-								ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg)
+								ui.Text(label).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg))
 							})
-							if btn.Clicked() {
+							btn.OnClick(func() {
+								defer touch()
 								onClick()
-							}
+							})
 						}
 						quickBtn("ai-summary", m.ReaderAISummarize(unitLong), a.summarizeSection)
 						quickBtn("ai-note", m.ReaderAISaveAsNote(), a.summarizeToNote)
 					})
 
-					ui.Scroll(c).Grow(1).Children(func() {
-						ui.Column(c).Gap(10).Padding(8, 12, 12, 12).Children(func() {
+					ui.ScrollView().Style(style.Grow(1)).Children(func() {
+						ui.Column().Style(style.Gap(10), style.Padding(8, 12, 12, 12)).Children(func() {
 							if len(a.chat) == 0 && !a.aiBusy && a.aiLive == "" {
-								ui.Column(c).Padding(16, 8).Gap(6).Center().Children(func() {
-									ui.Icon(c, iconAI).Size(22, 22).TextColor(muted)
-									ui.Text(c, m.ReaderAIEmptyTitle()).FontSize(12.5).FontWeight(500).TextColor(fg)
-									ui.Text(c, m.ReaderAIEmptySub()).FontSize(11.5).TextColor(muted)
+								ui.Column().Style(style.Padding(16, 8), style.Gap(6), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+									ui.Icon(iconAI).Style(style.Width(22), style.Height(22), style.TextColor(muted))
+									ui.Text(m.ReaderAIEmptyTitle()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(fg))
+									ui.Text(m.ReaderAIEmptySub()).Style(style.FontSize(11.5), style.TextColor(muted))
 								})
 							}
 							for _, msg := range a.chat {
 								chatMsg := msg
 								if chatMsg.Role == "user" {
-									ui.Row(c).Justify(ui.End).Children(func() {
-										ui.Box(c).MaxWidth(260).Padding(8, 12).Background(t.Accent.Alpha(0.14)).Radius(12, 12, 3, 12).Children(func() {
-											ui.Text(c, chatMsg.Content).FontSize(12.5).TextColor(fg).LineHeight(1.45)
+									ui.Row().Style(style.Justify(style.End)).Children(func() {
+										ui.Box().Style(style.MaxWidth(260), style.Padding(8, 12), style.Background(style.Palette.Accent.Alpha(0.14)), style.Radius(12, 12, 3, 12)).Children(func() {
+											ui.Text(chatMsg.Content).Style(style.FontSize(12.5), style.TextColor(fg), style.LineHeight(1.45))
 										})
 									})
 									continue
 								}
-								ui.Column(c).Gap(6).Padding(10, 12).Background(bg).Border(1, chromeBorder).Radius(12, 12, 12, 3).Children(func() {
-									ui.Text(c, chatMsg.Content).FontSize(12.5).TextColor(fg).LineHeight(1.5)
+								ui.Column().Style(style.Gap(6), style.Padding(10, 12), style.Background(bg), style.BorderWidth(1), style.BorderColor(chromeBorder), style.Radius(12, 12, 12, 3)).Children(func() {
+									ui.Text(chatMsg.Content).Style(style.FontSize(12.5), style.TextColor(fg), style.LineHeight(1.5))
 									if len(chatMsg.Citations) > 0 {
-										ui.Row(c).Gap(5).Wrap().Children(func() {
+										ui.Row().Style(style.Gap(5), style.Wrap(true)).Children(func() {
 											for i, cite := range chatMsg.Citations {
 												ct := cite
 												label := ct.Title
 												if label == "" {
 													label = m.ReaderAIExcerpt(ct.ChunkID)
 												}
-												if ui.Button(c, "↗ "+truncateLabel(label, 14)).Key(fmt.Sprintf("cite-%s-%d", chatMsg.ID, i)).Disabled(a.busy).FontSize(11).Padding(2, 7).Radius(999).Clicked() {
+												ui.Button("↗ "+truncateLabel(label, 14)).Key(fmt.Sprintf("cite-%s-%d", chatMsg.ID, i)).Disabled(a.busy).Style(style.FontSize(11), style.Padding(2, 7), style.Radius(999)).OnClick(func() {
+													defer touch()
 													if index, convErr := strconv.Atoi(ct.ChunkID); convErr == nil {
 														if ct.CFI != "" {
 															a.jumpLocator(core.Locator{Kind: "epub", CFI: ct.CFI, SpineIndex: index}, "")
@@ -935,32 +1000,37 @@ func (a *App) readerView(c *ui.Context) {
 															a.moveReader(index)
 														}
 													}
-												}
+												})
 											}
 										})
 									}
 								})
 							}
 							if a.aiLive != "" {
-								ui.Box(c).Padding(10, 12).Background(bg).Border(1, t.Accent.Alpha(0.35)).Radius(12, 12, 12, 3).Children(func() {
-									ui.Text(c, a.aiLive).FontSize(12.5).TextColor(fg).LineHeight(1.5)
+								ui.Box().Style(style.Padding(10, 12), style.Background(bg), style.BorderWidth(1), style.BorderColor(style.Palette.Accent.Alpha(0.35)), style.Radius(12, 12, 12, 3)).Children(func() {
+									ui.Text(a.aiLive).Style(style.FontSize(12.5), style.TextColor(fg), style.LineHeight(1.5))
 								})
 							} else if a.aiBusy {
-								ui.Text(c, m.ReaderAIThinking()).FontSize(12).TextColor(muted).Padding(4, 2)
+								ui.Text(m.ReaderAIThinking()).Style(style.FontSize(12), style.TextColor(muted), style.Padding(4, 2))
 							}
 						})
 					})
 
 					// Pinned bottom prompt composer.
-					ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
-					ui.Row(c).Gap(8).Padding(10, 12).AlignItems(ui.Center).Children(func() {
-						qEl := ui.TextInput(c, &a.aiQuestion).Placeholder(m.ReaderAIPlaceholder(unitLong)).Label(m.ReaderAIAskLabel()).Grow(1)
-						if qEl.Submitted() && !a.busy && !a.aiBusy && strings.TrimSpace(a.aiQuestion) != "" {
+					ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
+					ui.Row().Style(style.Gap(8), style.Padding(10, 12), style.Align(style.Center)).Children(func() {
+						aiQuestion := fieldSig(&a.aiQuestion)
+						ui.TextInput(aiQuestion).OnSubmit(func() {
+							defer touch()
+							a.aiQuestion = aiQuestion.Peek()
+							if !a.busy && !a.aiBusy && strings.TrimSpace(a.aiQuestion) != "" {
+								a.askAI()
+							}
+						}).Placeholder(m.ReaderAIPlaceholder(unitLong)).Label(m.ReaderAIAskLabel()).Style(style.Grow(1))
+						ui.PrimaryButton(m.ReaderAIAsk()).Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").Style(style.FontSize(12.5), style.Padding(5, 11), style.Radius(7)).OnClick(func() {
+							defer touch()
 							a.askAI()
-						}
-						if ui.PrimaryButton(c, m.ReaderAIAsk()).Key("ai-ask").Disabled(a.busy || a.aiBusy || strings.TrimSpace(a.aiQuestion) == "").FontSize(12.5).Padding(5, 11).Radius(7).Clicked() {
-							a.askAI()
-						}
+						})
 					})
 				})
 			}
@@ -968,66 +1038,68 @@ func (a *App) readerView(c *ui.Context) {
 
 		// Read-aloud media overlay transport.
 		if ra := a.readAloud; ra != nil {
-			ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
+			ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 			cur, _ := ra.Current()
 			progress := m.ReaderReadAloudProgress(ra.Index()+1, ra.Len())
-			ui.Row(c).Height(40).Shrink(0).Background(barBg).Padding(0, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-				prevBtn := ui.ButtonBase(c).Key("readaloud-prev").Label(m.ReaderReadAloudPrev()).Tooltip(m.ReaderReadAloudPrev()).Size(28, 28).Center().Radius(7)
-				if prevBtn.Hovered() {
-					prevBtn.Background(controlHover)
-				}
-				prevBtn.Children(func() { ui.Icon(c, iconChevronLeft).Size(14, 14).TextColor(fg) })
-				if prevBtn.Clicked() {
+			ui.Row().Style(style.Height(40), style.NoShrink(true), style.Background(barBg), style.Padding(0, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
+				prevBtn := ui.ButtonBase().Key("readaloud-prev").Label(m.ReaderReadAloudPrev()).Tooltip(m.ReaderReadAloudPrev()).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
+				hoverBackground(prevBtn, controlHover, true)
+				prevBtn.Children(func() {
+					ui.Icon(iconChevronLeft).Style(style.Width(14), style.Height(14), style.TextColor(fg))
+				})
+				prevBtn.OnClick(func() {
+					defer touch()
 					ra.Prev()
 					if ra.Err() != nil {
 						a.status = m.ReaderReadAloudFailed(ra.Err().Error())
 					}
-				}
+				})
 				playLabel := m.MediaPlay()
 				if ra.IsPlaying() {
 					playLabel = m.MediaPause()
 				}
-				playBtn := ui.ButtonBase(c).Key("readaloud-toggle").Label(playLabel).Tooltip(playLabel).Size(30, 28).Center().Radius(7).Background(t.Accent.Alpha(0.14))
+				playBtn := ui.ButtonBase().Key("readaloud-toggle").Label(playLabel).Tooltip(playLabel).Style(style.Width(30), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7), style.Background(style.Palette.Accent.Alpha(0.14)))
 				playBtn.Children(func() {
 					glyph := "▶"
 					if ra.IsPlaying() {
 						glyph = "⏸"
 					}
-					ui.Text(c, glyph).FontSize(12.5).FontWeight(600).TextColor(t.Accent)
+					ui.Text(glyph).Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(style.Palette.Accent))
 				})
-				if playBtn.Clicked() {
+				playBtn.OnClick(func() {
+					defer touch()
 					if err := ra.Toggle(); err != nil {
 						a.status = m.ReaderReadAloudFailed(err.Error())
 					}
-				}
-				nextBtn := ui.ButtonBase(c).Key("readaloud-next").Label(m.ReaderReadAloudNext()).Tooltip(m.ReaderReadAloudNext()).Size(28, 28).Center().Radius(7)
-				if nextBtn.Hovered() {
-					nextBtn.Background(controlHover)
-				}
-				nextBtn.Children(func() { ui.Icon(c, iconChevronRight).Size(14, 14).TextColor(fg) })
-				if nextBtn.Clicked() {
-					ra.Next()
-				}
-				ui.Text(c, progress).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
-				if cur.Segment.Fragment != "" {
-					ui.Text(c, cur.Segment.Fragment).FontSize(11.5).TextColor(muted).SingleLine()
-				}
-				ui.Spacer(c)
-				exitBtn := ui.ButtonBase(c).Key("readaloud-close").Label(m.ReaderReadAloudExit()).Tooltip(m.ReaderReadAloudExit()).Padding(4, 9).Radius(7)
-				if exitBtn.Hovered() {
-					exitBtn.Background(controlHover)
-				}
-				exitBtn.Children(func() {
-					ui.Text(c, m.ReaderReadAloudExit()).FontSize(12).TextColor(muted)
 				})
-				if exitBtn.Clicked() {
-					a.stopReadAloud()
+				nextBtn := ui.ButtonBase().Key("readaloud-next").Label(m.ReaderReadAloudNext()).Tooltip(m.ReaderReadAloudNext()).Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(7))
+				hoverBackground(nextBtn, controlHover, true)
+				nextBtn.Children(func() {
+					ui.Icon(iconChevronRight).Style(style.Width(14), style.Height(14), style.TextColor(fg))
+				})
+				nextBtn.OnClick(func() {
+					defer touch()
+					ra.Next()
+				})
+				ui.Text(progress).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
+				if cur.Segment.Fragment != "" {
+					ui.Text(cur.Segment.Fragment).Style(style.FontSize(11.5), style.TextColor(muted), style.SingleLine(true))
 				}
+				ui.Spacer()
+				exitBtn := ui.ButtonBase().Key("readaloud-close").Label(m.ReaderReadAloudExit()).Tooltip(m.ReaderReadAloudExit()).Style(style.Padding(4, 9), style.Radius(7))
+				hoverBackground(exitBtn, controlHover, true)
+				exitBtn.Children(func() {
+					ui.Text(m.ReaderReadAloudExit()).Style(style.FontSize(12), style.TextColor(muted))
+				})
+				exitBtn.OnClick(func() {
+					defer touch()
+					a.stopReadAloud()
+				})
 			})
 		}
 
 		// Ultra-minimal bottom scrubber bar.
-		ui.Box(c).Height(1).FillWidth().Background(chromeBorder)
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(chromeBorder))
 		posLabel := m.ReaderPosition(position+1, session.Count, unit)
 		if fixed {
 			if a.fixedPlan.Count > 1 {
@@ -1045,7 +1117,7 @@ func (a *App) readerView(c *ui.Context) {
 			}
 		}
 		rtlPages := a.pageRTL()
-		ui.Row(c).Height(42).Shrink(0).Background(barBg).Padding(0, 16).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Height(42), style.NoShrink(true), style.Background(barBg), style.Padding(0, 16), style.Gap(12), style.Align(style.Center)).Children(func() {
 			leftKey, leftLabel, leftIcon, leftPrev := "previous", m.ReaderPrevious(unit), iconChevronLeft, true
 			rightKey, rightLabel, rightIcon, rightPrev := "next", m.ReaderNext(unit), iconChevronRight, false
 			if rtlPages {
@@ -1054,14 +1126,14 @@ func (a *App) readerView(c *ui.Context) {
 				rightKey, rightLabel, rightIcon, rightPrev = "previous", m.ReaderPrevious(unit), iconChevronRight, true
 			}
 			leftDisabled := a.busy || (!leftPrev && !canNext) || (leftPrev && !canPrev)
-			if textBtn(leftKey, leftIcon, leftLabel, nil, false, leftDisabled) {
+			textBtn(leftKey, leftIcon, leftLabel, nil, false, leftDisabled, func() {
 				if leftPrev {
 					a.stepPrev(effCols)
 				} else {
 					a.stepNext(effCols)
 				}
-			}
-			ui.Row(c).Grow(1).Center().Gap(12).Children(func() {
+			})
+			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(12)).Children(func() {
 				displayPos := position
 				if rtlPages {
 					displayPos = session.Count - 1 - position
@@ -1069,27 +1141,32 @@ func (a *App) readerView(c *ui.Context) {
 				if a.sliderFor != position || a.sliderRTL != rtlPages {
 					a.sliderFor, a.sliderPos, a.sliderRTL = position, float64(displayPos), rtlPages
 				}
-				if session.Count > 1 && ui.Slider(c, &a.sliderPos, 0, float64(session.Count-1)).Width(200).Changed() {
-					target := int(a.sliderPos + 0.5)
-					if rtlPages {
-						target = session.Count - 1 - target
-					}
-					target = linearTarget(session, target, position)
-					a.moveReader(target)
+				if session.Count > 1 {
+					sliderPos := fieldSig(&a.sliderPos)
+					ui.Slider(sliderPos, 0, float64(session.Count-1)).Style(style.Width(200)).OnChange(func() {
+						defer touch()
+						a.sliderPos = sliderPos.Peek()
+						target := int(a.sliderPos + 0.5)
+						if rtlPages {
+							target = session.Count - 1 - target
+						}
+						target = linearTarget(session, target, position)
+						a.moveReader(target)
+					})
 				}
-				ui.Text(c, posLabel).FontSize(12).TextColor(muted)
+				ui.Text(posLabel).Style(style.FontSize(12), style.TextColor(muted))
 			})
 			if a.status != "" {
-				ui.Text(c, a.status).FontSize(11.5).TextColor(muted).SingleLine()
+				ui.Text(a.status).Style(style.FontSize(11.5), style.TextColor(muted), style.SingleLine(true))
 			}
 			rightDisabled := a.busy || (!rightPrev && !canNext) || (rightPrev && !canPrev)
-			if textBtn(rightKey, nil, rightLabel, rightIcon, false, rightDisabled) {
+			textBtn(rightKey, nil, rightLabel, rightIcon, false, rightDisabled, func() {
 				if rightPrev {
 					a.stepPrev(effCols)
 				} else {
 					a.stepNext(effCols)
 				}
-			}
+			})
 		})
 	})
 }
@@ -1106,12 +1183,14 @@ func (a *App) openBookAt(id string, index int) {
 		defer a.jobs.Done()
 		if book, bookErr := a.storage.Book(a.ctx, id); bookErr == nil && book.Path == "" {
 			a.window.Update(func() {
+				defer touch()
 				if a.ctx.Err() == nil {
 					a.status = a.bgm().StatusDownloadingBook(book.Title)
 				}
 			})
 			if err := a.library.Download(a.ctx, a.syncClient(), id); err != nil {
 				a.window.Update(func() {
+					defer touch()
 					if a.ctx.Err() == nil {
 						a.busy = false
 						a.status = a.bgm().StatusDownloadFailed(err.Error())
@@ -1167,6 +1246,7 @@ func (a *App) openBookAt(id string, index int) {
 			}
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil {
 				return
 			}
@@ -1177,7 +1257,7 @@ func (a *App) openBookAt(id string, index int) {
 			}
 			a.active.Store(session)
 			a.landAtEnd = false
-			a.readerScroll = ui.ScrollState{}
+			resetReaderScroll()
 			a.readerHistory = nil
 			a.pendingNav = nil
 			a.hasLandBlock = false
@@ -1195,7 +1275,7 @@ func (a *App) openBookAt(id string, index int) {
 				a.pendingLandBlock, a.pendingLandOffset = restoreBlock, restoreOffset
 				a.hasLandBlock = true
 				a.hasPendingScroll = false
-				a.readerScroll.Y = 0
+				setReaderScrollY(0)
 				a.setAnchor(restoreBlock, restoreOffset)
 			} else {
 				a.setAnchor(0, 0)
@@ -1348,6 +1428,7 @@ func (a *App) moveReaderTarget(index, block, offset int, hasBlock, landAtEnd boo
 			pages, pageErr = loadSpreadPages(session, index, a.columns)
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1367,7 +1448,7 @@ func (a *App) moveReaderTarget(index, block, offset int, hasBlock, landAtEnd boo
 				}
 			} else {
 				a.landAtEnd = landAtEnd
-				a.readerScroll = ui.ScrollState{}
+				resetReaderScroll()
 				a.hasLandBlock = false
 				a.retryLandBlock = 0
 				a.hasPendingSpread = false
@@ -1470,6 +1551,7 @@ func (a *App) addBookmark() {
 		}
 		marks, loadErr := a.storage.Bookmarks(a.ctx, session.Book.ID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1502,6 +1584,7 @@ func (a *App) deleteBookmark(id string) {
 		}
 		marks, loadErr := a.storage.Bookmarks(a.ctx, session.Book.ID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1535,6 +1618,7 @@ func (a *App) searchBook() {
 			}
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1612,6 +1696,7 @@ func (a *App) summarizeToNote() {
 			}
 		}
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1708,6 +1793,7 @@ func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
 				text := a.streamText
 				a.streamMu.Unlock()
 				a.window.Update(func() {
+					defer touch()
 					if a.ctx.Err() != nil || a.reader != session {
 						return
 					}
@@ -1723,6 +1809,7 @@ func (a *App) askAIWith(question, title string, currentOnly, clearDraft bool) {
 		}
 		chat, _ := a.storage.Messages(a.ctx, convID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1785,6 +1872,7 @@ func (a *App) retrieveContext(bookID, chunkID, question string, cfg ai.Config) (
 	}
 	if len(missing) > 0 {
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() == nil {
 				a.status = a.bgm().StatusEmbeddingIndex(len(missing))
 			}
@@ -1875,6 +1963,7 @@ func (a *App) addNote() {
 		}
 		notes, loadErr := a.storage.Annotations(a.ctx, session.Book.ID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1907,6 +1996,7 @@ func (a *App) deleteNote(id string) {
 		}
 		notes, loadErr := a.storage.Annotations(a.ctx, session.Book.ID)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -1941,6 +2031,7 @@ func (a *App) exportNotes() {
 			err = os.WriteFile(path, []byte(data), 0o600)
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusExportFailed(err.Error())
@@ -1974,16 +2065,16 @@ func noteColorName(color string, m locales.Messages) string {
 	return m.ReaderNoteColorYellow()
 }
 
-func noteUIColor(color string) ui.Color {
+func noteUIColor(color string) style.Color {
 	switch color {
 	case "green":
-		return ui.Hex("#34c759")
+		return style.Hex("#34c759")
 	case "blue":
-		return ui.Hex("#0a84ff")
+		return style.Hex("#0a84ff")
 	case "pink":
-		return ui.Hex("#ff375f")
+		return style.Hex("#ff375f")
 	}
-	return ui.Hex("#f5b82e")
+	return style.Hex("#f5b82e")
 }
 
 var themeOrder = []string{"", "light", "dark", "sepia", "eink"}
@@ -2243,7 +2334,7 @@ func (a *App) closeBook() {
 	a.landAtEnd = false
 	a.pageCache = pagePaginationCache{}
 	a.blockImages = nil
-	a.readerScroll = ui.ScrollState{}
+	resetReaderScroll()
 	a.readerHistory = nil
 	a.pendingNav = nil
 	a.hasLandBlock = false
@@ -2294,6 +2385,7 @@ func (a *App) releaseSession(session *render.Session) {
 		defer a.jobs.Done()
 		err := session.Close()
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if a.status == "" {
 				a.status = a.bgm().StatusReturnedToShelf()
@@ -2320,6 +2412,7 @@ func (a *App) renameBookmark(id string) {
 			a.kickSync()
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusShelfRenameFailed(err.Error())
@@ -2349,6 +2442,7 @@ func (a *App) newChat() {
 		title := a.bgm().ReaderAINewChatTitle(time.Now().Format("15:04"))
 		conv, err := a.storage.CreateConversation(a.ctx, session.Book.ID, title)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusChatCreateFailed(err.Error())
@@ -2379,6 +2473,7 @@ func (a *App) selectChat(id string) {
 		defer a.jobs.Done()
 		msgs, err := a.storage.Messages(a.ctx, id)
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusChatLoadFailed(err.Error())
@@ -2474,6 +2569,7 @@ func (a *App) reloadNativePage() {
 		defer a.jobs.Done()
 		pages, err := loadSpreadPages(session, start, cols)
 		a.window.Update(func() {
+			defer touch()
 			if a.ctx.Err() != nil || a.reader != session {
 				return
 			}
@@ -2608,6 +2704,7 @@ func (a *App) deleteChat(id string) {
 			convs, _ = a.storage.Conversations(a.ctx, session.Book.ID)
 		}
 		a.window.Update(func() {
+			defer touch()
 			a.busy = false
 			if err != nil {
 				a.status = a.bgm().StatusChatDeleteFailed(err.Error())

@@ -146,8 +146,8 @@ func TestDesktopFixedLayout(t *testing.T) {
 		if id == "" {
 			t.Fatalf("missing imported book %q in %v", item.title, byTitle)
 		}
-		run("wait", "key="+id)
-		run("press", "key="+id, "--settle")
+		run("wait", "key=open-"+id)
+		run("press", "key=open-"+id, "--settle")
 		run("wait", "--text", "阅读视图已加载")
 		if item.waitText != "" {
 			run("wait", "--text", item.waitText)

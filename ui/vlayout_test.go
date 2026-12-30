@@ -7,6 +7,7 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/internal/render"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,9 +18,9 @@ func testVerticalConfig(height, width float32) verticalConfig {
 		Leading:      1.6,
 		ColumnHeight: height,
 		PageWidth:    width,
-		Fg:           ui.Hex("#1d1d1f"),
-		Muted:        ui.Hex("#76767a"),
-		Accent:       ui.Hex("#0a84ff"),
+		Fg:           s.Hex("#1d1d1f"),
+		Muted:        s.Hex("#76767a"),
+		Accent:       s.Hex("#0a84ff"),
 	}
 }
 
@@ -170,8 +171,8 @@ func TestVerticalViewRendersWithoutPanic(t *testing.T) {
 		},
 	}
 	a := &App{reader: &render.Session{Book: core.Book{ID: "v", Title: "竖排", Format: "epub"}, Count: 1}, page: *page, theme: "light", font: "serif", scale: 1, fontSize: 18, columns: 1, leading: 1.85, status: "阅读视图已加载"}
-	tt := ui.NewTester(a.view, 1100, 760)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(a.view) }, 1100, 760)
+	frame(tt)
 	if a.spreadTotal < 1 {
 		t.Fatalf("vertical spread total = %d", a.spreadTotal)
 	}
@@ -189,18 +190,18 @@ func TestVerticalPaginationNavigation(t *testing.T) {
 	}
 	session := &render.Session{Book: core.Book{ID: "vnav", Title: "竖排翻页", Format: "epub"}, Count: 1}
 	a := &App{reader: session, page: page, theme: "light", font: "serif", scale: 1, fontSize: 18, columns: 1, leading: 1.85, status: "阅读视图已加载"}
-	tt := ui.NewTester(a.view, 700, 360)
-	tt.Frame()
+	tt := ui.NewTester(func() { reactive(a.view) }, 700, 360)
+	frame(tt)
 	if a.spreadTotal < 2 {
 		t.Fatalf("expected multiple vertical pages, spreadTotal=%d pages=%d", a.spreadTotal, len(a.verticalCache.layout.Pages))
 	}
 	tt.Key(0, ui.KeyLeft)
-	tt.Frame()
+	frame(tt)
 	if a.spreadIdx != 1 {
 		t.Fatalf("RTL Left key on vertical book spreadIdx = %d, want 1", a.spreadIdx)
 	}
 	tt.Key(0, ui.KeyRight)
-	tt.Frame()
+	frame(tt)
 	if a.spreadIdx != 0 {
 		t.Fatalf("RTL Right key on vertical book spreadIdx = %d, want 0", a.spreadIdx)
 	}

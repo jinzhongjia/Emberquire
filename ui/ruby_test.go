@@ -6,12 +6,13 @@ import (
 
 	"emberquire/internal/core"
 	"emberquire/internal/render"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestRubyHorizontalReservesAnnotationSpace(t *testing.T) {
-	fg := ui.Hex("#1d1d1f")
-	accent := ui.Hex("#0a84ff")
+	fg := s.Hex("#1d1d1f")
+	accent := s.Hex("#0a84ff")
 	plain := render.NativeBlock{
 		Kind: "paragraph", Text: "漢字",
 		Spans: []render.NativeSpan{{Text: "漢字"}},
@@ -25,18 +26,26 @@ func TestRubyHorizontalReservesAnnotationSpace(t *testing.T) {
 	}
 	plainLayout, _, _, _ := shapeBlock(plain, false, nativeFontFamily("serif"), 18, 1.2, 400, fg, accent)
 	rubyLayout, _, _, _ := shapeBlock(ruby, false, nativeFontFamily("serif"), 18, 1.2, 400, fg, accent)
-	_, plainH := plainLayout.Size()
-	_, rubyH := rubyLayout.Size()
+	plainH := plainLayout.Height
+	rubyH := rubyLayout.Height
 	if rubyH <= plainH+6 {
 		t.Fatalf("ruby line height %.1f does not reserve annotation space over plain %.1f", rubyH, plainH)
 	}
-	objs := rubyLayout.Objects()
+	type objBox struct{ W, H float32 }
+	var objs []objBox
+	for _, ln := range rubyLayout.Lines {
+		for _, g := range ln.Glyphs {
+			if g.Object {
+				objs = append(objs, objBox{g.Advance, ln.Ascent + ln.Descent})
+			}
+		}
+	}
 	if len(objs) != 2 {
 		t.Fatalf("ruby inline objects = %+v, want 2", objs)
 	}
 	for _, o := range objs {
-		if o.Rect.H < 25 || o.Rect.W < 18 {
-			t.Fatalf("ruby object box too small: %+v", o.Rect)
+		if o.H < 25 || o.W < 18 {
+			t.Fatalf("ruby object box too small: %+v", o)
 		}
 	}
 	// Multiple rt layers reserve more height than a single annotation.
@@ -45,7 +54,7 @@ func TestRubyHorizontalReservesAnnotationSpace(t *testing.T) {
 		Spans: []render.NativeSpan{{Text: "日", Ruby: []string{"にち", "ひ"}}},
 	}
 	multiLayout, _, _, _ := shapeBlock(multi, false, nativeFontFamily("serif"), 18, 1.2, 400, fg, accent)
-	_, multiH := multiLayout.Size()
+	multiH := multiLayout.Height
 	if multiH <= plainH+18 {
 		t.Fatalf("multiple rt line height %.1f lacks stacked annotation space", multiH)
 	}
@@ -57,11 +66,11 @@ func TestRubyDrawObjectsPaintsBaseAndNotes(t *testing.T) {
 		Spans: []render.NativeSpan{{Text: "漢", Ruby: []string{"かん"}}},
 	}
 	app := &App{theme: "light", font: "serif", scale: 1, fontSize: 22, columns: 1, leading: 1.85}
-	tt := ui.NewTester(func(c *ui.Context) {
-		el := app.renderBlockTextFor(c, block, nativeFontFamily("serif"), 22, 1.85, ui.Hex("#1d1d1f"), ui.Hex("#0a84ff"), false, false)
+	tt := ui.NewTester(func() {
+		el := app.renderBlockTextFor(block, nativeFontFamily("serif"), 22, 1.85, s.Hex("#1d1d1f"), s.Hex("#0a84ff"), false, false)
 		_ = el
 	}, 600, 260)
-	tt.Frame()
+	frame(tt)
 	if tt.Image() == nil {
 		t.Fatal("ruby view produced no frame")
 	}
@@ -69,7 +78,7 @@ func TestRubyDrawObjectsPaintsBaseAndNotes(t *testing.T) {
 
 func TestRubyParsingInReaderBlocks(t *testing.T) {
 	block := render.NativeBlock{Kind: "paragraph", Text: "漢", Spans: []render.NativeSpan{{Text: "漢", Ruby: []string{"かん"}}}}
-	spans, rubyMap := buildUISpansWithFamily(block, nativeFontFamily("serif"), 18, ui.Hex("#1d1d1f"), ui.Hex("#0a84ff"), false, true)
+	spans, rubyMap := buildUISpansWithFamily(block, nativeFontFamily("serif"), 18, s.Hex("#1d1d1f"), s.Hex("#0a84ff"), false, true)
 	if len(spans) != 1 || len(rubyMap) != 1 || spans[0].ObjectWidth <= 0 || spans[0].ObjectHeight <= 0 {
 		t.Fatalf("ruby object spans = %+v map=%+v", spans, rubyMap)
 	}
@@ -80,7 +89,7 @@ func TestRubyParsingInReaderBlocks(t *testing.T) {
 	mixed := render.NativeBlock{Kind: "paragraph", Text: "A漢", Spans: []render.NativeSpan{
 		{Text: "A"}, {Text: "漢", Ruby: []string{"かん"}},
 	}}
-	spans, rubyMap = buildUISpansWithFamily(mixed, nativeFontFamily("serif"), 18, ui.Hex("#1d1d1f"), ui.Hex("#0a84ff"), false, true)
+	spans, rubyMap = buildUISpansWithFamily(mixed, nativeFontFamily("serif"), 18, s.Hex("#1d1d1f"), s.Hex("#0a84ff"), false, true)
 	if len(spans) != 2 || !strings.HasSuffix(spans[1].Text, "\uFFFC") {
 		t.Fatalf("mixed spans = %+v", spans)
 	}

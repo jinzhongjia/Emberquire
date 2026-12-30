@@ -15,6 +15,7 @@ import (
 	"emberquire/internal/render"
 	"emberquire/internal/store"
 	"emberquire/internal/testutil"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -189,9 +190,9 @@ type fakeVideoHandle struct {
 	err          error
 }
 
-func (v *fakeVideoHandle) Element(c *ui.Context, w, h float32) ui.Element {
+func (v *fakeVideoHandle) Element(w, h float32) ui.Element {
 	v.elementCalls++
-	return ui.Box(c).Size(w, h).Label("视频画面")
+	return ui.Box().Style(s.Width(w), s.Height(h)).Label("视频画面")
 }
 func (v *fakeVideoHandle) Play() {
 	v.playing = true
@@ -245,7 +246,7 @@ func findMediaStateTitle(app *App, title string) *mediaBlockState {
 }
 
 func clickAccessInfo(tt *ui.Tester, info ui.AccessInfo) {
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 }
 
 func decodeZipEntry(t *testing.T, data []byte, name string) []byte {
