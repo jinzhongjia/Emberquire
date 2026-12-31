@@ -1,0 +1,11 @@
+{
+  "name": "Emberquire",
+  "id": "com.example.emberquire",
+  "version": "1.0.0",
+  "build": 1,
+  "dependencies": {
+    "emberquire-native": {
+      "path": "ext/emberquire-native"
+    }
+  }
+}

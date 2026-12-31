@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "emberquire-native",
+      "version": "0.1.0",
+      "path": "ext/emberquire-native",
+      "module": "emberquire-native"
+    }
+  ]
+}
