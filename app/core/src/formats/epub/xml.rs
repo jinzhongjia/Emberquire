@@ -108,22 +108,25 @@ fn split_name(s: &str) -> Option<Name> {
     }
 }
 
+/// Go `encoding/xml.procInst`: byte-oriented on purpose, so a multi-byte
+/// UTF-8 character in the pseudo-instruction can never split a `str` slice.
 fn proc_inst(param: &str, s: &str) -> String {
     let param = format!("{param}=");
     let lenp = param.len();
+    let pb = param.as_bytes();
+    let sb = s.as_bytes();
     let mut i = 0usize;
     let mut sep = 0u8;
-    let sb = s.as_bytes();
-    while i < s.len() {
-        let sub = &s[i..];
-        let Some(k) = sub.find(&param) else {
+    while i < sb.len() {
+        let sub = &sb[i..];
+        let Some(k) = sub.windows(pb.len()).position(|w| w == pb) else {
             return String::new();
         };
         if lenp + k >= sub.len() {
             return String::new();
         }
         i += lenp + k + 1;
-        let c = sub.as_bytes()[lenp + k];
+        let c = sub[lenp + k];
         if c == b'\'' || c == b'"' {
             sep = c;
             break;
@@ -844,5 +847,26 @@ mod tests {
     fn depth_and_tokens_limits() {
         let deep = format!("{}{}", "<x>".repeat(300), "</x>".repeat(300));
         assert!(check_xml(deep.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn non_ascii_pseudo_instruction_does_not_panic() {
+        // Byte slicing inside a multi-byte char used to panic in procInst.
+        assert_eq!(proc_inst("version", "version=\"1.0\" encoding=é"), "1.0");
+        assert_eq!(proc_inst("version", "version=é"), "");
+        assert_eq!(proc_inst("encoding", "encoding=é"), "");
+        assert!(check_xml("<?xml version=é?><a/>".as_bytes()).is_ok());
+        assert!(check_xml("<?xml encoding=é?><a/>".as_bytes()).is_ok());
+        assert!(decode_xml("<?xml version=é encoding=é?><a>x</a>".as_bytes()).unwrap().is_some());
+        let mut d = Decoder::new("<?xml version=\"1.0\" encoding=é?><a/>".as_bytes(), true);
+        let mut n = 0;
+        let mut hit_proc = false;
+        while let Ok(Some(tok)) = d.token() {
+            n += 1;
+            if matches!(tok, Token::ProcInst) {
+                hit_proc = true;
+            }
+        }
+        assert!(n > 0 && hit_proc);
     }
 }

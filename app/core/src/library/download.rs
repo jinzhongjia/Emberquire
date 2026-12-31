@@ -49,7 +49,9 @@ impl<S: BookStore> Library<S> {
         let Some(client) = client else {
             return other("sync is not configured");
         };
-        if book.hash.len() != 64 {
+        // Must be 64 ASCII hex digits: the hash is used as a path component
+        // (`books/<hh>/...`) and compared against the lowercase hex digest.
+        if book.hash.len() != 64 || !book.hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return other("book hash is not a verifiable sha256");
         }
         let body = client.download_book(&book.hash)?;

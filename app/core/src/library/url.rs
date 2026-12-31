@@ -26,9 +26,31 @@ fn unescape(s: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// Returns the decoded URL path when `raw` is a valid http(s) URL with a host.
+/// True when every `%` in `s` starts a two-hex-digit escape.
+fn escapes_valid(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let ok = b.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
+                && b.get(i + 2).is_some_and(u8::is_ascii_hexdigit);
+            if !ok {
+                return false;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    true
+}
+
+/// Returns the decoded URL path when `raw` is a valid http(s) URL with a host
+/// (mirrors the parts of Go `url.Parse` that `ImportURL` observes: control
+/// characters, whitespace in the authority, and bad escapes in path/fragment
+/// are rejected; spaces in the path and raw query strings are accepted).
 pub(crate) fn parse_http_path(raw: &str) -> Option<String> {
-    if raw.chars().any(|c| c.is_control() || c == ' ') {
+    if raw.chars().any(|c| c.is_control()) {
         return None;
     }
     let lower = raw.to_ascii_lowercase();
@@ -41,12 +63,20 @@ pub(crate) fn parse_http_path(raw: &str) -> Option<String> {
     };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..end];
+    if authority.chars().any(char::is_whitespace) {
+        return None;
+    }
     let host = authority.rsplit('@').next().unwrap_or("");
     if host.is_empty() || host.starts_with(':') {
         return None;
     }
     let tail = &rest[end..];
     let path_end = tail.find(['?', '#']).unwrap_or(tail.len());
+    if let Some(frag) = tail.find('#').map(|i| &tail[i + 1..]) {
+        if !escapes_valid(frag) {
+            return None;
+        }
+    }
     unescape(&tail[..path_end])
 }
 

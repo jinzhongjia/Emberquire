@@ -391,6 +391,20 @@ fn download_precondition_errors() {
     assert!(lib.download(None, "01REMOTEBOOK000000000000").is_err(), "sync not configured");
     let client = SyncClient { base_url: "http://127.0.0.1:1".into(), token: String::new() };
     assert!(lib.download(Some(&client), "01REMOTEBOOK000000000000").is_err(), "unverifiable hash");
+
+    // A synced catalog row can carry any 64-byte string as hash; a multi-byte
+    // character must be rejected as an error, not panic on `&hash[..2]`.
+    let mut bad = String::from("a€");
+    bad.push_str(&"x".repeat(60));
+    assert_eq!(bad.len(), 64);
+    let bad_id = "01REMOTEBOOK0000000000BB";
+    let mut store = MockStore::default();
+    let mut b = cloud_book(&bad, "epub");
+    b.id = bad_id.into();
+    store.add_book(&b, &[]).unwrap();
+    let root2 = tempfile::tempdir().unwrap();
+    let mut lib2 = Library::new(root2.path(), store);
+    assert!(lib2.download(Some(&client), bad_id).is_err(), "non-hex hash rejected");
 }
 
 #[test]
@@ -442,6 +456,13 @@ fn url_parsing_and_content_disposition() {
     assert!(url::parse_http_path("file:///a.epub").is_none());
     assert!(url::parse_http_path("https:///a.epub").is_none());
     assert!(url::parse_http_path("https://h/%zz").is_none());
+    // Same verdicts as Go url.Parse.
+    assert_eq!(url::parse_http_path("http://host/a b.epub").as_deref(), Some("/a b.epub"));
+    assert_eq!(url::parse_http_path("http://h/a?x=1 2").as_deref(), Some("/a"));
+    assert_eq!(url::parse_http_path("http://h/a b.epub#frag").as_deref(), Some("/a b.epub"));
+    assert!(url::parse_http_path("http://ho st/a").is_none());
+    assert!(url::parse_http_path("http://h/#%zz").is_none());
+    assert!(url::parse_http_path("http://h/a b%zz.epub").is_none());
     assert_eq!(url::encode_for_request("http://h/书 a"), "http://h/%E4%B9%A6%20a");
     let f = url::content_disposition_filename;
     assert_eq!(f(r#"attachment; filename="a b.epub""#).as_deref(), Some("a b.epub"));

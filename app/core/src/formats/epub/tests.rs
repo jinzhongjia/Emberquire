@@ -394,22 +394,32 @@ fn accessibility_metadata_name_content_and_dedup() {
 #[test]
 fn text_linearizes_mathml() {
     let mut files = fixture();
+    let deep = format!("{}<mi>x</mi>{}", "<mrow>".repeat(200), "</mrow>".repeat(200));
     files.set(
         "OPS/chapters/第一章.xhtml",
-        r##"<html><body>
+        &format!(
+            r##"<html><body>
 		<p>正文 <math><mfrac><mi>a</mi><mi>b</mi></mfrac></math> 结束</p>
 		<math alttext="E=mc^2"><mrow><mi>x</mi></mrow></math>
 		<math><semantics><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">x+1</annotation></semantics></math>
+		<math><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable></math>
+		<math><mfrac><mi>a</mi></mfrac></math>
+		<math><maction><mi>a</mi><mi>b</mi></maction></math>
+		<math><semantics><mi>a</mi><mi>b</mi></semantics></math>
+		<math>{deep}</math>
 		<script>bad()</script>
-	</body></html>"##,
+	</body></html>"##
+        ),
     );
     let book = open_files(&files);
     let text = book.text("OPS/chapters/第一章.xhtml").unwrap();
-    assert!(text.contains("正文 (a)/(b) 结束"), "Text = {text:?}");
-    assert!(text.contains("E=mc^2"), "Text = {text:?}");
-    assert!(text.contains("x+1"), "Text = {text:?}");
+    // The expected string is what Go `Publication.Text` produces for the same
+    // markup (mathml.Linearize: alttext/annotation first, mtable cells joined
+    // with " | ", mfrac with one child -> "a", maction/semantics first child
+    // only, over-deep MathML falls back to plain text).
+    assert_eq!(text, "正文 (a)/(b) 结束 E=mc^2 x+1 a | b c | d a a a x", "Text = {text:?}");
     assert!(
-        !text.contains("mfrac") && !text.contains("<math") && !text.contains("bad()"),
+        !text.contains("mfrac") && !text.contains("<math") && !text.contains("bad()") && !text.contains("abcd"),
         "raw MathML or script leaked: {text:?}"
     );
 }
