@@ -561,3 +561,30 @@ fn migrations_are_idempotent_and_future_versions_rejected() {
     drop(conn);
     assert!(matches!(Store::open(&db.0), Err(Error::UnsupportedVersion(99))));
 }
+
+#[test]
+fn shelf_data_gathers_everything_the_shelf_screen_needs() {
+    let mut s = mem();
+    s.add_book(&Book { added_at: 1, ..book("b1", "h1", "A") }, &[]).unwrap();
+    s.add_book(&Book { added_at: 2, ..book("b2", "h2", "B") }, &[]).unwrap();
+    let sf = s.create_shelf("科幻").unwrap();
+    s.add_to_shelf(&sf.id, "b1").unwrap();
+    s.tag_book("b2", "新").unwrap();
+    s.save_progress("b1", &epub_loc(0, 0.5)).unwrap();
+    s.add_bookmark("b2", &epub_loc(0, 0.0), "m").unwrap();
+    s.set_synced_setting("shelf.sort", "title").unwrap();
+    let d = s.shelf_data().unwrap();
+    assert_eq!(d.books.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["b2", "b1"]);
+    assert_eq!(d.shelf_by_book["b1"], sf.id);
+    assert!(!d.shelf_by_book.contains_key("b2"));
+    assert_eq!(d.progress["b1"], 0.5);
+    assert_eq!(d.tags["b2"], ["新"]);
+    assert_eq!(d.mark_counts["b2"], [1, 0]);
+    assert_eq!((d.sort.as_str(), d.format.as_str()), ("title", ""));
+    let json = serde_json::to_value(&d).unwrap();
+    for key in ["books", "shelves", "shelfByBook", "progress", "progressAt", "markCounts", "tags", "tagNames", "sort", "format"] {
+        assert!(json.get(key).is_some(), "missing {key}");
+    }
+    assert_eq!(s.book_info("b1").unwrap().book.title, "A");
+    assert!(matches!(s.book_info("zz"), Err(Error::NotFound)));
+}

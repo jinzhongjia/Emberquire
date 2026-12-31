@@ -16,6 +16,7 @@ mod reading;
 mod remote;
 mod search;
 mod settings;
+mod shelf_view;
 mod shelves;
 mod snapshot;
 mod tags;
@@ -23,6 +24,7 @@ mod tags;
 mod tests;
 
 pub use remote::{OutboxOp, RemoteOp};
+pub use shelf_view::ShelfData;
 
 const MIGRATIONS: [&str; 12] = [
     include_str!("../../migrations/0001_init.sql"),

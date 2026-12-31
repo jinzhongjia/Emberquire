@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount } from "nsh";
 import { Window } from "nsh/desktop";
 import { Library } from "emberquire-native";
 import { Bookshelf } from "./ui/Bookshelf";
