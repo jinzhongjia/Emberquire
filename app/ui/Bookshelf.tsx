@@ -4,7 +4,7 @@ import type { Library } from "emberquire-native";
 import { type Book, filterBooks } from "./books";
 
 /** The library screen: search box, the books newest first, add / remove. */
-export function Bookshelf(props: { library: Library }) {
+export function Bookshelf(props: { library: Library; onOpen?: (book: Book) => void }) {
   const { library } = props;
   const load = (): Book[] => JSON.parse(library.booksJson());
   const books = signal<Book[]>(load());
@@ -52,6 +52,11 @@ export function Bookshelf(props: { library: Library }) {
               <Text class="text-foreground">{book().title}</Text>
               <Text class="text-muted-foreground">{book().author}</Text>
             </View>
+            {props.onOpen && book().format === "epub" && book().path ? (
+              <Button accessibilityLabel={`Open ${book().title}`} onPress={() => props.onOpen?.(book())}>
+                Open
+              </Button>
+            ) : null}
             <Button
               accessibilityLabel={`Remove ${book().title}`}
               onPress={() => {

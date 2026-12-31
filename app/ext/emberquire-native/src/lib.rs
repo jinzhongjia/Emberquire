@@ -4,12 +4,15 @@
 //! exposes it to TSX. Declarations are generated into
 //! `.nsh/types/emberquire-native.d.ts`.
 
-use emberquire_core::{Book, Store};
+mod reader;
+
+use emberquire_core::{Book, Store, render::Locator};
 use nsh_core::prelude::*;
 
 #[native_module("emberquire-native")]
 fn native(registry: &mut Registry) {
     registry.class::<Library>();
+    registry.class::<reader::Reader>();
 }
 
 /// The local library: books in the SQLite store. Rows cross to TSX as JSON
@@ -46,5 +49,19 @@ impl Library {
     /// Removes a book (synced as a delete).
     pub fn delete_book(&mut self, id: String) -> Result<(), String> {
         self.store.delete_book(&id).map_err(|e| e.to_string())
+    }
+
+    /// Saves where `book_id` is being read (a `Locator` as JSON).
+    pub fn save_progress_json(&mut self, book_id: String, locator: String) -> Result<(), String> {
+        let loc: Locator = serde_json::from_str(&locator).map_err(|e| e.to_string())?;
+        self.store.save_progress(&book_id, &loc).map_err(|e| e.to_string())
+    }
+
+    /// The saved `Locator` of `book_id` as JSON, or an empty string.
+    pub fn progress_json(&self, book_id: String) -> Result<String, String> {
+        match self.store.progress(&book_id).map_err(|e| e.to_string())? {
+            Some(l) => serde_json::to_string(&l).map_err(|e| e.to_string()),
+            None => Ok(String::new()),
+        }
     }
 }

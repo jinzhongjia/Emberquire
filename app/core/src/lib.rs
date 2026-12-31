@@ -5,6 +5,8 @@
 //! implementation shipped, so existing databases open unchanged.
 
 pub mod model;
+pub mod render;
+pub mod render_progress;
 pub mod store;
 
 pub use model::Book;
