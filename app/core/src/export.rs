@@ -13,7 +13,7 @@ use crate::store::{Result, Store};
 fn is_pdf(loc: &Locator) -> bool { loc.kind == "pdf" }
 
 fn position_text(loc: &Locator) -> String {
-    if is_pdf(loc) { format!("第 {} 页", loc.page + 1) } else { format!("第 {} 节", loc.spine_index + 1) }
+    if is_pdf(loc) { format!("第 {} 页", loc.page.saturating_add(1)) } else { format!("第 {} 节", loc.spine_index.saturating_add(1)) }
 }
 
 fn chunk_id(loc: &Locator) -> String {

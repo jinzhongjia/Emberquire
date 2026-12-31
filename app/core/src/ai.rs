@@ -95,14 +95,14 @@ impl Config {
             return Err(AiError::Api { status, body: net::snippet(&text) });
         }
         #[derive(Deserialize)]
-        struct Item { #[serde(default)] index: usize, #[serde(default)] embedding: Vec<f32> }
+        struct Item { #[serde(default)] index: i64, #[serde(default)] embedding: Vec<f32> }
         #[derive(Deserialize)]
         struct Out { #[serde(default)] data: Vec<Item> }
         let out: Out = serde_json::from_str(&text).map_err(NetError::from)?;
         let mut vecs = vec![Vec::new(); inputs.len()];
         for item in out.data {
-            if item.index < vecs.len() {
-                vecs[item.index] = item.embedding;
+            if let Ok(i) = usize::try_from(item.index) && i < vecs.len() {
+                vecs[i] = item.embedding;
             }
         }
         Ok(vecs)
@@ -182,8 +182,11 @@ fn read_sse(reader: impl std::io::Read, on_delta: &mut dyn FnMut(&str)) -> Resul
     struct Chunk { #[serde(default)] choices: Vec<Choice> }
 
     let mut reply = String::new();
-    for line in std::io::BufReader::with_capacity(1 << 20, reader).lines() {
+    // Cap the whole stream so a hostile endpoint cannot feed unbounded data.
+    let reader = std::io::BufReader::with_capacity(64 << 10, reader.take(16 << 20));
+    for line in reader.split(b'\n') {
         let line = line.map_err(|e| AiError::Reply(format!("stream read failed: {e}")))?;
+        let line = String::from_utf8_lossy(&line); // tolerate invalid UTF-8 like the Go client
         let Some(payload) = line.trim().strip_prefix("data:") else { continue };
         let payload = payload.trim();
         if payload == "[DONE]" {

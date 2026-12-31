@@ -162,7 +162,7 @@ pub(crate) fn revision(tx: &Transaction) -> Result<String> {
     if now > physical {
         (physical, logical) = (now, 0);
     } else if logical == u32::MAX {
-        physical += 1;
+        physical = physical.saturating_add(1);
         logical = 0;
     } else {
         logical += 1;

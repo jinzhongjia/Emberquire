@@ -106,7 +106,7 @@ pub struct PullResponse {
     pub has_more: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Tokens {
     #[serde(default)]
     pub user_id: String,
@@ -114,6 +114,12 @@ pub struct Tokens {
     pub refresh_token: String,
     #[serde(default)]
     pub expires_in: i64,
+}
+
+impl std::fmt::Debug for Tokens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Tokens").field("user_id", &self.user_id).field("expires_in", &self.expires_in).finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -294,8 +300,14 @@ pub struct RemoteOp {
     pub payload: String,
 }
 
-/// `sync_state` keys the engine owns; a remote `setting` op must not write them.
-const RESERVED_KEYS: [&str; 4] = ["device_id", "hlc", "last_seq", "last_sync_at"];
+/// Only preference namespaces replicate between devices (the Go client only
+/// ever syncs `reader.*` and `shelf.*`). `sync_state` also holds device-local
+/// secrets and endpoints (tokens, `ai.api_key`, `ai.base_url`, `sync.*`) and the
+/// engine's own keys; a remote `setting` op must never be able to write those,
+/// so this is an allow-list, not a deny-list.
+fn is_synced_setting_key(key: &str) -> bool {
+    key.strip_prefix("reader.").or_else(|| key.strip_prefix("shelf.")).is_some_and(|rest| !rest.is_empty())
+}
 
 fn ts_or_now(ms: i64) -> i64 {
     if ms > 0 { ms } else { now_ms() }
@@ -337,8 +349,8 @@ impl Store {
 
     /// User-facing preference that replicates to other devices.
     pub fn set_synced_setting(&mut self, key: &str, value: &str) -> Result<()> {
-        if RESERVED_KEYS.contains(&key) {
-            return Err(Error::Invalid(format!("reserved setting key {key}")));
+        if !is_synced_setting_key(key) {
+            return Err(Error::Invalid(format!("setting key {key} is not synced")));
         }
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
@@ -456,12 +468,17 @@ impl Store {
         );
     }
 
-    /// Acknowledges pushed ops, stores the batch-start cursor and applies
-    /// the conflict winners the server returned — one transaction.
-    pub fn finish_push(&mut self, max_seq: i64, cursor: i64, conflicts: &[RemoteOp]) -> Result<()> {
+    /// Acknowledges pushed ops and applies the conflict winners the server
+    /// returned — one transaction.
+    ///
+    /// Unlike the Go client this does **not** move the pull cursor to the
+    /// push response's `cursor`: that value is the server's global max seq,
+    /// so adopting it after another device pushed would skip those ops for
+    /// good. Our own ops come back on the next pull and are no-ops there
+    /// (their HLC equals the stored one).
+    pub fn finish_push(&mut self, max_seq: i64, conflicts: &[RemoteOp]) -> Result<()> {
         let tx = self.db.transaction()?;
         tx.execute("DELETE FROM outbox WHERE seq <= ?1", [max_seq])?;
-        set_cursor(&tx, cursor)?;
         for op in conflicts {
             apply_op_isolated(&tx, op)?;
         }
@@ -508,6 +525,13 @@ fn apply_op_isolated(tx: &Transaction, op: &RemoteOp) -> Result<()> {
 fn observe(tx: &Transaction, hlc: &str) -> Result<()> {
     let prefix = hlc.split('@').next().unwrap_or("");
     if prefix.len() != 25 {
+        return Ok(());
+    }
+    // A remote-controlled clock must not drag the local one arbitrarily far
+    // ahead (or overflow it): ignore physical parts more than a year in the
+    // future. The op itself still applies by normal LWW.
+    let physical = prefix.split('-').next().and_then(|p| i64::from_str_radix(p, 16).ok());
+    if physical.is_none_or(|p| p > now_ms() + 366 * 24 * 3600 * 1000) {
         return Ok(());
     }
     tx.execute("INSERT INTO sync_state VALUES ('hlc', ?1) ON CONFLICT(k) DO UPDATE SET v = MAX(v, excluded.v)", [prefix])?;
@@ -628,8 +652,8 @@ fn apply_setting(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     if s.key.is_empty() {
         s.key = op.entity_id.clone();
     }
-    if RESERVED_KEYS.contains(&s.key.as_str()) {
-        return Err(Error::Invalid(format!("remote setting may not write reserved key {}", s.key)));
+    if !is_synced_setting_key(&s.key) {
+        return Err(Error::Invalid(format!("remote setting may not write key {}", s.key)));
     }
     if op.kind == "delete" {
         tx.execute("DELETE FROM sync_state WHERE k = ?1", [&s.key])?;
@@ -811,7 +835,7 @@ impl Engine {
             let wire = self.seal(&ops)?;
             let resp = self.client.push(&self.device, &wire)?;
             let conflicts = self.open_wire(store, &resp.conflicts);
-            store.finish_push(last_seq, resp.cursor, &conflicts)?;
+            store.finish_push(last_seq, &conflicts)?;
             pushed += ops.len();
         }
         let mut pulled = 0;

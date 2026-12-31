@@ -92,7 +92,8 @@ pub fn is_forbidden_ip(ip: IpAddr) -> bool {
 
 fn forbidden_v4(ip: Ipv4Addr) -> bool {
     let o = ip.octets();
-    ip.is_private()
+    ip.is_loopback()
+        || ip.is_private()
         || ip.is_link_local()
         || ip.is_unspecified()
         || ip.is_broadcast()
@@ -109,10 +110,16 @@ fn forbidden_v6(ip: Ipv6Addr) -> bool {
         || ip.is_multicast()
         || (s[0] & 0xfe00) == 0xfc00 // fc00::/7 unique local
         || (s[0] & 0xffc0) == 0xfe80 // fe80::/10 link local
+        || ip.is_loopback()
+        || (s[0] == 0x64 && s[1] == 0xff9b) // NAT64 64:ff9b::/96 (embeds an IPv4)
+        || s[0] == 0x2002 // 6to4 (embeds an IPv4)
+        || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
+        || (s[..6] == [0; 6] && !ip.is_unspecified()) // IPv4-compatible ::a.b.c.d
 }
 
-/// Resolver that drops forbidden addresses unless the host is loopback
-/// (loopback is explicitly allowed for local servers).
+/// Resolver that rejects forbidden addresses. Loopback is allowed only when
+/// the *configured host* is itself a loopback literal / `localhost`; a public
+/// name that resolves to 127.0.0.1 (DNS rebinding) is rejected.
 #[derive(Debug, Default)]
 struct GuardedResolver {
     inner: DefaultResolver,
@@ -122,12 +129,12 @@ impl Resolver for GuardedResolver {
     fn resolve(&self, uri: &ureq::http::Uri, config: &ureq::config::Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let host = uri.host().unwrap_or_default().to_string();
         let all = self.inner.resolve(uri, config, timeout)?;
-        if is_loopback_host(&host) {
-            return Ok(all);
-        }
+        let loopback_host = is_loopback_host(&host);
         let mut ok = self.empty();
         for a in all.iter() {
-            if is_forbidden_ip(a.ip()) {
+            // `localhost` / 127.0.0.1 / ::1 may only resolve to loopback.
+            let bad = if loopback_host { !a.ip().is_loopback() } else { is_forbidden_ip(a.ip()) };
+            if bad {
                 return Err(ureq::Error::Other(Box::new(NetError::ForbiddenAddress(a.ip().to_string()))));
             }
             ok.push(*a);
@@ -143,6 +150,7 @@ pub fn agent(timeout: Duration, guard_addresses: bool) -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .max_redirects(0)
+        .proxy(None) // a proxy would bypass the resolver guard (and the target-host check)
         .http_status_as_error(false)
         .build();
     if guard_addresses {
@@ -180,7 +188,7 @@ mod tests {
 
     #[test]
     fn forbidden_ranges() {
-        for ip in ["10.0.0.1", "192.168.1.1", "172.16.0.5", "169.254.169.254", "100.64.0.1", "0.0.0.0", "fc00::1", "fe80::1", "::ffff:10.0.0.1"] {
+        for ip in ["127.0.0.1", "127.1.2.3", "::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "::7f00:1", "10.0.0.1", "192.168.1.1", "172.16.0.5", "169.254.169.254", "100.64.0.1", "0.0.0.0", "fc00::1", "fe80::1", "::ffff:10.0.0.1"] {
             assert!(is_forbidden_ip(ip.parse().unwrap()), "{ip}");
         }
         for ip in ["8.8.8.8", "1.1.1.1", "2606:4700::1111"] {

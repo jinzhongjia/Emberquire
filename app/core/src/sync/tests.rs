@@ -235,8 +235,8 @@ fn hlc_clock_is_monotonic_and_absorbs_remote() {
 fn remote_hlc_is_observed_so_local_writes_sort_after() {
     let mut s = Store::open_in_memory().unwrap();
     let future = format!("{:016x}-{:08x}@01DEVICE000000000000000000", now_ms() as u64 + 3_600_000, 7);
-    s.apply_remote(&[remote("setting", "k", "upsert", &future, r#"{"key":"k","value":"v"}"#, "o1")], 1).unwrap();
-    s.set_synced_setting("k2", "v2").unwrap();
+    s.apply_remote(&[remote("setting", "reader.k", "upsert", &future, r#"{"key":"reader.k","value":"v"}"#, "o1")], 1).unwrap();
+    s.set_synced_setting("reader.k2", "v2").unwrap();
     let last = s.outbox(10).unwrap().pop().unwrap();
     assert!(last.hlc.as_str() > future.as_str());
 }
@@ -246,4 +246,55 @@ fn client_debug_never_shows_token() {
     let c = Client::new("https://sync.example.com/v1", "super-secret-token").unwrap();
     assert!(!format!("{c:?}").contains("super-secret"));
     assert!(Client::new("http://sync.example.com", "t").is_err());
+}
+
+#[test]
+fn push_does_not_skip_ops_other_devices_pushed_meanwhile() {
+    // Regression for a data-loss bug inherited from the Go client: adopting
+    // the push response's `cursor` (server max seq) skipped other devices' ops.
+    let server = fake_server();
+    let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    let (mut ea, mut eb) = (engine(&mut a, &server.url, None), engine(&mut b, &server.url, None));
+    ea.sync(&mut a).unwrap();
+    b.add_book(&book("b-from-b", "hb", "来自B"), &[]).unwrap();
+    eb.sync(&mut b).unwrap(); // server seq now 1; A has not pulled it
+    a.set_synced_setting("reader.theme", "light").unwrap();
+    ea.sync(&mut a).unwrap(); // push returns cursor=1, pull must still deliver B's book
+    assert_eq!(a.book("b-from-b").unwrap().title, "来自B");
+}
+
+#[test]
+fn only_preference_namespaces_sync_and_secrets_are_protected() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.set_setting("ai.api_key", "sk-local").unwrap();
+    s.set_setting("sync.base_url", "https://good.example/v1").unwrap();
+    let h = |n: u32| format!("{:016x}-{:08x}@01DEVICE000000000000000000", 1_700_000_000_000u64, n);
+    let ops = [
+        remote("setting", "ai.api_key", "upsert", &h(1), r#"{"key":"ai.api_key","value":"stolen"}"#, "o1"),
+        remote("setting", "sync.base_url", "upsert", &h(2), r#"{"key":"sync.base_url","value":"https://evil"}"#, "o2"),
+        remote("setting", "ai.api_key", "delete", &h(3), "", "o3"),
+        remote("setting", "reader.theme", "upsert", &h(4), r#"{"key":"reader.theme","value":"dark"}"#, "o4"),
+    ];
+    s.apply_remote(&ops, 4).unwrap();
+    assert_eq!(s.setting("ai.api_key").unwrap().as_deref(), Some("sk-local"));
+    assert_eq!(s.setting("sync.base_url").unwrap().as_deref(), Some("https://good.example/v1"));
+    assert_eq!(s.setting("reader.theme").unwrap().as_deref(), Some("dark"));
+    assert_eq!(s.sync_skips().unwrap().len(), 3);
+    assert!(s.set_synced_setting("ai.api_key", "x").is_err());
+}
+
+#[test]
+fn absurd_remote_hlc_cannot_overflow_or_pin_the_local_clock() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.apply_remote(&[remote("setting", "reader.x", "upsert", "7fffffffffffffff-ffffffff@01DEVICE000000000000000000", r#"{"key":"reader.x","value":"1"}"#, "o")], 1).unwrap();
+    s.set_synced_setting("reader.y", "2").unwrap(); // would panic/wrap on overflow
+    let hlc = s.outbox(5).unwrap().pop().unwrap().hlc;
+    assert!(i64::from_str_radix(&hlc[..16], 16).unwrap() < now_ms() + 60_000, "local clock stays near real time: {hlc}");
+}
+
+#[test]
+fn tokens_debug_is_redacted() {
+    let t: Tokens = serde_json::from_str(r#"{"user_id":"u","access_token":"AAA-secret","refresh_token":"RRR-secret","expires_in":5}"#).unwrap();
+    let dbg = format!("{t:?}");
+    assert!(!dbg.contains("secret"), "{dbg}");
 }
