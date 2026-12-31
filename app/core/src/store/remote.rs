@@ -78,10 +78,7 @@ impl Store {
             .optional()?;
         match raw {
             None => Ok(0),
-            Some(v) => v
-                .trim()
-                .parse()
-                .map_err(|_| Error::Invalid(format!("corrupt cursor: {v}"))),
+            Some(v) => scan_decimal_like_go(&v),
         }
     }
 
@@ -137,6 +134,25 @@ fn apply_op_isolated(tx: &Transaction, op: &RemoteOp) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Parses the leading decimal integer like Go's `fmt.Sscanf(raw, "%d")`:
+/// leading space and a sign are fine, trailing junk is ignored, and no digits
+/// is an error.
+fn scan_decimal_like_go(raw: &str) -> Result<i64> {
+    let s = raw.trim_start();
+    let bytes = s.as_bytes();
+    let mut end = usize::from(matches!(bytes.first(), Some(b'+') | Some(b'-')));
+    let digits = end;
+    while matches!(bytes.get(end), Some(b'0'..=b'9')) {
+        end += 1;
+    }
+    if end == digits {
+        return Err(Error::Invalid(format!("corrupt cursor: {raw}")));
+    }
+    s[..end]
+        .parse()
+        .map_err(|_| Error::Invalid(format!("corrupt cursor: {raw}")))
 }
 
 fn set_cursor(tx: &Transaction, seq: i64) -> Result<()> {

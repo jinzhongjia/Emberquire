@@ -98,8 +98,9 @@ export function visibleBooks(data: ShelfData, opts: { filter: ShelfFilter; query
 export function continueReading(data: ShelfData): Book | undefined {
   let best: Book | undefined;
   for (const b of data.books) {
+    if (!(b.id in data.progressAt)) continue;
     const p = data.progress[b.id] ?? 0;
-    if (p > 0 && p < 1 && (!best || (data.progressAt[b.id] ?? 0) > (data.progressAt[best.id] ?? 0))) best = b;
+    if (p < 1 && (!best || data.progressAt[b.id] > data.progressAt[best.id])) best = b;
   }
   return best;
 }

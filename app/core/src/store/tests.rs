@@ -800,6 +800,21 @@ fn cjk_substring_search() {
             "separators leak into snippets"
         );
     }
+    assert_eq!(
+        super::search::fts_text("\u{3005}\u{3007}"),
+        "\u{3005}\u{200b}\u{3007}",
+        "Go Han stride entries"
+    );
+    assert_eq!(
+        super::search::fts_text("\u{3005}\u{3006}"),
+        "\u{3005}\u{3006}",
+        "U+3006 is not in Go's Han table"
+    );
+    assert_eq!(
+        super::search::fts_text("\u{3280}\u{3281}"),
+        "\u{3280}\u{3281}",
+        "enclosed Hangul extras outside Go's table"
+    );
     assert!(s.search("不存在的词").unwrap().is_empty());
     assert!(s.search("   ").unwrap().is_empty());
     assert_eq!(
@@ -839,6 +854,11 @@ fn reading_time_and_progress_maps() {
     );
     assert_eq!(s.reading_total().unwrap(), 290);
     assert_eq!(s.reading_since(1).unwrap(), 290, "today counts");
+    assert_eq!(
+        s.reading_since(0).unwrap(),
+        0,
+        "zero days starts tomorrow, like Go"
+    );
     assert_eq!(s.reading_since(7).unwrap(), 290);
     s.db.execute(
         "INSERT INTO reading_time VALUES ('b1', date('now', 'localtime', '-3 days'), 1000)",
@@ -923,6 +943,17 @@ fn mark_counts_and_embeddings_and_misc() {
     let dev = s.device_id().unwrap();
     assert_eq!(s.device_id().unwrap(), dev, "stable");
     assert!(s.outbox(1).unwrap().len() == 1, "limit honoured");
+}
+
+#[test]
+fn cursor_scans_a_decimal_prefix_like_go() {
+    let s = mem();
+    s.db.execute("INSERT INTO sync_state VALUES ('last_seq', '12junk')", [])
+        .unwrap();
+    assert_eq!(s.cursor().unwrap(), 12);
+    s.db.execute("UPDATE sync_state SET v = 'junk' WHERE k = 'last_seq'", [])
+        .unwrap();
+    assert!(s.cursor().is_err());
 }
 
 #[test]

@@ -10,7 +10,12 @@ test("bookshelf adds, searches and removes books through Rust", async () => {
   expect(sampleTitles(app).length).toBe(2);
   await app.type("label:搜索", "book 1");
   expect(sampleTitles(app)).toEqual(["Sample book 1"]);
+  app.onDialog(() => null);
   await app.press("label:删除 Sample book 1");
+  expect(sampleTitles(app)).toEqual(["Sample book 1"], "dismissing the confirm keeps the book");
+  app.onDialog((dialog) => (dialog.title === "删除《Sample book 1》？" ? "删除" : null));
+  await app.press("label:删除 Sample book 1");
+  expect(app.dialogs()[1].title).toBe("删除《Sample book 1》？");
   expect(sampleTitles(app)).toEqual([]);
   await app.press("重置筛选");
   expect(sampleTitles(app)).toEqual(["Sample book 2"]);
@@ -37,7 +42,9 @@ test("collections group books and the sidebar counts follow", async () => {
   expect(sampleTitles(app)).toEqual(["Sample book 2"]);
   await app.press("label:全部");
   expect(sampleTitles(app).length).toBe(2);
+  app.onDialog((dialog) => (dialog.title === "删除分组「幻想」？" ? "删除" : null));
   await app.press("label:删除分组 幻想");
+  expect(app.dialogs()[0].title).toBe("删除分组「幻想」？");
   expect(sampleTitles(app).length).toBe(2); // books survive their collection
 });
 

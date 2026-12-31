@@ -53,6 +53,7 @@ test("visibleBooks sorts like the Go shelf and applies format + query", () => {
 
 test("continueReading, formats, filterTitle", () => {
   expect(continueReading(data)?.id).toBe("4");
+  expect(continueReading({ ...emptyShelfData, books: [b("0", "Opened", "A")], progress: { "0": 0 }, progressAt: { "0": 10 } })?.id).toBe("0");
   expect(continueReading(emptyShelfData)).toBeUndefined();
   expect(formats(data)).toEqual(["epub", "pdf"]);
   const labels = { all: "All", unfiled: "Unfiled", reading: "Reading", unread: "Unread", done: "Done" };

@@ -1,8 +1,8 @@
 import { Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { AlertDialog, Button, Input } from "nsh/base";
 import type { Library } from "emberquire-native";
 import { BookInfoDialog } from "./BookInfoDialog";
-import { type Book, type BookInfo, emptyShelfData, type SearchHit, type ShelfData } from "./books";
+import { type Book, type BookInfo, type SearchHit, type ShelfData } from "./books";
 import { t } from "./i18n";
 import { continueReading, filterTitle, formats, SORT_KEYS, type ShelfFilter, shelfCounts, type SortKey, tagCounts, visibleBooks } from "./shelf";
 
@@ -91,6 +91,33 @@ export function Bookshelf(props: { library: Library }) {
     return order[(at + 1) % order.length];
   };
 
+  const destructiveConfirm = async (title: string, description: string): Promise<boolean> => {
+    const { action } = await AlertDialog.show({
+      title,
+      description,
+      actions: [
+        { label: t("commonCancel"), role: "cancel", id: "cancel" },
+        { label: t("commonDelete"), role: "destructive", id: "delete" },
+      ],
+      closeOnEscape: true,
+      closeOnBackdropPress: true,
+    });
+    return action === "delete";
+  };
+
+  const confirmDeleteShelf = async (id: string, name: string) => {
+    if (!(await destructiveConfirm(t("shelfDeleteCollectionConfirm", { name }), t("shelfDeleteCollectionDetail")))) return;
+    act(() => {
+      library.deleteShelf(id);
+      if (filter() === id) filter.set("");
+    });
+  };
+
+  const confirmDeleteBook = async (book: Book) => {
+    if (!(await destructiveConfirm(t("bookDeleteConfirmTitle", { title: book.title }), t("bookDeleteConfirmDetail")))) return;
+    act(() => library.deleteBook(book.id));
+  };
+
   const SideItem = (p: { id: ShelfFilter; label: string; count?: number }) => (
     <Button
       accessibilityLabel={p.label}
@@ -160,15 +187,7 @@ export function Bookshelf(props: { library: Library }) {
                     >
                       ✎
                     </Button>
-                    <Button
-                      accessibilityLabel={`${t("shelfDeleteCollection")} ${s.name}`}
-                      onPress={() =>
-                        act(() => {
-                          library.deleteShelf(s.id);
-                          if (filter() === s.id) filter.set("");
-                        })
-                      }
-                    >
+                    <Button accessibilityLabel={`${t("shelfDeleteCollection")} ${s.name}`} onPress={() => void confirmDeleteShelf(s.id, s.name || t("commonUntitled"))}>
                       ×
                     </Button>
                   </View>
@@ -341,7 +360,7 @@ export function Bookshelf(props: { library: Library }) {
                         tagBookId.set(book.id);
                         tagDraft.set("");
                       }}
-                      onRemove={() => act(() => library.deleteBook(book.id))}
+                      onRemove={() => void confirmDeleteBook(book)}
                     />
                   ))}
                 </View>

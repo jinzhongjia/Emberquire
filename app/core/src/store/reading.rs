@@ -103,7 +103,7 @@ impl Store {
     pub fn reading_since(&self, days: i64) -> Result<i64> {
         Ok(self.db.query_row(
             "SELECT COALESCE(SUM(seconds), 0) FROM reading_time WHERE day >= date('now', 'localtime', ?1)",
-            [format!("-{} days", (days - 1).max(0))],
+            [format!("{:+} days", -(days - 1))],
             |r| r.get(0),
         )?)
     }
