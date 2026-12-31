@@ -220,7 +220,7 @@ fn import_epub_drm_rejected() {
     let (_root, mut lib) = new_lib();
     let (_src, path) = write_src("refined.epub", &refined_epub(&[("META-INF/rights.xml", b"<rights/>".to_vec())]));
     let err = lib.import(&Cancel::none(), &path).unwrap_err();
-    assert!(matches!(err, Error::Epub(epub::Error::Drm)), "expected DRM, got {err:?}");
+    assert!(matches!(err, Error::Epub(epub::Error::Drm(_))), "expected DRM, got {err:?}");
 }
 
 #[test]
