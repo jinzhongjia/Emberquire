@@ -73,11 +73,11 @@
 
 ### Web 的决定
 
-nsh Web 端本轮不接 `pdfium-render`。如果阶段 4 要让 nsh Web 也能读 PDF，用 **PDF.js**（Apache-2.0，`docs/design.md` 已选型），在页面层渲染，不经过 `app/core`。另一个不需要任何额外 JS 运行时的备选是 `hayro` 0.10（纯 Rust，可直接进 nsh wasm），但需要接受没有文字层/书签；作为备选记录，不选。
+nsh Web 端本轮不接 `pdfium-render`。如果阶段 4 要让 nsh Web 也能读 PDF，用 **PDF.js**（Apache-2.0，`docs/design.md` 已选型），在页面层渲染，不经过 `app/core`。另一个不需要额外 JS 运行时/动态库的备选是 `hayro` 0.10（纯 Rust；本次未单独验证其 wasm32 构建），但需要接受没有文字层/书签；作为备选记录，不选。
 
 ## 安全与资源边界
 
-- PDFium 解析不可信 PDF：原生进程内运行，没有 Go 版 wazero 的 WASM 内存沙箱与「30 秒取消」能力。PDFium 是 Chromium 的 PDF 引擎、持续修 CVE，但桌面端一个 PDFium 崩溃会带走整个 app。缓解：固定并定期升级 PDFium 版本（本次评估 162.0.8244.0，2026-12-28 发布）；`Validate` 先挡明显坏文件与 >200 MiB；渲染/解析放独立工作线程，单页尺寸上限沿用 4096×4096；实例单线程（`thread_safe` 特性串行化），同一时间只保留 1–2 张位图（每张 ~9.7 MiB），离屏页及时释放；PDFium 不执行 JavaScript/XFA（`pdfium_enable_v8`/`pdfium_enable_xfa` 都不开）。
+- PDFium 解析不可信 PDF：原生进程内运行，没有 Go 版 wazero 的 WASM 内存沙箱与「30 秒取消」能力。PDFium 是 Chromium 的 PDF 引擎、持续修 CVE，但桌面端一个 PDFium 崩溃会带走整个 app。缓解：固定并定期升级 PDFium 版本（本次评估 162.0.8244.0，2026-12-29 发布）；`Validate` 先挡明显坏文件与 >200 MiB；渲染/解析放独立工作线程，单页尺寸上限沿用 4096×4096；实例单线程（`thread_safe` 特性串行化），同一时间只保留 1–2 张位图（每张 ~9.7 MiB），离屏页及时释放；PDFium 不执行 JavaScript/XFA（`pdfium_enable_v8`/`pdfium_enable_xfa` 都不开）。
 - 不做进程外沙箱；如果后续要求「PDFium 崩溃不拖垮 app」，再评估把渲染挪到辅助进程（桌面）或 wasm 沙箱，不在本轮范围。
 - 许可：PDFium BSD-3-Clause（随二进制附 LICENSE），`pdfium-render` MIT/Apache-2.0，均与项目现有许可兼容；iOS/Android 包体分别约 +7 MB（动态）或 +16 MB/架构（iOS 静态）。
 
