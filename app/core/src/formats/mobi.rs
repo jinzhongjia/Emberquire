@@ -135,9 +135,11 @@ pub fn open(data: &[u8]) -> Result<Document> {
     };
     let mut full_name = String::new();
     let (name_offset, name_length) = (be32(first, 84) as usize, be32(first, 88) as usize);
-    if name_offset > 0 && name_offset + name_length <= first.len() {
-        full_name =
-            String::from_utf8_lossy(&first[name_offset..name_offset + name_length]).into_owned();
+    if name_offset > 0
+        && let Some(end) = name_offset.checked_add(name_length)
+        && end <= first.len()
+    {
+        full_name = String::from_utf8_lossy(&first[name_offset..end]).into_owned();
     }
     let image_base = be32(first, 108) as i32;
     if image_base >= 0 && (image_base as usize) < doc.records.len() {
