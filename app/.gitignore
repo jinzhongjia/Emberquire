@@ -1,0 +1,4 @@
+.nsh/
+target/
+core/target/
+ext/*/target/

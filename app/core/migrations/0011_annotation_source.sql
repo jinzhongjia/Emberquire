@@ -1,0 +1,1 @@
+ALTER TABLE annotations ADD COLUMN source TEXT NOT NULL DEFAULT '';

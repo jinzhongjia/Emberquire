@@ -1,0 +1,1 @@
+ALTER TABLE messages ADD COLUMN citations TEXT NOT NULL DEFAULT '[]';
