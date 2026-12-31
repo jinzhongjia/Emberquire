@@ -36,6 +36,8 @@ export interface NotesPanelProps {
   theme: ThemeTokens;
   /** Section the reader is on: new notes and bookmarks anchor here. */
   sectionIndex: number;
+  /** Live section lookup (preferred over `sectionIndex` when the reader can move). */
+  currentSection?: () => number;
   initialTab?: NotesTab;
   width?: number;
   onJump?: (target: JumpTarget) => void;
@@ -66,15 +68,16 @@ export function NotesPanel(props: NotesPanelProps) {
   const refreshNotes = () => notes.set(backend.annotations(bookId));
   const refreshMarks = () => marks.set(backend.bookmarks(bookId));
 
+  const sectionAt = () => (props.currentSection ? Math.max(0, Math.floor(props.currentSection())) : props.sectionIndex);
   const currentSection = () => {
-    const found = sections.find((s) => s.index === props.sectionIndex);
+    const found = sections.find((s) => s.index === sectionAt());
     return found ? found.title : "";
   };
   const currentLocator = () => ({
     kind: "epub",
-    spineIndex: props.sectionIndex,
+    spineIndex: sectionAt(),
     percent: 0.5,
-    cfi: sectionCfi(props.sectionIndex),
+    cfi: sectionCfi(sectionAt()),
   });
 
   const say = (text: string) => {
@@ -137,8 +140,8 @@ export function NotesPanel(props: NotesPanelProps) {
     try {
       const locator = currentLocator();
       const existing = marks();
-      const unit = currentSection() !== "" ? currentSection() : t("readerUnitSectionLong");
-      const label = t("readerBookmarkDefaultLabel", { unit, num: existing.length + 1 });
+      // Go `ReaderBookmarkDefaultLabel(unitLong, len(marks)+1)`; EPub sections are chapters.
+      const label = t("readerBookmarkDefaultLabel", { unit: t("readerUnitChapterLong"), num: existing.length + 1 });
       const mark = backend.addBookmark(bookId, locator, label);
       refreshMarks();
       say(t("statusBookmarkSaved", { label: mark.label }));
@@ -173,7 +176,7 @@ export function NotesPanel(props: NotesPanelProps) {
 
   const jump = (target: JumpTarget) => {
     if (props.onJump) props.onJump(target);
-    say(`${t("readerJumped")} ${target.label}`);
+    say(t("readerJumped", { label: target.label }));
   };
 
   const chipStyle = (active: boolean) => ({
@@ -256,7 +259,7 @@ export function NotesPanel(props: NotesPanelProps) {
                 const active = tabKey === id;
                 return (
                   <Button
-                    accessibilityLabel={label}
+                    accessibilityLabel={`${t("navNotes")} · ${label}`}
                     selected={active}
                     onPress={() => tab.set(id)}
                     style={chipStyle(active)}
@@ -358,10 +361,10 @@ export function NotesPanel(props: NotesPanelProps) {
                                 </Button>
                                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                                   <Text style={{ flex: 1, fontSize: 11, color: theme.textMuted }}>{locatorLabel(note.locator, locale)}</Text>
-                                  <Button accessibilityLabel={t("readerNoteEdit")} onPress={() => startEditNote(note)} style={iconBtnStyle}>
+                                  <Button accessibilityLabel={`${t("readerNoteEdit")} ${title}`} onPress={() => startEditNote(note)} style={iconBtnStyle}>
                                     <Text style={{ fontSize: 11.5, color: theme.text }}>✎</Text>
                                   </Button>
-                                  <Button accessibilityLabel={t("readerNoteDelete")} onPress={() => removeNote(note)} style={iconBtnStyle}>
+                                  <Button accessibilityLabel={`${t("readerNoteDelete")} ${title}`} onPress={() => removeNote(note)} style={iconBtnStyle}>
                                     <Text style={{ fontSize: 11.5, color: theme.danger }}>🗑</Text>
                                   </Button>
                                 </View>
@@ -433,7 +436,7 @@ export function NotesPanel(props: NotesPanelProps) {
 
                 {tabKey === "bookmarks" ? (
                   <View style={{ gap: 8 }}>
-                    <Button accessibilityLabel={t("readerBookmarkThis", { unit: t("readerUnitSectionLong") })} onPress={addMark} style={{ ...primaryStyle, alignItems: "center", paddingVertical: 7 }}>
+                    <Button accessibilityLabel={t("readerBookmarkThis", { unit: t("readerUnitChapterLong") })} onPress={addMark} style={{ ...primaryStyle, alignItems: "center", paddingVertical: 7 }}>
                       <Text style={{ fontSize: 12.5, fontWeight: 500, color: theme.accentText }}>{`+ ${t("readerBookmarkThis", { unit: t("readerUnitChapterLong") })}`}</Text>
                     </Button>
                     {markList.length === 0 ? (

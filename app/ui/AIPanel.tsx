@@ -27,6 +27,8 @@ export interface AIPanelProps {
   theme: ThemeTokens;
   /** Current section index; summarize / cite / save-as-note anchor here. */
   sectionIndex: number;
+  /** Live section lookup (preferred over `sectionIndex` when the reader can move). */
+  currentSection?: () => number;
   /** Conversation shown first; `""` starts on a blank new chat. */
   initialConversationId?: string;
   width?: number;
@@ -69,12 +71,14 @@ export function AIPanel(props: AIPanelProps) {
     say(t("statusChatCreated"));
   };
 
-  const ask = (prompt: string, mode: "ask" | "summarize", clearDraft: boolean) => {
+  const sectionAt = () => (props.currentSection ? Math.max(0, Math.floor(props.currentSection())) : props.sectionIndex);
+
+  const ask = (prompt: string, mode: "ask" | "summarize", clearDraft: boolean, chatTitle?: string) => {
     const q = prompt.trim();
     if (q === "" || busy()) return;
     busy.set(true);
     try {
-      const res = backend.ask(bookId, activeId(), q, props.sectionIndex, mode);
+      const res = backend.ask(bookId, activeId(), q, sectionAt(), mode, chatTitle);
       convos.set(backend.conversations(bookId));
       activeId.set(res.conversation.id);
       messages.set(res.messages);
@@ -86,13 +90,13 @@ export function AIPanel(props: AIPanelProps) {
     busy.set(false);
   };
 
-  const summarize = () => ask(t("readerAISummaryPrompt", { unit }), "summarize", false);
+  const summarize = () => ask(t("readerAISummaryPrompt", { unit }), "summarize", false, t("readerAISummaryTitle", { unit }));
 
   const saveAsNote = () => {
     if (busy()) return;
     busy.set(true);
     try {
-      const note = backend.summarizeToNote(bookId, props.sectionIndex);
+      const note = backend.summarizeToNote(bookId, sectionAt());
       say(t("statusAISummarySaved"));
       if (props.onSavedNote) props.onSavedNote(note);
     } catch (e) {

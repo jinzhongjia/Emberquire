@@ -184,7 +184,7 @@ export interface RustStoreBinding {
 
 /** Stage 5 side (sync / account / E2EE / AI); network calls live outside TSX. */
 export interface Stage6Services {
-  ask(bookId: string, conversationId: string, question: string, sectionIndex: number, mode: "ask" | "summarize"): AskResult;
+  ask(bookId: string, conversationId: string, question: string, sectionIndex: number, mode: "ask" | "summarize", title?: string): AskResult;
   summarizeToNote(bookId: string, sectionIndex: number): Annotation;
   syncStatus(): SyncStatus;
   sendCode(server: string, email: string): { devCode: string };
@@ -225,7 +225,19 @@ export function adaptRustBinding(store: RustStoreBinding, services: Stage6Servic
     return value === "" ? fallback : value;
   };
   return {
-    ...services,
+    ask: (bookId, conversationId, question, sectionIndex, mode, title) => services.ask(bookId, conversationId, question, sectionIndex, mode, title),
+    summarizeToNote: (bookId, sectionIndex) => services.summarizeToNote(bookId, sectionIndex),
+    syncStatus: () => services.syncStatus(),
+    sendCode: (server, email) => services.sendCode(server, email),
+    verifyCode: (server, email, code) => services.verifyCode(server, email, code),
+    logout: () => services.logout(),
+    syncNow: () => services.syncNow(),
+    e2ee: (passphrase) => services.e2ee(passphrase),
+    devices: () => services.devices(),
+    revokeDevice: (id) => services.revokeDevice(id),
+    setUploadBooks: (on) => services.setUploadBooks(on),
+    aiConfig: () => services.aiConfig(),
+    saveAIConfig: (cfg) => services.saveAIConfig(cfg),
     bookmarks: (bookId) => parse<Bookmark[]>(store.bookmarksJson(bookId), []),
     addBookmark: (bookId, locator, label) => parse<Bookmark>(store.addBookmarkJson(bookId, JSON.stringify(locator), label), { id: "", bookId, locator, label, createdAt: "" }),
     renameBookmark: (id, label) => store.renameBookmarkJson(id, label),
@@ -251,13 +263,14 @@ export function adaptRustBinding(store: RustStoreBinding, services: Stage6Servic
           eink: get("ui.eink", "false") === "true",
         },
         reader: {
-          fontSize: clampFontSize(Number(get("reader.font_size", "18")) || 18),
+          fontSize: clampFontSize(Number.parseFloat(get("reader.font_size", "18")) || 18),
           theme: rtheme === "light" || rtheme === "dark" || rtheme === "sepia" || rtheme === "eink" ? rtheme : "",
           font: font === "sans" || font === "kai" || font === "mono" ? font : "serif",
           leading: leading === "1.5" ? "tight" : leading === "2.3" ? "relaxed" : "normal",
-          publisherStyles: get("reader.publisher_styles", "false") === "true",
-          publisherFonts: get("reader.publisher_fonts", "true") === "true",
-          animations: get("reader.animations", "true") !== "false",
+          // Go stores these flags as "1" / "0" (`ui/app.go`): publisher fonts default on.
+          publisherStyles: get("reader.publisher_styles", "0") === "1",
+          publisherFonts: get("reader.publisher_fonts", "1") !== "0",
+          animations: get("reader.animations", "1") !== "0",
         },
       };
     },
@@ -269,11 +282,12 @@ export function adaptRustBinding(store: RustStoreBinding, services: Stage6Servic
       store.setSetting("ui.eink", appearance.eink ? "true" : "false", false);
       store.setSetting("reader.theme", reader.theme, true);
       store.setSetting("reader.font", reader.font, true);
-      store.setSetting("reader.font_size", formatFontSize(reader.fontSize), true);
+      // Go stores a bare pixel number and "1"/"0" flags so the Go and Rust apps share the keys.
+      store.setSetting("reader.font_size", String(clampFontSize(reader.fontSize)), true);
       store.setSetting("reader.line_height", String(leadingValue(reader.leading)), true);
-      store.setSetting("reader.publisher_styles", reader.publisherStyles ? "true" : "false", false);
-      store.setSetting("reader.publisher_fonts", reader.publisherFonts ? "true" : "false", false);
-      store.setSetting("reader.animations", reader.animations ? "true" : "false", false);
+      store.setSetting("reader.publisher_styles", reader.publisherStyles ? "1" : "0", false);
+      store.setSetting("reader.publisher_fonts", reader.publisherFonts ? "1" : "0", false);
+      store.setSetting("reader.animations", reader.animations ? "1" : "0", false);
     },
   };
 }
@@ -647,6 +661,17 @@ export function deviceLastSeen(device: Device, locale: Stage6Locale): string {
 
 /** Masks an API key for display: never show the stored secret (Go keeps it device-local). */
 /** Human-readable failure text for a thrown binding/store error. */
+/** Sync servers and AI endpoints must be HTTPS (plain HTTP only for localhost, as in Go). */
+export function isSecureURL(raw: string): boolean {
+  const value = raw.trim();
+  if (/^https:\/\/[^\s/]+/i.test(value)) return true;
+  return /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(value);
+}
+
+function requireSecureURL(raw: string, what: string): void {
+  if (!isSecureURL(raw)) throw new Error(`insecure ${what} url`);
+}
+
 export function readableError(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -655,6 +680,7 @@ export function maskKey(key: string): string {
   const trimmed = key.trim();
   if (trimmed === "") return "";
   if (trimmed.length <= 4) return "••••";
+  if (trimmed.length <= 7) return "••••••";
   return `${trimmed.slice(0, 3)}••••••${trimmed.slice(-4)}`;
 }
 
@@ -1001,10 +1027,10 @@ export class MockStage6Backend implements Stage6Backend {
     return `epubcfi(/6/${2 + index * 2}!/4/2/2${index >= 2 ? "/2" : ""})`;
   }
 
-  ask(bookId: string, conversationId: string, question: string, sectionIndex: number, mode: "ask" | "summarize"): AskResult {
+  ask(bookId: string, conversationId: string, question: string, sectionIndex: number, mode: "ask" | "summarize", chatTitle?: string): AskResult {
     const q = question.trim();
     if (q === "") throw new Error("question is blank");
-    const title = mode === "summarize" ? truncateLabel(q, 24) : truncateLabel(q, 24);
+    const title = chatTitle && chatTitle.trim() !== "" ? chatTitle.trim() : truncateLabel(q, 24);
     const { conversation, newConversation } = this.ensureConversation(bookId, conversationId, title);
     const section = FIXTURE_BOOK.sections[sectionIndex] ?? FIXTURE_BOOK.sections[0];
     this.pushMessage(conversation.id, "user", q);
@@ -1046,12 +1072,13 @@ export class MockStage6Backend implements Stage6Backend {
   }
 
   sendCode(server: string, email: string): { devCode: string } {
-    void server;
+    requireSecureURL(server, "server");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) throw new Error("invalid email");
     return { devCode: MOCK_DEV_CODE };
   }
 
   verifyCode(server: string, email: string, code: string): SyncStatus {
+    requireSecureURL(server, "server");
     const trimmed = code.trim();
     if (!/^\d{6}$/.test(trimmed) || trimmed !== MOCK_DEV_CODE) throw new Error("invalid code");
     const host = server.trim().replace(/\/+$/, "");
@@ -1064,7 +1091,7 @@ export class MockStage6Backend implements Stage6Backend {
       lastSync: "",
       state: "idle",
       e2ee: "off",
-      uploadBooks: false,
+      uploadBooks: true,
     };
     return clone(this.sync);
   }
@@ -1114,7 +1141,7 @@ export class MockStage6Backend implements Stage6Backend {
 
   saveAIConfig(cfg: AIConfig): void {
     const base = cfg.baseURL.trim();
-    if (base !== "" && !/^https?:\/\//.test(base)) throw new Error("invalid url");
+    if (base !== "") requireSecureURL(base, "url");
     this.ai = {
       baseURL: base,
       model: cfg.model.trim(),

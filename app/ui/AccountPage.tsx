@@ -388,7 +388,7 @@ export function AccountPage(props: AccountPageProps) {
                             const active = ap.accent === id;
                             const name = t(accentLabelKey(id));
                             const swatch = ACCENT_SWATCHES.find((s) => s.id === id);
-                            const fill = id === "" ? (eink ? "#808080" : th.accent) : swatch ? (th.dark ? swatch.dark : swatch.light) : th.accent;
+                            const fill = eink ? "#000000" : id === "" ? th.accent : swatch ? (th.dark ? swatch.dark : swatch.light) : th.accent;
                             return (
                               <Button
                                 accessibilityLabel={name}
@@ -404,7 +404,7 @@ export function AccountPage(props: AccountPageProps) {
                                   borderColor: active ? th.text : th.elevated,
                                 }}
                               >
-                                <View style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center", borderRadius: 999, backgroundColor: fill, borderWidth: id === "" && !eink ? 1 : 0, borderColor: th.border }}>
+                                <View style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center", borderRadius: eink ? 1 : 999, backgroundColor: fill, borderWidth: id === "" && !eink ? 1 : 0, borderColor: th.border }}>
                                   {active ? <View style={{ width: 5, height: 5, borderRadius: 999, backgroundColor: "#ffffff" }} /> : <View />}
                                 </View>
                               </Button>
@@ -528,7 +528,7 @@ export function AccountPage(props: AccountPageProps) {
                         <Text
                           style={{
                             fontSize: rd.fontSize,
-                            lineHeight: Math.round(rd.fontSize * (rd.leading === "tight" ? 1.5 : rd.leading === "relaxed" ? 1.9 : 1.65)),
+                            lineHeight: Math.round(rd.fontSize * (rd.leading === "tight" ? 1.5 : rd.leading === "relaxed" ? 2.3 : 1.9)),
                             fontFamily: readerFontFamily(rd.font),
                             color: th.text,
                           }}

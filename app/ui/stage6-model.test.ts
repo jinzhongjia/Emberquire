@@ -24,6 +24,7 @@ import {
   countAINotes,
   defaultBookmarkLabel,
   deviceLastSeen,
+  isSecureURL,
   formatDeviceTime,
   formatFontSize,
   highlights,
@@ -101,7 +102,7 @@ test("note colours, titles and truncation follow the Go helpers", () => {
   expect(noteSummaryTitle("   ", "(empty)")).toBe("(empty)");
   expect(noteSummaryTitle("字".repeat(70), "(empty)")).toBe("字".repeat(60) + "…");
   expect(noteSummaryTitle("字".repeat(60), "(empty)")).toBe("字".repeat(60));
-  expect(truncateLabel("  第一章 起点  ", 4)).toBe("第一章 ");
+  expect(truncateLabel("  第一章 起点  ", 4)).toBe("第一章 …");
   expect(truncateLabel("abc", 10)).toBe("abc");
   const textOnly: Annotation = { id: "n1", bookId: BOOK, locator: { kind: "epub" }, color: "pink", text: "只有划线", note: "", createdAt: "", updatedAt: "" };
   expect(noteTitle(textOnly, "zh-Hans")).toBe("只有划线");
@@ -199,13 +200,17 @@ test("citations, locators, device times and key masking", () => {
   expect(locatorTarget({ kind: "epub", spineIndex: 1, cfi: "c" }, "第二章")).toEqual({ spineIndex: 1, cfi: "c", label: "第二章" });
   expect(locatorTarget({ kind: "pdf" }, "p").spineIndex).toBe(0);
   expect(locatorLabel({ kind: "epub", spineIndex: 1 }, zh)).toBe("章 2");
-  expect(locatorLabel({ kind: "pdf", page: 4 }, en)).toBe("Page 5");
+  expect(locatorLabel({ kind: "pdf", page: 4 }, en)).toBe("pg 5");
   expect(formatDeviceTime(0)).toBe("");
   expect(formatDeviceTime(1_700_000_000_000)).not.toBe("");
   const seen = deviceLastSeen({ id: "d", name: "n", platform: "macOS", lastSeenAt: 1_700_000_000_000, current: false }, en);
   expect(seen.startsWith("macOS · Last active ")).toBe(true);
   expect(deviceLastSeen({ id: "d", name: "n", platform: "Linux", lastSeenAt: 0, current: false }, en)).toBe("Linux");
   expect(maskKey("sk-demo-emberquire-2026")).toBe("sk-••••••2026");
+  expect(maskKey("abc1234")).toBe("••••••");
+  expect(isSecureURL("https://sync.example.com/v1")).toBe(true);
+  expect(isSecureURL("http://localhost:8787/v1")).toBe(true);
+  expect(isSecureURL("http://sync.example.com/v1")).toBe(false);
   expect(maskKey("")).toBe("");
   expect(maskKey("abc")).toBe("••••");
 });
@@ -335,6 +340,9 @@ test("mock backend: sync, E2EE unlock/enable, devices, uploads and AI config", (
   b.saveAIConfig({ ...saved, apiKey: "sk-new-key-1234" });
   expect(b.aiConfig().apiKey).toBe("sk-new-key-1234");
   expect(() => b.saveAIConfig({ ...saved, baseURL: "not a url" })).toThrow();
+  expect(() => b.saveAIConfig({ ...saved, baseURL: "http://api.example.com/v1" })).toThrow();
+  expect(b.saveAIConfig({ ...saved, baseURL: "http://localhost:11434/v1" }) === undefined).toBe(true);
+  expect(b.aiConfig().baseURL).toBe("http://localhost:11434/v1");
 
   const out = b.logout();
   expect(out.signedIn).toBe(false);
@@ -342,6 +350,7 @@ test("mock backend: sync, E2EE unlock/enable, devices, uploads and AI config", (
   expect(b.devices().length).toBe(0);
 
   expect(() => b.sendCode("https://sync.example.com/v1", "bad")).toThrow();
+  expect(() => b.sendCode("http://sync.example.com/v1", "reader@example.com")).toThrow();
   expect(b.sendCode("https://sync.example.com/v1", "reader@example.com").devCode).toBe(MOCK_DEV_CODE);
   expect(() => b.verifyCode("https://sync.example.com/v1", "reader@example.com", "000000")).toThrow();
   const signedIn = b.verifyCode("https://sync.example.com/v1/", "reader@example.com", MOCK_DEV_CODE);
@@ -387,7 +396,7 @@ test("adaptRustBinding speaks the stage 2 JSON contract and the stage 5 services
   expect(binding.bookmarks(BOOK).length).toBe(0);
 
   const note = binding.upsertAnnotation({ id: "", bookId: BOOK, locator: { kind: "epub", spineIndex: 0 }, color: "yellow", note: "手写", createdAt: "", updatedAt: "" });
-  expect(note.id).toBe("an-1");
+  expect(note.id).toBe("an-2");
   expect(binding.annotations(BOOK).map((n) => n.note)).toEqual(["手写"]);
   binding.deleteAnnotation(note.id);
   expect(binding.annotations(BOOK).length).toBe(0);
@@ -412,9 +421,11 @@ test("adaptRustBinding speaks the stage 2 JSON contract and the stage 5 services
   expect(store.settings["ui.eink"]).toBe("true");
   expect(store.settings["reader.theme"]).toBe("eink");
   expect(store.settings["reader.font"]).toBe("mono");
-  expect(store.settings["reader.font_size"]).toBe("21px");
+  expect(store.settings["reader.font_size"]).toBe("21");
   expect(store.settings["reader.line_height"]).toBe("2.3");
-  expect(store.settings["reader.animations"]).toBe("false");
+  expect(store.settings["reader.animations"]).toBe("0");
+  expect(store.settings["reader.publisher_styles"]).toBe("0");
+  expect(store.settings["reader.publisher_fonts"]).toBe("1");
   expect(store.synced["reader.theme"]).toBe(true);
   expect(store.synced["ui.eink"]).toBe(false);
   const back = binding.preferences();
