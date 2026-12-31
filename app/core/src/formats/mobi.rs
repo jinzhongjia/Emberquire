@@ -220,7 +220,12 @@ impl Document {
     pub fn image(&self, data: &[u8], n: usize) -> Result<(Vec<u8>, &'static str)> {
         let base = self
             .image_base
-            .filter(|base| n >= 1 && base + n - 1 < self.records.len())
+            .filter(|base| {
+                n >= 1
+                    && base
+                        .checked_add(n - 1)
+                        .is_some_and(|i| i < self.records.len())
+            })
             .ok_or_else(|| FormatError::new("image outside MOBI records"))?;
         let rec = read_record(data, self.records[base + n - 1]).map_err(|_| bad())?;
         match image_ext(rec) {
@@ -265,7 +270,7 @@ fn text(
             out.extend_from_slice(raw);
         }
     }
-    if out.len() > text_length + (1 << 20) {
+    if out.len() > text_length.saturating_add(1 << 20) {
         out.truncate(text_length);
     }
     Ok(to_valid_utf8(&out))

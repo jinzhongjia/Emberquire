@@ -26,15 +26,53 @@ pub(super) fn image_media(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Title from the first page's parent directory, else `fallback`.
-pub(super) fn dir_title(first_page: &str, fallback: &str) -> String {
-    let Some((dir, _)) = first_page.rsplit_once('/') else {
-        return fallback.to_owned();
-    };
-    match dir.trim_end_matches('/').rsplit('/').next() {
-        Some(base) if !base.is_empty() => base.to_owned(),
-        _ => fallback.to_owned(),
+/// Lexically cleans a slash-separated path like Go's `path.Clean`.
+fn clean_path(path: &str) -> String {
+    let absolute = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for component in path.split('/') {
+        match component {
+            "" | "." => {}
+            ".." => {
+                if parts.last().is_some_and(|last| *last != "..") {
+                    parts.pop();
+                } else if !absolute {
+                    parts.push("..");
+                }
+            }
+            c => parts.push(c),
+        }
     }
+    let joined = parts.join("/");
+    if absolute {
+        format!("/{joined}")
+    } else if joined.is_empty() {
+        ".".to_owned()
+    } else {
+        joined
+    }
+}
+
+/// Go's `path.Dir` for slash-separated archive entry names.
+fn path_dir(path: &str) -> String {
+    match path.rfind('/') {
+        None => ".".to_owned(),
+        Some(0) => "/".to_owned(),
+        Some(i) => clean_path(&path[..i]),
+    }
+}
+
+/// Title from the first page's parent directory, else `fallback`
+/// (Go: `dir := path.Dir(first); if dir != "." && dir != "/" { path.Base(dir) }`).
+pub(super) fn dir_title(first_page: &str, fallback: &str) -> String {
+    let dir = path_dir(first_page);
+    if dir != "."
+        && dir != "/"
+        && let Some(base) = dir.rsplit('/').next().filter(|b| !b.is_empty())
+    {
+        return base.to_owned();
+    }
+    fallback.to_owned()
 }
 
 /// An opened CBZ archive.
@@ -151,6 +189,16 @@ mod tests {
     fn title_comes_from_first_directory() {
         let data = zip_of(&[("My Comic/001.jpg", b"a"), ("My Comic/002.jpg", b"b")]);
         assert_eq!(open(data).unwrap().title("fallback"), "My Comic");
+    }
+
+    #[test]
+    fn title_matches_go_path_semantics() {
+        assert_eq!(dir_title("./01.png", "fallback"), "fallback");
+        assert_eq!(dir_title("/01.png", "fallback"), "fallback");
+        assert_eq!(dir_title("a/./02.png", "fallback"), "a");
+        assert_eq!(dir_title("a/../02.png", "fallback"), "fallback");
+        assert_eq!(dir_title("/Comic/01.png", "fallback"), "Comic");
+        assert_eq!(dir_title("x/My Comic/01.png", "fallback"), "My Comic");
     }
 
     #[test]
