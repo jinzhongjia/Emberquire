@@ -4,6 +4,7 @@
 //! `ext/emberquire-native`. The schema (`migrations/`) is the one the Go
 //! implementation shipped, so existing databases open unchanged.
 
+pub mod formats;
 pub mod model;
 pub mod store;
 
