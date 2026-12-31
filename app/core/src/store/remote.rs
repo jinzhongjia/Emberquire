@@ -41,7 +41,15 @@ impl Store {
     pub fn outbox(&self, limit: i64) -> Result<Vec<OutboxOp>> {
         let mut stmt = self.db.prepare("SELECT seq, op_id, entity, entity_id, hlc, kind, payload FROM outbox ORDER BY seq LIMIT ?1")?;
         let rows = stmt.query_map([limit], |r| {
-            Ok(OutboxOp { seq: r.get(0)?, op_id: r.get(1)?, entity: r.get(2)?, entity_id: r.get(3)?, hlc: r.get(4)?, kind: r.get(5)?, payload: r.get(6)? })
+            Ok(OutboxOp {
+                seq: r.get(0)?,
+                op_id: r.get(1)?,
+                entity: r.get(2)?,
+                entity_id: r.get(3)?,
+                hlc: r.get(4)?,
+                kind: r.get(5)?,
+                payload: r.get(6)?,
+            })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -49,18 +57,31 @@ impl Store {
     /// The stable local device ULID, created on first use.
     pub fn device_id(&mut self) -> Result<String> {
         let tx = self.db.transaction()?;
-        tx.execute("INSERT OR IGNORE INTO sync_state VALUES ('device_id', ?1)", [new_id()])?;
-        let device = tx.query_row("SELECT v FROM sync_state WHERE k = 'device_id'", [], |r| r.get(0))?;
+        tx.execute(
+            "INSERT OR IGNORE INTO sync_state VALUES ('device_id', ?1)",
+            [new_id()],
+        )?;
+        let device = tx.query_row("SELECT v FROM sync_state WHERE k = 'device_id'", [], |r| {
+            r.get(0)
+        })?;
         tx.commit()?;
         Ok(device)
     }
 
     /// The highest server seq applied locally (0 before the first pull).
     pub fn cursor(&self) -> Result<i64> {
-        let raw: Option<String> = self.db.query_row("SELECT v FROM sync_state WHERE k = 'last_seq'", [], |r| r.get(0)).optional()?;
+        let raw: Option<String> = self
+            .db
+            .query_row("SELECT v FROM sync_state WHERE k = 'last_seq'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
         match raw {
             None => Ok(0),
-            Some(v) => v.trim().parse().map_err(|_| Error::Invalid(format!("corrupt cursor: {v}"))),
+            Some(v) => v
+                .trim()
+                .parse()
+                .map_err(|_| Error::Invalid(format!("corrupt cursor: {v}"))),
         }
     }
 
@@ -137,7 +158,11 @@ fn observe(tx: &Transaction, hlc: &str) -> Result<()> {
 fn apply_op(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     observe(tx, &op.hlc)?;
     let current: Option<String> = tx
-        .query_row("SELECT hlc FROM entities WHERE entity = ?1 AND entity_id = ?2", params![op.entity, op.entity_id], |r| r.get(0))
+        .query_row(
+            "SELECT hlc FROM entities WHERE entity = ?1 AND entity_id = ?2",
+            params![op.entity, op.entity_id],
+            |r| r.get(0),
+        )
         .optional()?;
     if current.is_some_and(|c| c >= op.hlc) {
         return Ok(()); // local state is already at least as new
@@ -171,7 +196,10 @@ pub(crate) fn stub_book(tx: &Transaction, id: &str, hlc: &str) -> Result<()> {
 
 fn apply_book(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     if op.kind == "delete" {
-        tx.execute("UPDATE books SET deleted = 1, hlc = ?1 WHERE id = ?2", params![op.hlc, op.entity_id])?;
+        tx.execute(
+            "UPDATE books SET deleted = 1, hlc = ?1 WHERE id = ?2",
+            params![op.hlc, op.entity_id],
+        )?;
         return Ok(());
     }
     let mut book: Book = serde_json::from_str(&op.payload)?;

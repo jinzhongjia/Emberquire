@@ -8,5 +8,8 @@ pub mod model;
 pub mod store;
 pub mod ts;
 
-pub use model::{AccessibilityInfo, Annotation, BookInfo, Book, Bookmark, Citation, Conversation, Locator, Message, ReadingStat, SearchHit, Shelf, TextChunk};
+pub use model::{
+    AccessibilityInfo, Annotation, Book, BookInfo, Bookmark, Citation, Conversation, Locator,
+    Message, ReadingStat, SearchHit, Shelf, TextChunk,
+};
 pub use store::{Error, Store};

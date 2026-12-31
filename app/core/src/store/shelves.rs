@@ -17,7 +17,12 @@ fn shelf_payload(shelf_id: &str, book_id: &str) -> serde_json::Value {
 }
 
 fn shelf_row(r: &rusqlite::Row) -> rusqlite::Result<Shelf> {
-    Ok(Shelf { id: r.get(0)?, name: r.get(1)?, position: r.get(2)?, created_at: r.get(3)? })
+    Ok(Shelf {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        position: r.get(2)?,
+        created_at: r.get(3)?,
+    })
 }
 
 impl Store {
@@ -25,9 +30,18 @@ impl Store {
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
         let position: i64 = tx
-            .query_row("SELECT COALESCE(MAX(position) + 1, 0) FROM shelves WHERE deleted = 0", [], |r| r.get(0))
+            .query_row(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM shelves WHERE deleted = 0",
+                [],
+                |r| r.get(0),
+            )
             .unwrap_or(0);
-        let shelf = Shelf { id: new_id(), name: name.into(), position, created_at: now_ms() };
+        let shelf = Shelf {
+            id: new_id(),
+            name: name.into(),
+            position,
+            created_at: now_ms(),
+        };
         tx.execute(
             "INSERT INTO shelves (id, name, position, hlc, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![shelf.id, name, shelf.position, hlc, shelf.created_at],
@@ -47,17 +61,30 @@ impl Store {
     pub fn delete_shelf(&mut self, id: &str) -> Result<()> {
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
-        expect_changed(tx.execute("UPDATE shelves SET deleted = 1, hlc = ?1 WHERE id = ?2 AND deleted = 0", params![hlc, id])?)?;
+        expect_changed(tx.execute(
+            "UPDATE shelves SET deleted = 1, hlc = ?1 WHERE id = ?2 AND deleted = 0",
+            params![hlc, id],
+        )?)?;
         record_delete(&tx, "shelf", id, &hlc, &serde_json::json!({ "id": id }))?;
         let members: Vec<String> = {
-            let mut stmt = tx.prepare("SELECT book_id FROM shelf_items WHERE shelf_id = ?1 AND deleted = 0")?;
+            let mut stmt =
+                tx.prepare("SELECT book_id FROM shelf_items WHERE shelf_id = ?1 AND deleted = 0")?;
             let rows = stmt.query_map([id], |r| r.get(0))?;
             rows.collect::<std::result::Result<_, _>>()?
         };
         for book_id in members {
             let item_hlc = revision(&tx)?;
-            tx.execute("UPDATE shelf_items SET deleted = 1, hlc = ?1 WHERE shelf_id = ?2 AND book_id = ?3", params![item_hlc, id, book_id])?;
-            record_delete(&tx, "shelf_item", &shelf_item_id(id, &book_id), &item_hlc, &shelf_payload(id, &book_id))?;
+            tx.execute(
+                "UPDATE shelf_items SET deleted = 1, hlc = ?1 WHERE shelf_id = ?2 AND book_id = ?3",
+                params![item_hlc, id, book_id],
+            )?;
+            record_delete(
+                &tx,
+                "shelf_item",
+                &shelf_item_id(id, &book_id),
+                &item_hlc,
+                &shelf_payload(id, &book_id),
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -72,7 +99,13 @@ impl Store {
              ON CONFLICT(shelf_id, book_id) DO UPDATE SET deleted = 0, hlc = excluded.hlc",
             params![shelf_id, book_id, hlc, now_ms()],
         )?;
-        record_upsert(&tx, "shelf_item", &shelf_item_id(shelf_id, book_id), &hlc, &shelf_payload(shelf_id, book_id))?;
+        record_upsert(
+            &tx,
+            "shelf_item",
+            &shelf_item_id(shelf_id, book_id),
+            &hlc,
+            &shelf_payload(shelf_id, book_id),
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -80,8 +113,17 @@ impl Store {
     pub fn remove_from_shelf(&mut self, shelf_id: &str, book_id: &str) -> Result<()> {
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
-        tx.execute("UPDATE shelf_items SET deleted = 1, hlc = ?1 WHERE shelf_id = ?2 AND book_id = ?3", params![hlc, shelf_id, book_id])?;
-        record_delete(&tx, "shelf_item", &shelf_item_id(shelf_id, book_id), &hlc, &shelf_payload(shelf_id, book_id))?;
+        tx.execute(
+            "UPDATE shelf_items SET deleted = 1, hlc = ?1 WHERE shelf_id = ?2 AND book_id = ?3",
+            params![hlc, shelf_id, book_id],
+        )?;
+        record_delete(
+            &tx,
+            "shelf_item",
+            &shelf_item_id(shelf_id, book_id),
+            &hlc,
+            &shelf_payload(shelf_id, book_id),
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -97,7 +139,9 @@ impl Store {
 
     /// Book IDs currently in a shelf.
     pub fn books_in_shelf(&self, shelf_id: &str) -> Result<BTreeSet<String>> {
-        let mut stmt = self.db.prepare("SELECT book_id FROM shelf_items WHERE shelf_id = ?1 AND deleted = 0")?;
+        let mut stmt = self
+            .db
+            .prepare("SELECT book_id FROM shelf_items WHERE shelf_id = ?1 AND deleted = 0")?;
         let rows = stmt.query_map([shelf_id], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -110,8 +154,15 @@ impl Store {
         }
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
-        expect_changed(tx.execute("UPDATE shelves SET name = ?1, hlc = ?2 WHERE id = ?3 AND deleted = 0", params![name, hlc, id])?)?;
-        let shelf = tx.query_row("SELECT id, name, position, created_at FROM shelves WHERE id = ?1", [id], shelf_row)?;
+        expect_changed(tx.execute(
+            "UPDATE shelves SET name = ?1, hlc = ?2 WHERE id = ?3 AND deleted = 0",
+            params![name, hlc, id],
+        )?)?;
+        let shelf = tx.query_row(
+            "SELECT id, name, position, created_at FROM shelves WHERE id = ?1",
+            [id],
+            shelf_row,
+        )?;
         record_upsert(&tx, "shelf", id, &hlc, &shelf)?;
         tx.commit()?;
         Ok(())
@@ -143,9 +194,26 @@ impl Store {
         list[other].1 = a;
         for idx in [at, other] {
             let (rid, pos, created) = list[idx].clone();
-            tx.execute("UPDATE shelves SET position = ?1, hlc = ?2 WHERE id = ?3", params![pos, hlc, rid])?;
-            let name: String = tx.query_row("SELECT name FROM shelves WHERE id = ?1", [&rid], |r| r.get(0))?;
-            record_upsert(&tx, "shelf", &rid, &hlc, &Shelf { id: rid.clone(), name, position: pos, created_at: created })?;
+            tx.execute(
+                "UPDATE shelves SET position = ?1, hlc = ?2 WHERE id = ?3",
+                params![pos, hlc, rid],
+            )?;
+            let name: String =
+                tx.query_row("SELECT name FROM shelves WHERE id = ?1", [&rid], |r| {
+                    r.get(0)
+                })?;
+            record_upsert(
+                &tx,
+                "shelf",
+                &rid,
+                &hlc,
+                &Shelf {
+                    id: rid.clone(),
+                    name,
+                    position: pos,
+                    created_at: created,
+                },
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -155,14 +223,21 @@ impl Store {
 /// Merges a remote shelf op.
 pub(crate) fn apply_shelf(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     if op.kind == "delete" {
-        tx.execute("UPDATE shelves SET deleted = 1, hlc = ?1 WHERE id = ?2", params![op.hlc, op.entity_id])?;
+        tx.execute(
+            "UPDATE shelves SET deleted = 1, hlc = ?1 WHERE id = ?2",
+            params![op.hlc, op.entity_id],
+        )?;
         return Ok(());
     }
     let mut shelf: Shelf = serde_json::from_str(&op.payload)?;
     if shelf.id.is_empty() {
         shelf.id = op.entity_id.clone();
     }
-    let created = if shelf.created_at <= 0 { now_ms() } else { shelf.created_at };
+    let created = if shelf.created_at <= 0 {
+        now_ms()
+    } else {
+        shelf.created_at
+    };
     tx.execute(
         "INSERT INTO shelves (id, name, position, hlc, created_at) VALUES (?1, ?2, ?3, ?4, ?5) \
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, position = excluded.position, hlc = excluded.hlc, deleted = 0",
@@ -197,7 +272,10 @@ pub(crate) fn apply_shelf_item(tx: &Transaction, op: &RemoteOp) -> Result<()> {
         return Ok(());
     }
     if op.kind == "delete" {
-        tx.execute("UPDATE shelf_items SET deleted = 1, hlc = ?1 WHERE shelf_id = ?2 AND book_id = ?3", params![op.hlc, shelf_id, book_id])?;
+        tx.execute(
+            "UPDATE shelf_items SET deleted = 1, hlc = ?1 WHERE shelf_id = ?2 AND book_id = ?3",
+            params![op.hlc, shelf_id, book_id],
+        )?;
         return Ok(());
     }
     remote::stub_book(tx, &book_id, &op.hlc)?;

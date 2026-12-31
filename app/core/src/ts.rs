@@ -34,7 +34,12 @@ pub fn format(ms: i64) -> String {
     let frac = ms.rem_euclid(1000);
     let (y, mo, d) = civil_from_days(secs.div_euclid(86400));
     let rem = secs.rem_euclid(86400);
-    let mut out = format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}", rem / 3600, rem % 3600 / 60, rem % 60);
+    let mut out = format!(
+        "{y:04}-{mo:02}-{d:02}T{:02}:{:02}:{:02}",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    );
     if frac != 0 {
         let f = format!("{frac:03}");
         out.push('.');
@@ -47,11 +52,24 @@ pub fn format(ms: i64) -> String {
 /// RFC 3339 → Unix milliseconds (sub-millisecond digits are dropped).
 pub fn parse(s: &str) -> Option<i64> {
     let b = s.as_bytes();
-    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || !(b[10] == b'T' || b[10] == b't' || b[10] == b' ') || b[13] != b':' || b[16] != b':' {
+    if b.len() < 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !(b[10] == b'T' || b[10] == b't' || b[10] == b' ')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
         return None;
     }
     let num = |a: usize, z: usize| s.get(a..z)?.parse::<i64>().ok();
-    let (y, mo, d, h, mi, sec) = (num(0, 4)?, num(5, 7)?, num(8, 10)?, num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    let (y, mo, d, h, mi, sec) = (
+        num(0, 4)?,
+        num(5, 7)?,
+        num(8, 10)?,
+        num(11, 13)?,
+        num(14, 16)?,
+        num(17, 19)?,
+    );
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || sec > 60 {
         return None;
     }
@@ -97,7 +115,9 @@ pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
     }
     match Raw::deserialize(d)? {
         Raw::Ms(ms) => Ok(ms),
-        Raw::Text(t) => parse(&t).ok_or_else(|| serde::de::Error::custom(format!("invalid RFC 3339 time: {t}"))),
+        Raw::Text(t) => {
+            parse(&t).ok_or_else(|| serde::de::Error::custom(format!("invalid RFC 3339 time: {t}")))
+        }
     }
 }
 
@@ -113,9 +133,17 @@ mod tests {
         assert_eq!(format(1_798_686_604_000), "2026-12-31T03:10:04Z");
         assert_eq!(format(1_798_686_604_500), "2026-12-31T03:10:04.5Z");
         assert_eq!(parse("2026-12-31T11:10:04.978+08:00"), Some(ms));
-        assert_eq!(parse("2026-12-31T03:10:04.978123456Z"), Some(ms), "Go nanoseconds");
+        assert_eq!(
+            parse("2026-12-31T03:10:04.978123456Z"),
+            Some(ms),
+            "Go nanoseconds"
+        );
         assert_eq!(parse("not a time"), None);
         assert_eq!(parse(&format(0)), Some(0));
-        assert_eq!(parse("0001-01-01T00:00:00Z").map(|m| m < 0), Some(true), "Go zero time");
+        assert_eq!(
+            parse("0001-01-01T00:00:00Z").map(|m| m < 0),
+            Some(true),
+            "Go zero time"
+        );
     }
 }

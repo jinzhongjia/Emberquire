@@ -65,7 +65,9 @@ pub struct Store {
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let db = Connection::open(path.as_ref())?;
-        db.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;")?;
+        db.execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;",
+        )?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -102,7 +104,8 @@ pub(crate) fn expect_changed(n: usize) -> Result<()> {
     if n == 0 { Err(Error::NotFound) } else { Ok(()) }
 }
 
-pub(crate) const BOOK_COLUMNS: &str = "id, hash, format, path, size, title, author, COALESCE(cover_path, ''), added_at";
+pub(crate) const BOOK_COLUMNS: &str =
+    "id, hash, format, path, size, title, author, COALESCE(cover_path, ''), added_at";
 
 pub(crate) fn book_row(r: &rusqlite::Row) -> rusqlite::Result<Book> {
     book_row_at(r, 0)
@@ -126,14 +129,25 @@ pub(crate) fn book_row_at(r: &rusqlite::Row, o: usize) -> rusqlite::Result<Book>
 /// Hybrid logical clock, stored in `sync_state`; returns `"<hlc>@<device>"`
 /// (same format as the Go store, `%016x-%08x`).
 pub(crate) fn revision(tx: &Transaction) -> Result<String> {
-    tx.execute("INSERT OR IGNORE INTO sync_state VALUES ('device_id', ?1)", [new_id()])?;
-    let device: String = tx.query_row("SELECT v FROM sync_state WHERE k = 'device_id'", [], |r| r.get(0))?;
-    let previous: Option<String> = tx.query_row("SELECT v FROM sync_state WHERE k = 'hlc'", [], |r| r.get(0)).optional()?;
+    tx.execute(
+        "INSERT OR IGNORE INTO sync_state VALUES ('device_id', ?1)",
+        [new_id()],
+    )?;
+    let device: String =
+        tx.query_row("SELECT v FROM sync_state WHERE k = 'device_id'", [], |r| {
+            r.get(0)
+        })?;
+    let previous: Option<String> = tx
+        .query_row("SELECT v FROM sync_state WHERE k = 'hlc'", [], |r| r.get(0))
+        .optional()?;
     let (mut physical, mut logical) = (0i64, 0u32);
     if let Some(p) = previous {
-        let parsed = p
-            .split_once('-')
-            .and_then(|(a, b)| Some((i64::from_str_radix(a, 16).ok()?, u32::from_str_radix(b, 16).ok()?)));
+        let parsed = p.split_once('-').and_then(|(a, b)| {
+            Some((
+                i64::from_str_radix(a, 16).ok()?,
+                u32::from_str_radix(b, 16).ok()?,
+            ))
+        });
         match parsed {
             Some((a, b)) => (physical, logical) = (a, b),
             None => return Err(Error::Invalid(format!("corrupt hlc state: {p}"))),
@@ -149,7 +163,10 @@ pub(crate) fn revision(tx: &Transaction) -> Result<String> {
         logical += 1;
     }
     let hlc = format!("{physical:016x}-{logical:08x}");
-    tx.execute("INSERT INTO sync_state VALUES ('hlc', ?1) ON CONFLICT(k) DO UPDATE SET v = excluded.v", [&hlc])?;
+    tx.execute(
+        "INSERT INTO sync_state VALUES ('hlc', ?1) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+        [&hlc],
+    )?;
     Ok(format!("{hlc}@{device}"))
 }
 
@@ -161,7 +178,14 @@ pub(crate) fn mark_entity(tx: &Transaction, entity: &str, id: &str, hlc: &str) -
     Ok(())
 }
 
-pub(crate) fn enqueue_raw(tx: &Transaction, entity: &str, id: &str, hlc: &str, kind: &str, payload: &str) -> Result<()> {
+pub(crate) fn enqueue_raw(
+    tx: &Transaction,
+    entity: &str,
+    id: &str,
+    hlc: &str,
+    kind: &str,
+    payload: &str,
+) -> Result<()> {
     tx.execute(
         "INSERT INTO outbox (op_id, entity, entity_id, hlc, kind, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![new_id(), entity, id, hlc, kind, payload, now_ms()],
@@ -169,18 +193,37 @@ pub(crate) fn enqueue_raw(tx: &Transaction, entity: &str, id: &str, hlc: &str, k
     Ok(())
 }
 
-pub(crate) fn enqueue(tx: &Transaction, entity: &str, id: &str, hlc: &str, kind: &str, payload: &impl Serialize) -> Result<()> {
+pub(crate) fn enqueue(
+    tx: &Transaction,
+    entity: &str,
+    id: &str,
+    hlc: &str,
+    kind: &str,
+    payload: &impl Serialize,
+) -> Result<()> {
     enqueue_raw(tx, entity, id, hlc, kind, &serde_json::to_string(payload)?)
 }
 
 /// `mark_entity` + `enqueue` of an upsert, the tail of nearly every write.
-pub(crate) fn record_upsert(tx: &Transaction, entity: &str, id: &str, hlc: &str, payload: &impl Serialize) -> Result<()> {
+pub(crate) fn record_upsert(
+    tx: &Transaction,
+    entity: &str,
+    id: &str,
+    hlc: &str,
+    payload: &impl Serialize,
+) -> Result<()> {
     mark_entity(tx, entity, id, hlc)?;
     enqueue(tx, entity, id, hlc, "upsert", payload)
 }
 
 /// `mark_entity` + `enqueue` of a delete op carrying `payload`.
-pub(crate) fn record_delete(tx: &Transaction, entity: &str, id: &str, hlc: &str, payload: &impl Serialize) -> Result<()> {
+pub(crate) fn record_delete(
+    tx: &Transaction,
+    entity: &str,
+    id: &str,
+    hlc: &str,
+    payload: &impl Serialize,
+) -> Result<()> {
     mark_entity(tx, entity, id, hlc)?;
     enqueue(tx, entity, id, hlc, "delete", payload)
 }
@@ -198,6 +241,12 @@ pub(crate) fn now_ms() -> i64 {
 pub(crate) fn new_id() -> String {
     use std::sync::{Mutex, OnceLock};
     static GEN: OnceLock<Mutex<ulid::Generator>> = OnceLock::new();
-    let mut generator = GEN.get_or_init(|| Mutex::new(ulid::Generator::new())).lock().unwrap_or_else(|e| e.into_inner());
-    generator.generate().unwrap_or_else(|_| ulid::Ulid::new()).to_string()
+    let mut generator = GEN
+        .get_or_init(|| Mutex::new(ulid::Generator::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    generator
+        .generate()
+        .unwrap_or_else(|_| ulid::Ulid::new())
+        .to_string()
 }

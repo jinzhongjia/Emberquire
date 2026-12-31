@@ -39,7 +39,10 @@ impl Store {
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
         let id = tag_id(book_id, name);
-        tx.execute("UPDATE tags SET deleted = 1, hlc = ?1 WHERE id = ?2", params![hlc, id])?;
+        tx.execute(
+            "UPDATE tags SET deleted = 1, hlc = ?1 WHERE id = ?2",
+            params![hlc, id],
+        )?;
         record_delete(&tx, "tag", &id, &hlc, &tag_payload(book_id, name))?;
         tx.commit()?;
         Ok(())
@@ -53,8 +56,13 @@ impl Store {
         }
         let marks = vec!["?"; book_ids.len()].join(",");
         let mut stmt = self.db.prepare(&format!("SELECT book_id, name FROM tags WHERE deleted = 0 AND book_id IN ({marks}) ORDER BY name"))?;
-        let args: Vec<Value> = book_ids.iter().map(|id| Value::Text((*id).into())).collect();
-        let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let args: Vec<Value> = book_ids
+            .iter()
+            .map(|id| Value::Text((*id).into()))
+            .collect();
+        let rows = stmt.query_map(rusqlite::params_from_iter(args), |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
         for row in rows {
             let (book_id, name) = row?;
             out.entry(book_id).or_default().push(name);
@@ -64,7 +72,9 @@ impl Store {
 
     /// Every live tag name, for filter suggestions.
     pub fn tag_names(&self) -> Result<Vec<String>> {
-        let mut stmt = self.db.prepare("SELECT DISTINCT name FROM tags WHERE deleted = 0 ORDER BY name")?;
+        let mut stmt = self
+            .db
+            .prepare("SELECT DISTINCT name FROM tags WHERE deleted = 0 ORDER BY name")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -96,10 +106,16 @@ pub(crate) fn apply_tag(tx: &Transaction, op: &RemoteOp) -> Result<()> {
         return Ok(());
     }
     if op.kind == "delete" {
-        tx.execute("UPDATE tags SET deleted = 1, hlc = ?1 WHERE id = ?2", params![op.hlc, op.entity_id])?;
+        tx.execute(
+            "UPDATE tags SET deleted = 1, hlc = ?1 WHERE id = ?2",
+            params![op.hlc, op.entity_id],
+        )?;
         return Ok(());
     }
     remote::stub_book(tx, &book_id, &op.hlc)?;
-    tx.execute(UPSERT_TAG, params![op.entity_id, book_id, name, op.hlc, now_ms()])?;
+    tx.execute(
+        UPSERT_TAG,
+        params![op.entity_id, book_id, name, op.hlc, now_ms()],
+    )?;
     Ok(())
 }

@@ -21,7 +21,13 @@ impl Store {
              ON CONFLICT(book_id) DO UPDATE SET locator = excluded.locator, percent = excluded.percent, hlc = excluded.hlc, updated_at = excluded.updated_at",
             params![book_id, data, loc.percent, hlc, now_ms()],
         )?;
-        record_upsert(&tx, "progress", book_id, &hlc, &serde_json::json!({ "bookId": book_id, "locator": loc }))?;
+        record_upsert(
+            &tx,
+            "progress",
+            book_id,
+            &hlc,
+            &serde_json::json!({ "bookId": book_id, "locator": loc }),
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -29,7 +35,11 @@ impl Store {
     pub fn progress(&self, book_id: &str) -> Result<Locator> {
         let raw: String = self
             .db
-            .query_row("SELECT locator FROM reading_state WHERE book_id = ?1", [book_id], |r| r.get(0))
+            .query_row(
+                "SELECT locator FROM reading_state WHERE book_id = ?1",
+                [book_id],
+                |r| r.get(0),
+            )
             .optional()?
             .ok_or(Error::NotFound)?;
         Ok(serde_json::from_str(&raw)?)
@@ -37,14 +47,18 @@ impl Store {
 
     /// Percent read (0–1) per book that has state.
     pub fn progress_by_book(&self) -> Result<BTreeMap<String, f64>> {
-        let mut stmt = self.db.prepare("SELECT book_id, percent FROM reading_state")?;
+        let mut stmt = self
+            .db
+            .prepare("SELECT book_id, percent FROM reading_state")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Last-read timestamp (unix ms) per book.
     pub fn progress_times(&self) -> Result<BTreeMap<String, i64>> {
-        let mut stmt = self.db.prepare("SELECT book_id, updated_at FROM reading_state")?;
+        let mut stmt = self
+            .db
+            .prepare("SELECT book_id, updated_at FROM reading_state")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -66,13 +80,23 @@ impl Store {
     /// Per-book totals ordered by most time read.
     pub fn reading_stats(&self) -> Result<Vec<ReadingStat>> {
         let mut stmt = self.db.prepare("SELECT book_id, SUM(seconds), COUNT(*) FROM reading_time GROUP BY book_id ORDER BY 2 DESC")?;
-        let rows = stmt.query_map([], |r| Ok(ReadingStat { book_id: r.get(0)?, seconds: r.get(1)?, days: r.get(2)? }))?;
+        let rows = stmt.query_map([], |r| {
+            Ok(ReadingStat {
+                book_id: r.get(0)?,
+                seconds: r.get(1)?,
+                days: r.get(2)?,
+            })
+        })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Total reading seconds across all books.
     pub fn reading_total(&self) -> Result<i64> {
-        Ok(self.db.query_row("SELECT COALESCE(SUM(seconds), 0) FROM reading_time", [], |r| r.get(0))?)
+        Ok(self.db.query_row(
+            "SELECT COALESCE(SUM(seconds), 0) FROM reading_time",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     /// Seconds read in the last `days` days, inclusive of today.
@@ -88,7 +112,10 @@ impl Store {
 /// Merges a remote progress op.
 pub(crate) fn apply_progress(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     if op.kind == "delete" {
-        tx.execute("DELETE FROM reading_state WHERE book_id = ?1", [&op.entity_id])?;
+        tx.execute(
+            "DELETE FROM reading_state WHERE book_id = ?1",
+            [&op.entity_id],
+        )?;
         return Ok(());
     }
     #[derive(serde::Deserialize)]
@@ -99,7 +126,11 @@ pub(crate) fn apply_progress(tx: &Transaction, op: &RemoteOp) -> Result<()> {
         locator: Locator,
     }
     let payload: Payload = serde_json::from_str(&op.payload)?;
-    let book_id = if payload.book_id.is_empty() { op.entity_id.clone() } else { payload.book_id };
+    let book_id = if payload.book_id.is_empty() {
+        op.entity_id.clone()
+    } else {
+        payload.book_id
+    };
     remote::stub_book(tx, &book_id, &op.hlc)?;
     tx.execute(
         "INSERT INTO reading_state (book_id, locator, percent, hlc, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) \

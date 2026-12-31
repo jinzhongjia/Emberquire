@@ -41,7 +41,8 @@ impl Store {
         let mut shelf_by_book = BTreeMap::new();
         {
             let mut stmt = self.db.prepare("SELECT book_id, shelf_id FROM shelf_items WHERE deleted = 0 ORDER BY added_at, rowid")?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
             for row in rows {
                 let (book_id, shelf_id) = row?;
                 shelf_by_book.entry(book_id).or_insert(shelf_id);
@@ -67,6 +68,9 @@ impl Store {
     /// metadata (language, publisher, accessibility …) joins in with the
     /// format parsers.
     pub fn book_info(&self, id: &str) -> Result<BookInfo> {
-        Ok(BookInfo { book: self.book(id)?, ..Default::default() })
+        Ok(BookInfo {
+            book: self.book(id)?,
+            ..Default::default()
+        })
     }
 }

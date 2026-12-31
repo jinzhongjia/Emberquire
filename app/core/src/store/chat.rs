@@ -6,12 +6,21 @@ use super::*;
 use crate::model::{Citation, Conversation, Message};
 
 fn encode_citations(citations: &[Citation]) -> Result<String> {
-    if citations.is_empty() { Ok("[]".into()) } else { Ok(serde_json::to_string(citations)?) }
+    if citations.is_empty() {
+        Ok("[]".into())
+    } else {
+        Ok(serde_json::to_string(citations)?)
+    }
 }
 
 impl Store {
     pub fn create_conversation(&mut self, book_id: &str, title: &str) -> Result<Conversation> {
-        let conv = Conversation { id: new_id(), book_id: book_id.into(), title: title.into(), created_at: now_ms() };
+        let conv = Conversation {
+            id: new_id(),
+            book_id: book_id.into(),
+            title: title.into(),
+            created_at: now_ms(),
+        };
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
         tx.execute(
@@ -27,7 +36,14 @@ impl Store {
         let mut stmt = self.db.prepare(
             "SELECT id, COALESCE(book_id, ''), title, created_at FROM conversations WHERE book_id = ?1 AND deleted = 0 ORDER BY created_at, id",
         )?;
-        let rows = stmt.query_map([book_id], |r| Ok(Conversation { id: r.get(0)?, book_id: r.get(1)?, title: r.get(2)?, created_at: r.get(3)? }))?;
+        let rows = stmt.query_map([book_id], |r| {
+            Ok(Conversation {
+                id: r.get(0)?,
+                book_id: r.get(1)?,
+                title: r.get(2)?,
+                created_at: r.get(3)?,
+            })
+        })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
@@ -82,17 +98,36 @@ impl Store {
     pub fn delete_conversation(&mut self, id: &str) -> Result<()> {
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
-        expect_changed(tx.execute("UPDATE conversations SET deleted = 1, hlc = ?1 WHERE id = ?2 AND deleted = 0", params![hlc, id])?)?;
+        expect_changed(tx.execute(
+            "UPDATE conversations SET deleted = 1, hlc = ?1 WHERE id = ?2 AND deleted = 0",
+            params![hlc, id],
+        )?)?;
         let ids: Vec<String> = {
-            let mut stmt = tx.prepare("SELECT id FROM messages WHERE conversation_id = ?1 AND deleted = 0")?;
+            let mut stmt =
+                tx.prepare("SELECT id FROM messages WHERE conversation_id = ?1 AND deleted = 0")?;
             let rows = stmt.query_map([id], |r| r.get(0))?;
             rows.collect::<std::result::Result<_, _>>()?
         };
         for mid in ids {
-            tx.execute("UPDATE messages SET deleted = 1, hlc = ?1 WHERE id = ?2", params![hlc, mid])?;
-            record_delete(&tx, "message", &mid, &hlc, &serde_json::json!({ "id": mid }))?;
+            tx.execute(
+                "UPDATE messages SET deleted = 1, hlc = ?1 WHERE id = ?2",
+                params![hlc, mid],
+            )?;
+            record_delete(
+                &tx,
+                "message",
+                &mid,
+                &hlc,
+                &serde_json::json!({ "id": mid }),
+            )?;
         }
-        record_delete(&tx, "conversation", id, &hlc, &serde_json::json!({ "id": id }))?;
+        record_delete(
+            &tx,
+            "conversation",
+            id,
+            &hlc,
+            &serde_json::json!({ "id": id }),
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -101,7 +136,10 @@ impl Store {
 /// Merges a remote conversation op.
 pub(crate) fn apply_conversation(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     if op.kind == "delete" {
-        tx.execute("UPDATE conversations SET deleted = 1, hlc = ?1 WHERE id = ?2", params![op.hlc, op.entity_id])?;
+        tx.execute(
+            "UPDATE conversations SET deleted = 1, hlc = ?1 WHERE id = ?2",
+            params![op.hlc, op.entity_id],
+        )?;
         return Ok(());
     }
     let mut conv: Conversation = serde_json::from_str(&op.payload)?;
@@ -111,7 +149,11 @@ pub(crate) fn apply_conversation(tx: &Transaction, op: &RemoteOp) -> Result<()> 
     if !conv.book_id.is_empty() {
         remote::stub_book(tx, &conv.book_id, &op.hlc)?;
     }
-    let created = if conv.created_at <= 0 { now_ms() } else { conv.created_at };
+    let created = if conv.created_at <= 0 {
+        now_ms()
+    } else {
+        conv.created_at
+    };
     tx.execute(
         "INSERT INTO conversations (id, book_id, title, hlc, created_at) VALUES (?1, NULLIF(?2, ''), ?3, ?4, ?5) \
          ON CONFLICT(id) DO UPDATE SET title = excluded.title, book_id = excluded.book_id, hlc = excluded.hlc, deleted = 0",
@@ -123,7 +165,10 @@ pub(crate) fn apply_conversation(tx: &Transaction, op: &RemoteOp) -> Result<()> 
 /// Merges a remote message op.
 pub(crate) fn apply_message(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     if op.kind == "delete" {
-        tx.execute("UPDATE messages SET deleted = 1, hlc = ?1 WHERE id = ?2", params![op.hlc, op.entity_id])?;
+        tx.execute(
+            "UPDATE messages SET deleted = 1, hlc = ?1 WHERE id = ?2",
+            params![op.hlc, op.entity_id],
+        )?;
         return Ok(());
     }
     let mut msg: Message = serde_json::from_str(&op.payload)?;
@@ -137,7 +182,11 @@ pub(crate) fn apply_message(tx: &Transaction, op: &RemoteOp) -> Result<()> {
         "INSERT INTO conversations (id, book_id, title, hlc, created_at) SELECT ?1, NULL, '', ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM conversations WHERE id = ?1)",
         params![msg.conversation_id, op.hlc, now_ms()],
     )?;
-    let created = if msg.created_at <= 0 { now_ms() } else { msg.created_at };
+    let created = if msg.created_at <= 0 {
+        now_ms()
+    } else {
+        msg.created_at
+    };
     let role = match msg.role.as_str() {
         "user" | "assistant" | "system" => msg.role.as_str(),
         _ => "assistant",

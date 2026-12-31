@@ -187,25 +187,57 @@ pub struct ReadingStat {
 pub struct AccessibilityInfo {
     #[serde(rename = "accessModes", default, skip_serializing_if = "Vec::is_empty")]
     pub access_modes: Vec<String>,
-    #[serde(rename = "accessModeSufficient", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "accessModeSufficient",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub access_mode_sufficient: Vec<String>,
-    #[serde(rename = "accessibilityFeatures", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "accessibilityFeatures",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub accessibility_features: Vec<String>,
-    #[serde(rename = "accessibilityHazards", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "accessibilityHazards",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub accessibility_hazards: Vec<String>,
-    #[serde(rename = "accessibilitySummary", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "accessibilitySummary",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub accessibility_summary: String,
     #[serde(rename = "conformsTo", default, skip_serializing_if = "Vec::is_empty")]
     pub conforms_to: Vec<String>,
     #[serde(rename = "certifiedBy", default, skip_serializing_if = "Vec::is_empty")]
     pub certified_by: Vec<String>,
-    #[serde(rename = "certifierCredential", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "certifierCredential",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub certifier_credential: Vec<String>,
-    #[serde(rename = "certifierReport", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "certifierReport",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub certifier_report: Vec<String>,
-    #[serde(rename = "accessibilityAPI", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "accessibilityAPI",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub accessibility_api: Vec<String>,
-    #[serde(rename = "accessibilityControl", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "accessibilityControl",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub accessibility_control: Vec<String>,
 }
 
@@ -224,7 +256,11 @@ pub struct BookInfo {
     pub description: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub series: String,
-    #[serde(rename = "seriesIndex", default, skip_serializing_if = "String::is_empty")]
+    #[serde(
+        rename = "seriesIndex",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
     pub series_index: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subjects: Vec<String>,

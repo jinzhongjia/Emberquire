@@ -8,7 +8,9 @@ use super::*;
 use crate::model::{Annotation, Bookmark, Locator};
 
 fn parse_locator(raw: String) -> rusqlite::Result<Locator> {
-    serde_json::from_str(&raw).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))
+    serde_json::from_str(&raw).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+    })
 }
 
 pub(crate) fn bookmark_row(r: &rusqlite::Row) -> rusqlite::Result<Bookmark> {
@@ -36,7 +38,8 @@ pub(crate) fn annotation_row(r: &rusqlite::Row) -> rusqlite::Result<Annotation> 
 }
 
 pub(crate) const BOOKMARK_COLUMNS: &str = "id, book_id, locator, label, created_at";
-pub(crate) const ANNOTATION_COLUMNS: &str = "id, book_id, locator, color, text, note, source, created_at, updated_at";
+pub(crate) const ANNOTATION_COLUMNS: &str =
+    "id, book_id, locator, color, text, note, source, created_at, updated_at";
 
 const UPSERT_ANNOTATION: &str = "INSERT INTO annotations (id, book_id, locator, color, text, note, source, hlc, created_at, updated_at) \
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
@@ -45,7 +48,13 @@ const UPSERT_ANNOTATION: &str = "INSERT INTO annotations (id, book_id, locator, 
 
 impl Store {
     pub fn add_bookmark(&mut self, book_id: &str, loc: &Locator, label: &str) -> Result<Bookmark> {
-        let mark = Bookmark { id: new_id(), book_id: book_id.into(), locator: loc.clone(), label: label.into(), created_at: now_ms() };
+        let mark = Bookmark {
+            id: new_id(),
+            book_id: book_id.into(),
+            locator: loc.clone(),
+            label: label.into(),
+            created_at: now_ms(),
+        };
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
         tx.execute(
@@ -61,8 +70,15 @@ impl Store {
     pub fn rename_bookmark(&mut self, id: &str, label: &str) -> Result<()> {
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
-        expect_changed(tx.execute("UPDATE bookmarks SET label = ?1, hlc = ?2 WHERE id = ?3 AND deleted = 0", params![label, hlc, id])?)?;
-        let mark = tx.query_row(&format!("SELECT {BOOKMARK_COLUMNS} FROM bookmarks WHERE id = ?1"), [id], bookmark_row)?;
+        expect_changed(tx.execute(
+            "UPDATE bookmarks SET label = ?1, hlc = ?2 WHERE id = ?3 AND deleted = 0",
+            params![label, hlc, id],
+        )?)?;
+        let mark = tx.query_row(
+            &format!("SELECT {BOOKMARK_COLUMNS} FROM bookmarks WHERE id = ?1"),
+            [id],
+            bookmark_row,
+        )?;
         record_upsert(&tx, "bookmark", id, &hlc, &mark)?;
         tx.commit()?;
         Ok(())
@@ -79,7 +95,10 @@ impl Store {
     pub fn delete_bookmark(&mut self, id: &str) -> Result<()> {
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
-        expect_changed(tx.execute("UPDATE bookmarks SET deleted = 1, hlc = ?1 WHERE id = ?2 AND deleted = 0", params![hlc, id])?)?;
+        expect_changed(tx.execute(
+            "UPDATE bookmarks SET deleted = 1, hlc = ?1 WHERE id = ?2 AND deleted = 0",
+            params![hlc, id],
+        )?)?;
         record_delete(&tx, "bookmark", id, &hlc, &serde_json::json!({ "id": id }))?;
         tx.commit()?;
         Ok(())
@@ -89,7 +108,9 @@ impl Store {
     pub fn mark_counts(&self) -> Result<BTreeMap<String, [i64; 2]>> {
         let mut counts: BTreeMap<String, [i64; 2]> = BTreeMap::new();
         for (slot, table) in ["bookmarks", "annotations"].into_iter().enumerate() {
-            let mut stmt = self.db.prepare(&format!("SELECT book_id, COUNT(*) FROM {table} WHERE deleted = 0 GROUP BY book_id"))?;
+            let mut stmt = self.db.prepare(&format!(
+                "SELECT book_id, COUNT(*) FROM {table} WHERE deleted = 0 GROUP BY book_id"
+            ))?;
             let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
             for row in rows {
                 let (book_id, n) = row?;
@@ -114,7 +135,18 @@ impl Store {
         let hlc = revision(&tx)?;
         tx.execute(
             UPSERT_ANNOTATION,
-            params![ann.id, ann.book_id, serde_json::to_string(&ann.locator)?, ann.color, ann.text, ann.note, ann.source, hlc, ann.created_at, ann.updated_at],
+            params![
+                ann.id,
+                ann.book_id,
+                serde_json::to_string(&ann.locator)?,
+                ann.color,
+                ann.text,
+                ann.note,
+                ann.source,
+                hlc,
+                ann.created_at,
+                ann.updated_at
+            ],
         )?;
         record_upsert(&tx, "annotation", &ann.id, &hlc, &ann)?;
         tx.commit()?;
@@ -136,7 +168,13 @@ impl Store {
             "UPDATE annotations SET deleted = 1, hlc = ?1, updated_at = ?2 WHERE id = ?3 AND deleted = 0",
             params![hlc, now_ms(), id],
         )?)?;
-        record_delete(&tx, "annotation", id, &hlc, &serde_json::json!({ "id": id }))?;
+        record_delete(
+            &tx,
+            "annotation",
+            id,
+            &hlc,
+            &serde_json::json!({ "id": id }),
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -145,7 +183,10 @@ impl Store {
 /// Merges a remote annotation op (called from `remote.rs`).
 pub(crate) fn apply_annotation(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     if op.kind == "delete" {
-        tx.execute("UPDATE annotations SET deleted = 1, hlc = ?1 WHERE id = ?2", params![op.hlc, op.entity_id])?;
+        tx.execute(
+            "UPDATE annotations SET deleted = 1, hlc = ?1 WHERE id = ?2",
+            params![op.hlc, op.entity_id],
+        )?;
         return Ok(());
     }
     let mut ann: Annotation = serde_json::from_str(&op.payload)?;
@@ -154,11 +195,30 @@ pub(crate) fn apply_annotation(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     }
     remote::stub_book(tx, &ann.book_id, &op.hlc)?;
     let now = now_ms();
-    let created = if ann.created_at <= 0 { now } else { ann.created_at };
-    let updated = if ann.updated_at <= 0 { now } else { ann.updated_at };
+    let created = if ann.created_at <= 0 {
+        now
+    } else {
+        ann.created_at
+    };
+    let updated = if ann.updated_at <= 0 {
+        now
+    } else {
+        ann.updated_at
+    };
     tx.execute(
         UPSERT_ANNOTATION,
-        params![ann.id, ann.book_id, serde_json::to_string(&ann.locator)?, ann.color, ann.text, ann.note, ann.source, op.hlc, created, updated],
+        params![
+            ann.id,
+            ann.book_id,
+            serde_json::to_string(&ann.locator)?,
+            ann.color,
+            ann.text,
+            ann.note,
+            ann.source,
+            op.hlc,
+            created,
+            updated
+        ],
     )?;
     Ok(())
 }
@@ -166,7 +226,10 @@ pub(crate) fn apply_annotation(tx: &Transaction, op: &RemoteOp) -> Result<()> {
 /// Merges a remote bookmark op.
 pub(crate) fn apply_bookmark(tx: &Transaction, op: &RemoteOp) -> Result<()> {
     if op.kind == "delete" {
-        tx.execute("UPDATE bookmarks SET deleted = 1, hlc = ?1 WHERE id = ?2", params![op.hlc, op.entity_id])?;
+        tx.execute(
+            "UPDATE bookmarks SET deleted = 1, hlc = ?1 WHERE id = ?2",
+            params![op.hlc, op.entity_id],
+        )?;
         return Ok(());
     }
     let mut mark: Bookmark = serde_json::from_str(&op.payload)?;
@@ -174,7 +237,11 @@ pub(crate) fn apply_bookmark(tx: &Transaction, op: &RemoteOp) -> Result<()> {
         mark.id = op.entity_id.clone();
     }
     remote::stub_book(tx, &mark.book_id, &op.hlc)?;
-    let created = if mark.created_at <= 0 { now_ms() } else { mark.created_at };
+    let created = if mark.created_at <= 0 {
+        now_ms()
+    } else {
+        mark.created_at
+    };
     tx.execute(
         "INSERT INTO bookmarks (id, book_id, locator, label, hlc, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
          ON CONFLICT(id) DO UPDATE SET locator = excluded.locator, label = excluded.label, hlc = excluded.hlc, deleted = 0",

@@ -12,7 +12,11 @@ impl Store {
     pub fn enqueue_snapshot(&mut self) -> Result<()> {
         let tx = self.db.transaction()?;
         // Capture synced setting keys before clearing the entity mirror.
-        let setting_keys: Vec<String> = query_all(&tx, "SELECT entity_id FROM entities WHERE entity = 'setting'", |r| r.get(0))?;
+        let setting_keys: Vec<String> = query_all(
+            &tx,
+            "SELECT entity_id FROM entities WHERE entity = 'setting'",
+            |r| r.get(0),
+        )?;
         tx.execute("DELETE FROM outbox", [])?;
         tx.execute("DELETE FROM entities", [])?;
 
@@ -24,7 +28,9 @@ impl Store {
 
         for book in query_all(
             &tx,
-            &format!("SELECT {BOOK_COLUMNS} FROM books WHERE deleted = 0 AND hash NOT LIKE 'pending:%' ORDER BY added_at, id"),
+            &format!(
+                "SELECT {BOOK_COLUMNS} FROM books WHERE deleted = 0 AND hash NOT LIKE 'pending:%' ORDER BY added_at, id"
+            ),
             book_row,
         )? {
             emit("book", &book.id, &book)?;
@@ -35,7 +41,11 @@ impl Store {
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )? {
             let locator: Locator = serde_json::from_str(&raw)?;
-            emit("progress", &book_id, &serde_json::json!({ "bookId": book_id, "locator": locator }))?;
+            emit(
+                "progress",
+                &book_id,
+                &serde_json::json!({ "bookId": book_id, "locator": locator }),
+            )?;
         }
         for ann in query_all(
             &tx,
@@ -60,7 +70,14 @@ impl Store {
         for conv in query_all(
             &tx,
             "SELECT id, COALESCE(book_id, ''), title, created_at FROM conversations WHERE deleted = 0 ORDER BY created_at, id",
-            |r| Ok(Conversation { id: r.get(0)?, book_id: r.get(1)?, title: r.get(2)?, created_at: r.get(3)? }),
+            |r| {
+                Ok(Conversation {
+                    id: r.get(0)?,
+                    book_id: r.get(1)?,
+                    title: r.get(2)?,
+                    created_at: r.get(3)?,
+                })
+            },
         )? {
             emit("conversation", &conv.id, &conv)?;
         }
@@ -84,7 +101,14 @@ impl Store {
         for shelf in query_all(
             &tx,
             "SELECT id, name, position, created_at FROM shelves WHERE deleted = 0 ORDER BY position, created_at, id",
-            |r| Ok(Shelf { id: r.get(0)?, name: r.get(1)?, position: r.get(2)?, created_at: r.get(3)? }),
+            |r| {
+                Ok(Shelf {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    position: r.get(2)?,
+                    created_at: r.get(3)?,
+                })
+            },
         )? {
             emit("shelf", &shelf.id, &shelf)?;
         }
@@ -96,19 +120,41 @@ impl Store {
              WHERE si.deleted = 0 ORDER BY si.added_at, si.shelf_id, si.book_id",
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )? {
-            emit("shelf_item", &shelf_item_id(&shelf_id, &book_id), &serde_json::json!({ "shelfId": shelf_id, "bookId": book_id }))?;
+            emit(
+                "shelf_item",
+                &shelf_item_id(&shelf_id, &book_id),
+                &serde_json::json!({ "shelfId": shelf_id, "bookId": book_id }),
+            )?;
         }
         for (id, book_id, name) in query_all(
             &tx,
             "SELECT t.id, t.book_id, t.name FROM tags t JOIN books b ON b.id = t.book_id AND b.deleted = 0 WHERE t.deleted = 0 ORDER BY t.id",
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
         )? {
-            emit("tag", &id, &serde_json::json!({ "bookId": book_id, "name": name }))?;
+            emit(
+                "tag",
+                &id,
+                &serde_json::json!({ "bookId": book_id, "name": name }),
+            )?;
         }
         for key in setting_keys {
-            let value: Option<String> = rusqlite::OptionalExtension::optional(tx.query_row("SELECT v FROM sync_state WHERE k = ?1", [&key], |r| r.get(0)))?;
+            let value: Option<String> = rusqlite::OptionalExtension::optional(tx.query_row(
+                "SELECT v FROM sync_state WHERE k = ?1",
+                [&key],
+                |r| r.get(0),
+            ))?;
             if let Some(value) = value {
-                emit("setting", &key, &serde_json::json!({ "key": key, "value": value }))?;
+                emit(
+                    "setting",
+                    &key,
+                    &serde_json::json!({ "key": key, "value": value }),
+                )?;
             }
         }
         tx.commit()?;
@@ -118,10 +164,18 @@ impl Store {
 
 /// `"id, book_id"` → `"a.id, a.book_id"`.
 fn prefixed(columns: &str, alias: &str) -> String {
-    columns.split(", ").map(|c| format!("{alias}.{c}")).collect::<Vec<_>>().join(", ")
+    columns
+        .split(", ")
+        .map(|c| format!("{alias}.{c}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
-fn query_all<T>(tx: &Transaction, sql: &str, map: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>) -> Result<Vec<T>> {
+fn query_all<T>(
+    tx: &Transaction,
+    sql: &str,
+    map: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
     let mut stmt = tx.prepare(sql)?;
     let rows = stmt.query_map([], map)?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)

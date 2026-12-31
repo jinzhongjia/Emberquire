@@ -41,7 +41,11 @@ impl Store {
 
     pub fn book(&self, id: &str) -> Result<Book> {
         self.db
-            .query_row(&format!("SELECT {BOOK_COLUMNS} FROM books WHERE id = ?1 AND deleted = 0"), [id], book_row)
+            .query_row(
+                &format!("SELECT {BOOK_COLUMNS} FROM books WHERE id = ?1 AND deleted = 0"),
+                [id],
+                book_row,
+            )
             .optional()?
             .ok_or(Error::NotFound)
     }
@@ -59,7 +63,11 @@ impl Store {
             "UPDATE books SET title = ?1, author = ?2, hlc = ?3 WHERE id = ?4 AND deleted = 0",
             params![title, author, hlc, id],
         )?)?;
-        let book = tx.query_row(&format!("SELECT {BOOK_COLUMNS} FROM books WHERE id = ?1"), [id], book_row)?;
+        let book = tx.query_row(
+            &format!("SELECT {BOOK_COLUMNS} FROM books WHERE id = ?1"),
+            [id],
+            book_row,
+        )?;
         record_upsert(&tx, "book", id, &hlc, &book)?;
         tx.commit()?;
         Ok(())
@@ -69,7 +77,10 @@ impl Store {
     pub fn delete_book(&mut self, id: &str) -> Result<()> {
         let tx = self.db.transaction()?;
         let hlc = revision(&tx)?;
-        expect_changed(tx.execute("UPDATE books SET deleted = 1, hlc = ?1 WHERE id = ?2 AND deleted = 0", params![hlc, id])?)?;
+        expect_changed(tx.execute(
+            "UPDATE books SET deleted = 1, hlc = ?1 WHERE id = ?2 AND deleted = 0",
+            params![hlc, id],
+        )?)?;
         tx.execute("DELETE FROM book_fts WHERE book_id = ?1", [id])?;
         record_delete(&tx, "book", id, &hlc, &serde_json::json!({ "id": id }))?;
         tx.commit()?;
@@ -79,35 +90,55 @@ impl Store {
     /// A previously cloud-only book now has its file on this device.
     /// Device-local state: nothing is enqueued.
     pub fn mark_book_local(&mut self, id: &str, path: &str, size: i64) -> Result<()> {
-        expect_changed(self.db.execute("UPDATE books SET path = ?1, size = ?2 WHERE id = ?3", params![path, size, id])?)
+        expect_changed(self.db.execute(
+            "UPDATE books SET path = ?1, size = ?2 WHERE id = ?3",
+            params![path, size, id],
+        )?)
     }
 
     /// The indexed text of one chunk with the CJK separators removed.
     pub fn section_text(&self, book_id: &str, chunk_id: &str) -> Result<String> {
         let text: String = self
             .db
-            .query_row("SELECT text FROM book_fts WHERE book_id = ?1 AND chunk_id = ?2", params![book_id, chunk_id], |r| r.get(0))
+            .query_row(
+                "SELECT text FROM book_fts WHERE book_id = ?1 AND chunk_id = ?2",
+                params![book_id, chunk_id],
+                |r| r.get(0),
+            )
             .optional()?
             .ok_or(Error::NotFound)?;
         Ok(text.replace('\u{200b}', ""))
     }
 
     /// `chunk_id → title_path` for a book's FTS chunks.
-    pub fn section_paths(&self, book_id: &str) -> Result<std::collections::BTreeMap<String, String>> {
-        let mut stmt = self.db.prepare("SELECT chunk_id, title_path FROM book_fts WHERE book_id = ?1")?;
+    pub fn section_paths(
+        &self,
+        book_id: &str,
+    ) -> Result<std::collections::BTreeMap<String, String>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT chunk_id, title_path FROM book_fts WHERE book_id = ?1")?;
         let rows = stmt.query_map([book_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Indexed chunk IDs of a book, ascending by their numeric value.
     pub fn chunk_ids(&self, book_id: &str) -> Result<Vec<String>> {
-        let mut stmt = self.db.prepare("SELECT chunk_id FROM book_fts WHERE book_id = ?1 ORDER BY CAST(chunk_id AS INTEGER)")?;
+        let mut stmt = self.db.prepare(
+            "SELECT chunk_id FROM book_fts WHERE book_id = ?1 ORDER BY CAST(chunk_id AS INTEGER)",
+        )?;
         let rows = stmt.query_map([book_id], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Stores an embedding (a local cache; never synced).
-    pub fn save_embedding(&mut self, book_id: &str, chunk_id: &str, model: &str, vec: &[f32]) -> Result<()> {
+    pub fn save_embedding(
+        &mut self,
+        book_id: &str,
+        chunk_id: &str,
+        model: &str,
+        vec: &[f32],
+    ) -> Result<()> {
         let blob: Vec<u8> = vec.iter().flat_map(|v| v.to_le_bytes()).collect();
         self.db.execute(
             "INSERT INTO embeddings (book_id, chunk_id, model, vec, created_at) VALUES (?1, ?2, ?3, ?4, ?5) \
@@ -118,11 +149,20 @@ impl Store {
     }
 
     /// Every stored vector of a book under a model.
-    pub fn embeddings_for(&self, book_id: &str, model: &str) -> Result<std::collections::BTreeMap<String, Vec<f32>>> {
-        let mut stmt = self.db.prepare("SELECT chunk_id, vec FROM embeddings WHERE book_id = ?1 AND model = ?2")?;
+    pub fn embeddings_for(
+        &self,
+        book_id: &str,
+        model: &str,
+    ) -> Result<std::collections::BTreeMap<String, Vec<f32>>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT chunk_id, vec FROM embeddings WHERE book_id = ?1 AND model = ?2")?;
         let rows = stmt.query_map(params![book_id, model], |r| {
             let blob: Vec<u8> = r.get(1)?;
-            let vec = blob.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let vec = blob
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect();
             Ok((r.get(0)?, vec))
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

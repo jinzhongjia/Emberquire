@@ -33,12 +33,19 @@ pub struct Library {
 impl Library {
     /// A library in memory (tests, previews).
     pub fn new() -> Self {
-        Library { store: Store::open_in_memory().expect("in-memory store") }
+        Library {
+            store: Store::open_in_memory().expect("in-memory store"),
+        }
     }
 
     /// Opens (creating and migrating) the library database at `path`.
     pub fn open(path: String) -> Result<Library, String> {
-        Store::open(path).map(|store| Library { store }).map_err(err)
+        if let Some(parent) = std::path::Path::new(&path).parent() {
+            std::fs::create_dir_all(parent).map_err(err)?;
+        }
+        Store::open(path)
+            .map(|store| Library { store })
+            .map_err(err)
     }
 
     /// The live books, newest first, as a JSON array of `Book`.
@@ -76,8 +83,15 @@ impl Library {
     }
 
     /// Renames a book (title may not be blank).
-    pub fn update_book_meta(&mut self, id: String, title: String, author: String) -> Result<(), String> {
-        self.store.update_book_meta(&id, &title, &author).map_err(err)
+    pub fn update_book_meta(
+        &mut self,
+        id: String,
+        title: String,
+        author: String,
+    ) -> Result<(), String> {
+        self.store
+            .update_book_meta(&id, &title, &author)
+            .map_err(err)
     }
 
     /// Creates a shelf (group); returns it as `Shelf` JSON.
@@ -107,7 +121,9 @@ impl Library {
             return Ok(());
         }
         if !current.is_empty() {
-            self.store.remove_from_shelf(&current, &book_id).map_err(err)?;
+            self.store
+                .remove_from_shelf(&current, &book_id)
+                .map_err(err)?;
         }
         if !shelf_id.is_empty() {
             self.store.add_to_shelf(&shelf_id, &book_id).map_err(err)?;
@@ -134,5 +150,21 @@ impl Library {
     /// Stores a synced preference (`shelf.sort`, `shelf.format`, `reader.*`).
     pub fn set_synced_setting(&mut self, key: String, value: String) -> Result<(), String> {
         self.store.set_synced_setting(&key, &value).map_err(err)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_creates_missing_parent_directories() {
+        let root =
+            std::env::temp_dir().join(format!("emberquire-native-open-{}", std::process::id()));
+        let path = root.join("nested").join("library.sqlite");
+        let library = Library::open(path.to_string_lossy().into_owned()).unwrap();
+        drop(library);
+        assert!(path.exists());
+        let _ = std::fs::remove_dir_all(root);
     }
 }
