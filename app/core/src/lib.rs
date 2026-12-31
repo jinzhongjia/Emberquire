@@ -6,6 +6,7 @@
 
 pub mod model;
 pub mod store;
+pub mod ts;
 
-pub use model::Book;
+pub use model::{Annotation, Book, Bookmark, Citation, Conversation, Locator, Message, ReadingStat, SearchHit, Shelf, TextChunk};
 pub use store::{Error, Store};
