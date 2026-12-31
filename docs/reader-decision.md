@@ -28,7 +28,7 @@ Go + MyGo 版的阅读器自己排版：`ui/reader*.go`、`native_*.go`、`pagin
 
 ## 对比用书
 
-三本都放在 `app/core/tests/fixtures/`（由 `logs/mkepub.py` 生成的小 EPUB，覆盖最容易出问题的排版）：
+三本都放在 `app/core/tests/fixtures/`（任务工作区里用一个小脚本生成的 EPUB，覆盖最容易出问题的排版）：
 
 | 书 | 内容 |
 |---|---|
@@ -129,7 +129,7 @@ Go + MyGo 版的阅读器自己排版：`ui/reader*.go`、`native_*.go`、`pagin
 
 - **Windows**：nsh 0.11.1 文档写明 WebView2 是子窗口，NSH 自己的内容（`Sheet`、对话框）画在 WebView 之下；脚注弹层/目录在 Windows 上会被 WebView 盖住。要支持 Windows，应把脚注/目录做成页面内覆盖层（或等 nsh 更新）。macOS / iOS / Android / Linux 没有这个问题（Linux 需 WebKitGTK 6.0）。
 - **headless 测试的边界**：`nsh test` 无头环境里 WebView 没有真实页面，所以翻页、进度恢复、目录、搜索、脚注弹层的自动化用例跑在**同一个外壳 + 原生原型**上；`READER_JS`（滚动进度、脚注消息、搜索高亮）只在真实 macOS 窗口截图中验证了渲染，没有自动化交互用例，也没有在 iOS / Android / Windows / Linux 上跑过。
-- **阶段 3a 依赖**：`Epub::open` 是临时最小解析（zip + container + OPF spine + nav/NCX）；3a 的完整解析（OPF 元数据、CFI、MathML、deobfuscation 等）合并后替换这个入口。`blocks()`/`chapter_html()`/`search()` 已按章节路径读取，替换时不动。
+- **阶段 3a 依赖**：`Epub::open` 是临时最小解析（zip + container + OPF spine + nav/NCX）；3a 的完整解析（PR #5：OPF 元数据、CFI、MathML、deobfuscation 等）合并后替换这个入口。`blocks()`/`chapter_html()`/`search()` 已按章节路径读取，替换时不动。
 - **安全**：EPUB 是外部输入。章节 HTML 只输出排版标记，脚本/iframe/表单/事件属性丢弃；图片只保留 EPUB 内部文件的 `data:` URI；书内 CSS 去掉 `@import` 和任何非 `data:`/`#` 的 `url()`；`style` 属性带远程 `url()` 时整条丢弃。`WebView` 只加载内联 HTML，`nsh.json` 的 `capabilities.webview.hosts` 为空数组，不允许任何远程页面。
 - **固定版式 / PDF** 不在本次范围（`fixed_reader.go` 是阶段 4 的另一半）。
 
