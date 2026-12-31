@@ -12,7 +12,7 @@ test("bookshelf adds, searches and removes books through Rust", async () => {
   expect(sampleTitles(app)).toEqual(["Sample book 1"]);
   app.onDialog(() => null);
   await app.press("label:删除 Sample book 1");
-  expect(sampleTitles(app)).toEqual(["Sample book 1"], "dismissing the confirm keeps the book");
+  expect(sampleTitles(app)).toEqual(["Sample book 1"]); // dismissing the confirm keeps the book
   app.onDialog((dialog) => (dialog.title === "删除《Sample book 1》？" ? "删除" : null));
   await app.press("label:删除 Sample book 1");
   expect(app.dialogs()[1].title).toBe("删除《Sample book 1》？");
