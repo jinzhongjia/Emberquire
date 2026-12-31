@@ -339,7 +339,6 @@ dependencies = [
  "emberquire-core",
  "nsh-base",
  "nsh-core",
- "serde",
  "serde_json",
 ]
 

@@ -19,10 +19,6 @@ fn err(e: impl ToString) -> String {
     e.to_string()
 }
 
-fn json<T: serde::Serialize>(value: &T) -> Result<String, String> {
-    serde_json::to_string(value).map_err(err)
-}
-
 /// The local library: books, shelves, tags, progress… in the SQLite store.
 #[class]
 pub struct Library {
@@ -50,25 +46,25 @@ impl Library {
 
     /// The live books, newest first, as a JSON array of `Book`.
     pub fn books_json(&self) -> Result<String, String> {
-        json(&self.store.books().map_err(err)?)
+        serde_json::to_string(&self.store.books().map_err(err)?).map_err(err)
     }
 
     /// Everything the bookshelf screen shows, in one read (`ShelfData` JSON:
     /// books, shelves, per-book shelf / progress / marks / tags, and the
     /// synced sort and format preferences).
     pub fn shelf_data_json(&self) -> Result<String, String> {
-        json(&self.store.shelf_data().map_err(err)?)
+        serde_json::to_string(&self.store.shelf_data().map_err(err)?).map_err(err)
     }
 
     /// The book-details dialog's payload (`BookInfo` JSON).
     pub fn book_info_json(&self, id: String) -> Result<String, String> {
-        json(&self.store.book_info(&id).map_err(err)?)
+        serde_json::to_string(&self.store.book_info(&id).map_err(err)?).map_err(err)
     }
 
     /// Full-text search over the books' text (`SearchHit[]` JSON; CJK
     /// queries match substrings).
     pub fn search_json(&self, query: String) -> Result<String, String> {
-        json(&self.store.search(&query).map_err(err)?)
+        serde_json::to_string(&self.store.search(&query).map_err(err)?).map_err(err)
     }
 
     /// Adds a book given as JSON; `false` when its hash is already there.
@@ -96,7 +92,7 @@ impl Library {
 
     /// Creates a shelf (group); returns it as `Shelf` JSON.
     pub fn create_shelf(&mut self, name: String) -> Result<String, String> {
-        json(&self.store.create_shelf(&name).map_err(err)?)
+        serde_json::to_string(&self.store.create_shelf(&name).map_err(err)?).map_err(err)
     }
     /// Renames a shelf (the name may not be blank).
     pub fn rename_shelf(&mut self, id: String, name: String) -> Result<(), String> {
