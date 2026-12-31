@@ -22,6 +22,10 @@ export function Bookshelf(props: { library: Library }) {
   const error = signal("");
   const draft = signal(""); // new collection name
   const creating = signal(false);
+  const renaming = signal(""); // shelf id being renamed
+  const renameDraft = signal("");
+  const tagBookId = signal(""); // book receiving tags
+  const tagDraft = signal("");
   const infoId = signal("");
   const info = signal<BookInfo | null>(null);
   const infoError = signal("");
@@ -55,7 +59,7 @@ export function Bookshelf(props: { library: Library }) {
   const addSample = () =>
     act(() => {
       counter += 1;
-      const n = data().books.length + counter;
+      const n = counter;
       library.addBookJson(
         JSON.stringify({
           id: `sample-${Date.now()}-${n}`,
@@ -114,27 +118,62 @@ export function Bookshelf(props: { library: Library }) {
               <SideItem id="unread" label={t("shelfFilterUnread")} count={c.unread} />
               <SideItem id="done" label={t("shelfFilterDone")} count={c.done} />
               <Text class="px-3 pb-1 pt-3 text-xs font-semibold text-muted-foreground">{t("shelfSectionCollections")}</Text>
-              {data().shelves.map((s, i) => (
-                <View class="flex-row items-center">
-                  <View class="flex-1">
-                    <SideItem id={s.id} label={s.name || t("commonUntitled")} count={c.byShelf[s.id] ?? 0} />
+              {data().shelves.map((s, i) =>
+                renaming() === s.id ? (
+                  <View class="flex-row items-center gap-1 px-1">
+                    <Input
+                      class="flex-1"
+                      accessibilityLabel={t("shelfCollectionLabel")}
+                      value={renameDraft()}
+                      onChange={({ value }) => renameDraft.set(value)}
+                    />
+                    <Button
+                      accessibilityLabel={t("shelfSaveCollectionName")}
+                      onPress={() => {
+                        const name = renameDraft().trim();
+                        if (!name) return;
+                        act(() => library.renameShelf(s.id, name));
+                        renaming.set("");
+                      }}
+                    >
+                      {t("commonSave")}
+                    </Button>
+                    <Button accessibilityLabel={t("shelfCancelRename")} onPress={() => renaming.set("")}>×</Button>
                   </View>
-                  <Button accessibilityLabel={`${t("shelfMoveUp")} ${s.name}`} onPress={() => act(() => library.reorderShelf(s.id, -1))}>
-                    {i === 0 ? "" : "↑"}
-                  </Button>
-                  <Button
-                    accessibilityLabel={`${t("shelfDeleteCollection")} ${s.name}`}
-                    onPress={() =>
-                      act(() => {
-                        library.deleteShelf(s.id);
-                        if (filter() === s.id) filter.set("");
-                      })
-                    }
-                  >
-                    ×
-                  </Button>
-                </View>
-              ))}
+                ) : (
+                  <View class="flex-row items-center">
+                    <View class="flex-1">
+                      <SideItem id={s.id} label={s.name || t("commonUntitled")} count={c.byShelf[s.id] ?? 0} />
+                    </View>
+                    <Button accessibilityLabel={`${t("shelfMoveUp")} ${s.name}`} onPress={() => act(() => library.reorderShelf(s.id, -1))}>
+                      {i === 0 ? "" : "↑"}
+                    </Button>
+                    <Button accessibilityLabel={`${t("shelfMoveDown")} ${s.name}`} onPress={() => act(() => library.reorderShelf(s.id, 1))}>
+                      {i === data().shelves.length - 1 ? "" : "↓"}
+                    </Button>
+                    <Button
+                      accessibilityLabel={`${t("shelfRenameCollection")} ${s.name}`}
+                      onPress={() => {
+                        renaming.set(s.id);
+                        renameDraft.set(s.name);
+                      }}
+                    >
+                      ✎
+                    </Button>
+                    <Button
+                      accessibilityLabel={`${t("shelfDeleteCollection")} ${s.name}`}
+                      onPress={() =>
+                        act(() => {
+                          library.deleteShelf(s.id);
+                          if (filter() === s.id) filter.set("");
+                        })
+                      }
+                    >
+                      ×
+                    </Button>
+                  </View>
+                ),
+              )}
               {data().shelves.length > 0 ? <SideItem id="-" label={t("shelfFilterUnfiled")} count={c.unfiled} /> : <View />}
               {creating() ? (
                 <View class="gap-1 px-1">
@@ -173,7 +212,7 @@ export function Bookshelf(props: { library: Library }) {
       </View>
 
       <View class="flex-1 gap-3 p-4">
-        <View class="flex-row items-center gap-3">
+        <View class="flex-row flex-wrap items-center gap-3">
           <Text class="text-lg font-bold text-foreground">{() => filterTitle(data(), filter(), labels())}</Text>
           <Text class="flex-1 text-sm text-muted-foreground">{() => t("shelfBookCount", { count: books().length })}</Text>
           <Button accessibilityLabel={t("shelfSort")} class="rounded-md border border-border px-3 py-1" onPress={() => act(() => library.setSyncedSetting("shelf.sort", SORT_KEYS[(SORT_KEYS.indexOf(sortKey()) + 1) % SORT_KEYS.length]))}>
@@ -208,6 +247,53 @@ export function Bookshelf(props: { library: Library }) {
             {t("shelfFullTextSearch")}
           </Button>
         </View>
+        {() => {
+          const id = tagBookId();
+          const book = data().books.find((b) => b.id === id);
+          if (!book) return <View />;
+          const tags = data().tags[id] ?? [];
+          return (
+            <View class="flex-row flex-wrap items-center gap-2 rounded-lg bg-muted p-2">
+              <Text class="text-xs text-muted-foreground">{t("bookAddTagHeader", { title: book.title })}</Text>
+              {tags.map((name) => (
+                <Button
+                  class="rounded-full border border-border px-2 py-1 text-xs"
+                  accessibilityLabel={`${t("commonDelete")} #${name}`}
+                  onPress={() => act(() => library.untagBook(id, name))}
+                >
+                  {`#${name} ×`}
+                </Button>
+              ))}
+              <Input
+                class="w-32"
+                placeholder={t("bookTagPlaceholder")}
+                accessibilityLabel={t("bookTagPlaceholder")}
+                value={tagDraft()}
+                onChange={({ value }) => tagDraft.set(value)}
+              />
+              <Button
+                accessibilityLabel={t("commonAdd")}
+                onPress={() => {
+                  const name = tagDraft().trim();
+                  if (!name) return;
+                  act(() => library.tagBook(id, name));
+                  tagDraft.set("");
+                }}
+              >
+                {t("commonAdd")}
+              </Button>
+              <Button
+                accessibilityLabel={t("commonCancel")}
+                onPress={() => {
+                  tagBookId.set("");
+                  tagDraft.set("");
+                }}
+              >
+                {t("commonCancel")}
+              </Button>
+            </View>
+          );
+        }}
         {() => (error() ? <Text class="text-destructive">{error()}</Text> : <View />)}
         <Scroll class="flex-1">
           {() => {
@@ -251,6 +337,10 @@ export function Bookshelf(props: { library: Library }) {
                       data={data()}
                       onInfo={() => openInfo(book.id)}
                       onMove={() => act(() => library.moveBookToShelf(book.id, nextShelf(book.id)))}
+                      onTag={() => {
+                        tagBookId.set(book.id);
+                        tagDraft.set("");
+                      }}
                       onRemove={() => act(() => library.deleteBook(book.id))}
                     />
                   ))}
@@ -266,7 +356,7 @@ export function Bookshelf(props: { library: Library }) {
   );
 }
 
-function BookCard(props: { book: Book; data: ShelfData; onInfo: () => void; onMove: () => void; onRemove: () => void }) {
+function BookCard(props: { book: Book; data: ShelfData; onInfo: () => void; onMove: () => void; onTag: () => void; onRemove: () => void }) {
   const { book, data } = props;
   const percent = data.progress[book.id] ?? 0;
   const shelf = data.shelves.find((s) => s.id === data.shelfByBook[book.id]);
@@ -292,6 +382,9 @@ function BookCard(props: { book: Book; data: ShelfData; onInfo: () => void; onMo
         </Button>
         <Button accessibilityLabel={`${t("shelfSectionCollections")} ${book.title}`} onPress={props.onMove}>
           {t("shelfSectionCollections")}
+        </Button>
+        <Button accessibilityLabel={`${t("bookTagsEllipsis")} ${book.title}`} onPress={props.onTag}>
+          {t("shelfSectionTags")}
         </Button>
         <Button accessibilityLabel={`${t("commonDelete")} ${book.title}`} onPress={props.onRemove}>
           {t("commonDelete")}

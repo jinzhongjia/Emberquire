@@ -84,7 +84,7 @@ impl Library {
     pub fn create_shelf(&mut self, name: String) -> Result<String, String> {
         json(&self.store.create_shelf(&name).map_err(err)?)
     }
-
+    /// Renames a shelf (the name may not be blank).
     pub fn rename_shelf(&mut self, id: String, name: String) -> Result<(), String> {
         self.store.rename_shelf(&id, &name).map_err(err)
     }
@@ -115,10 +115,12 @@ impl Library {
         Ok(())
     }
 
+    /// Tags a book (idempotent; names may not be blank or contain `:`).
     pub fn tag_book(&mut self, book_id: String, name: String) -> Result<(), String> {
         self.store.tag_book(&book_id, &name).map_err(err)
     }
 
+    /// Removes a tag from a book.
     pub fn untag_book(&mut self, book_id: String, name: String) -> Result<(), String> {
         self.store.untag_book(&book_id, &name).map_err(err)
     }

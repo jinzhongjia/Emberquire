@@ -57,6 +57,6 @@ test("continueReading, formats, filterTitle", () => {
   expect(formats(data)).toEqual(["epub", "pdf"]);
   const labels = { all: "All", unfiled: "Unfiled", reading: "Reading", unread: "Unread", done: "Done" };
   expect(filterTitle(data, "s1", labels)).toBe("SciFi");
-  expect(filterTitle(data, "@x", labels)).toBe("x");
+  expect(filterTitle(data, "@x", labels)).toBe("#x");
   expect(filterTitle(data, "gone", labels)).toBe("Unfiled");
 });

@@ -122,6 +122,6 @@ export function filterTitle(data: ShelfData, filter: ShelfFilter, labels: { all:
     case "done":
       return labels.done;
   }
-  if (filter.startsWith("@")) return filter.slice(1);
+  if (filter.startsWith("@")) return `#${filter.slice(1)}`;
   return data.shelves.find((s) => s.id === filter)?.name || labels.unfiled;
 }

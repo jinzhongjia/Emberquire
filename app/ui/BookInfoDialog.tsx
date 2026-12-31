@@ -15,7 +15,7 @@ export function BookInfoDialog(props: { open: boolean; info: BookInfo | null; er
         if (!open) props.onClose();
       }}
       backdropClass="bg-black/40"
-      class="w-[540px] max-h-[640px] gap-3 rounded-xl border border-border bg-card p-5"
+      class="w-full max-w-[540px] max-h-[640px] gap-3 rounded-xl border border-border bg-card p-5"
     >
       <View class="flex-row items-center gap-2">
         <Text class="flex-1 text-base font-bold text-foreground">{t("bookInfoTitle")}</Text>
