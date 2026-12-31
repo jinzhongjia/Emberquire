@@ -27,6 +27,8 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("unsupported database version: {0}")]
     UnsupportedVersion(usize),
+    #[error("invalid input: {0}")]
+    Invalid(String),
     #[error("not found")]
     NotFound,
 }
@@ -34,7 +36,7 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub struct Store {
-    db: Connection,
+    pub(crate) db: Connection,
 }
 
 impl Store {
@@ -86,7 +88,7 @@ impl Store {
                 params![book.id, id, path, text],
             )?;
         }
-        enqueue(&tx, "book", &book.id, &hlc, "upsert", &serde_json::to_string(book)?)?;
+        enqueue(&tx, "book", &book.id, &hlc, "upsert", &serde_json::to_string(&crate::model::BookWire::from(book))?)?;
         tx.commit()?;
         Ok(true)
     }
@@ -145,7 +147,7 @@ fn book_row(r: &rusqlite::Row) -> rusqlite::Result<Book> {
 
 /// Hybrid logical clock, stored in `sync_state`; returns `"<hlc>@<device>"`
 /// (same format as the Go store, `%016x-%08x`).
-fn revision(tx: &Transaction) -> Result<String> {
+pub(crate) fn revision(tx: &Transaction) -> Result<String> {
     tx.execute("INSERT OR IGNORE INTO sync_state VALUES ('device_id', ?1)", [ulid::Ulid::new().to_string()])?;
     let device: String = tx.query_row("SELECT v FROM sync_state WHERE k = 'device_id'", [], |r| r.get(0))?;
     let previous: Option<String> = tx.query_row("SELECT v FROM sync_state WHERE k = 'hlc'", [], |r| r.get(0)).optional()?;
@@ -160,7 +162,7 @@ fn revision(tx: &Transaction) -> Result<String> {
     if now > physical {
         (physical, logical) = (now, 0);
     } else if logical == u32::MAX {
-        physical += 1;
+        physical = physical.saturating_add(1);
         logical = 0;
     } else {
         logical += 1;
@@ -170,7 +172,7 @@ fn revision(tx: &Transaction) -> Result<String> {
     Ok(format!("{hlc}@{device}"))
 }
 
-fn mark_entity(tx: &Transaction, entity: &str, id: &str, hlc: &str) -> Result<()> {
+pub(crate) fn mark_entity(tx: &Transaction, entity: &str, id: &str, hlc: &str) -> Result<()> {
     tx.execute(
         "INSERT INTO entities VALUES (?1, ?2, ?3) ON CONFLICT(entity, entity_id) DO UPDATE SET hlc = excluded.hlc",
         params![entity, id, hlc],
@@ -178,7 +180,7 @@ fn mark_entity(tx: &Transaction, entity: &str, id: &str, hlc: &str) -> Result<()
     Ok(())
 }
 
-fn enqueue(tx: &Transaction, entity: &str, id: &str, hlc: &str, kind: &str, payload: &str) -> Result<()> {
+pub(crate) fn enqueue(tx: &Transaction, entity: &str, id: &str, hlc: &str, kind: &str, payload: &str) -> Result<()> {
     tx.execute(
         "INSERT INTO outbox (op_id, entity, entity_id, hlc, kind, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![ulid::Ulid::new().to_string(), entity, id, hlc, kind, payload, now_ms()],
@@ -186,7 +188,7 @@ fn enqueue(tx: &Transaction, entity: &str, id: &str, hlc: &str, kind: &str, payl
     Ok(())
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
