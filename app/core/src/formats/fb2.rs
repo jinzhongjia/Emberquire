@@ -4,7 +4,6 @@
 
 use quick_xml::{
     Reader,
-    encoding::DecodingReader,
     events::{BytesStart, Event},
 };
 
@@ -145,6 +144,52 @@ fn invalid(err: impl std::fmt::Display) -> FormatError {
     FormatError::new(format!("invalid FB2: {err}"))
 }
 
+/// The encoding named by `encoding="..."` in an XML declaration near the
+/// start of the document.
+fn declared_encoding(head: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    let start = head.windows(5).position(|w| w == b"<?xml")?;
+    let end = start + head[start..].windows(2).position(|w| w == b"?>")?;
+    let decl = &head[start..end];
+    let at = decl
+        .windows(8)
+        .position(|w| w.eq_ignore_ascii_case(b"encoding"))?;
+    let rest = &decl[at + 8..];
+    let eq = rest.iter().position(|&b| b == b'=')?;
+    let rest = &rest[eq + 1..];
+    let quote_at = rest.iter().position(|&b| b == b'"' || b == b'\'')?;
+    let quote = rest[quote_at];
+    let rest = &rest[quote_at + 1..];
+    let close = rest.iter().position(|&b| b == quote)?;
+    encoding_rs::Encoding::for_label(rest[..close].trim_ascii())
+}
+
+/// Decodes the whole document to UTF-8 before parsing, like Go's XML
+/// decoder does with a charset reader. Doing this before quick-xml sees the
+/// bytes avoids decoding an early 64-byte prefix as UTF-8 before the XML
+/// declaration's encoding is known.
+fn decode_xml(data: &[u8]) -> Result<String> {
+    if data.starts_with(&[0xFF, 0xFE]) {
+        return Ok(encoding_rs::UTF_16LE.decode(data).0.into_owned());
+    }
+    if data.starts_with(&[0xFE, 0xFF]) {
+        return Ok(encoding_rs::UTF_16BE.decode(data).0.into_owned());
+    }
+    if data.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        return Ok(encoding_rs::UTF_8.decode(data).0.into_owned());
+    }
+    let head = &data[..data.len().min(512)];
+    if let Some(encoding) = declared_encoding(head)
+        && encoding != encoding_rs::UTF_8
+    {
+        return Ok(encoding.decode(data).0.into_owned());
+    }
+    let (text, _, had_errors) = encoding_rs::UTF_8.decode(data);
+    if had_errors {
+        return Err(invalid("cannot decode input"));
+    }
+    Ok(text.into_owned())
+}
+
 /// Parses a FictionBook file into sections plus title/author metadata,
 /// bounded by the same size caps as plain text. Legacy encodings declared
 /// in the XML prolog (windows-1251 is common) are decoded.
@@ -152,22 +197,16 @@ pub fn open(data: &[u8]) -> Result<Document> {
     if data.is_empty() || data.len() > MAX_FB2_BYTES {
         return Err(FormatError::new("fb2 size outside supported range"));
     }
-    let mut reader = Reader::from_reader(DecodingReader::new(data));
+    let text = decode_xml(data)?;
+    let mut reader = Reader::from_str(&text);
     reader.config_mut().check_end_names = true;
     let mut st = State::default();
     // Text arrives in pieces (text, entity references, CDATA); the Go
     // decoder delivered one CharData token per run, so reassemble it.
     let mut pending = String::new();
     let mut depth = 0usize;
-    let mut buf = Vec::new();
     loop {
-        buf.clear();
-        let event = reader.read_event_into(&mut buf).map_err(invalid)?;
-        if let Event::Decl(decl) = &event
-            && let Some(encoding) = decl.encoder()
-        {
-            reader.get_mut().set_encoding(encoding);
-        }
+        let event = reader.read_event().map_err(invalid)?;
         let is_text = matches!(
             event,
             Event::Text(_) | Event::CData(_) | Event::GeneralRef(_)
@@ -297,6 +336,45 @@ mod tests {
         let doc = open(&bytes).unwrap();
         assert_eq!(doc.sections[0].title, "Глава");
         assert_eq!(doc.sections[0].text, "Текст.");
+    }
+
+    #[test]
+    fn decodes_legacy_encoding_with_non_ascii_in_first_block() {
+        // The first non-ASCII byte (the Cyrillic name) sits inside the
+        // first 64 bytes, where a streaming decoder would already have
+        // committed to UTF-8 before seeing the XML declaration.
+        let xml = "<?xml version=\"1.0\" encoding=\"cp1251\"?><FictionBook><body><p>Привет мир</p></body></FictionBook>";
+        let (bytes, _, _) = encoding_rs::WINDOWS_1251.encode(xml);
+        assert!(
+            bytes[..64].iter().any(|&b| b >= 0x80),
+            "fixture must contain non-ASCII bytes in its first 64 bytes"
+        );
+        assert_eq!(
+            open(&bytes).unwrap_err().0,
+            "fb2 has no readable sections",
+            "decoding or XML parsing failed"
+        );
+    }
+
+    #[test]
+    fn decodes_utf16be_bom_with_declaration() {
+        let src = SAMPLE.replacen("encoding=\"utf-8\"", "encoding=\"UTF-16\"", 1);
+        let mut bytes = vec![0xFE, 0xFF];
+        for unit in src.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_be_bytes());
+        }
+        let doc = open(&bytes).unwrap();
+        assert_eq!(doc.title, "样书");
+        assert_eq!(doc.sections.len(), 2);
+    }
+
+    #[test]
+    fn late_xml_declaration_is_rejected_or_ignored_without_panicking() {
+        let src = format!("{SAMPLE}\n<?xml version=\"1.0\" encoding=\"windows-1251\"?>");
+        match open(src.as_bytes()) {
+            Ok(doc) => assert_eq!(doc.sections.len(), 2),
+            Err(err) => assert!(err.0.starts_with("invalid FB2"), "{err}"),
+        }
     }
 
     #[test]
