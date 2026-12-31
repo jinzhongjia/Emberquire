@@ -1,6 +1,6 @@
 # Migration: Go + MyGo  →  Rust + nsh (TSX UI)
 
-Status: stage 0–1 done on branch `agent/nsh-migration` (this PR). Everything else below is planned, one task per row.
+Status: stages 0–2 done on branch `agent/nsh-migration` and its stacked PRs. Everything else below is planned, one task per row.
 The Go implementation stays in the tree and keeps working until stage 7 (parity), then it is deleted in one PR.
 
 ## Decision record
@@ -19,7 +19,7 @@ The Go implementation stays in the tree and keeps working until stage 7 (parity)
 | Go package | Lines | Rust target | Stage | Notes |
 |---|---|---|---|---|
 | `internal/core` | 181 | `core::model` | 1 (Book done) | serde, same JSON keys |
-| `internal/store` | 2337 | `core::store` | 1 (books, outbox, HLC done); 2 rest | bookmarks, annotations, shelves, tags, conversations, progress, settings, FTS search, snapshot |
+| `internal/store` | 2337 | `core::store` | 1 (books, outbox, HLC); 2 (everything else: bookmarks, annotations, shelves, tags, conversations/messages, progress, settings, reading time, FTS incl. CJK substrings, snapshot, remote-op merge) | one file per Go file under `core/src/store/`; every case of Go's `store_test.go` has a Rust twin in `store/tests.rs` (same name, snake_case). Timestamps are RFC 3339 on the wire like Go (`core::ts`); the network side of sync stays stage 5 |
 | `internal/library` | 571 | `core::library` | 3 | import (hash, dedupe, cover), download/URL open |
 | `internal/formats` | 3524 | `core::formats::{epub,mobi,txt,fb2,pdf,cbz}` | 3 | EPUB/TXT first; MOBI/FB2/CBZ parallel tasks. PDF: pdfium via `pdfium-render` (decision needed per platform) |
 | `internal/epubcfi`, `mathml` | 2080 | `core::epubcfi`, `core::mathml` | 3 | pure logic, port with the existing Go tests as golden cases |
@@ -34,8 +34,8 @@ The Go implementation stays in the tree and keeps working until stage 7 (parity)
 
 | Screen | Go source | Stage |
 |---|---|---|
-| Bookshelf (list, search, shelves, progress filter) | `ui/app.go`, `components.go` | 2 (list+search+delete done) |
-| Book info, tags | `ui/bookinfo.go` | 2 |
+| Bookshelf (collections, reading/unread/done/unfiled filters, tags, sort, format filter, full-text search, continue-reading strip) | `ui/app.go`, `components.go` | 2 done (`app/ui/Bookshelf.tsx`, logic in `shelf.ts`); covers/import wait for stage 3 |
+| Book info (file facts, EPUB metadata, accessibility groups), tags | `ui/bookinfo.go` | 2 done (`BookInfoDialog.tsx`, `bookinfo.ts`); the EPUB metadata fields fill in with the parsers in stage 3 |
 | Reader: reflowed text, links, footnotes, CJK/vertical/RTL/ruby, spread | `ui/reader*.go`, `native_*.go`, `paginate.go`, `vlayout.go`, `ruby.go` | 4 (largest risk) |
 | Reader: PDF page bitmaps, fixed-layout | `ui/fixed_reader.go` | 4 |
 | Notes/bookmarks panel, annotations, AI panel | `ui/stage7*.go` | 6 |
@@ -50,7 +50,7 @@ paginator; do not port `paginate.go` line by line first.
 
 0. Scaffold `app/` (nsh `mixed`). Done: `nsh test` builds the Rust crate and runs headless.
 1. `emberquire-core`: models, SQLite store (books, outbox, HLC). Done: `cargo test` in `app/core`.
-2. Store parity + bookshelf/info screens.
+2. Store parity + bookshelf/info screens. Done.
 3. Formats + import (EPUB/TXT, then MOBI/FB2/CBZ/PDF), CFI, FTS search.
 4. Reader (text, navigation, progress restore, footnotes, search-in-book).
 5. Sync, E2EE, AI, export.

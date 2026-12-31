@@ -1,11 +1,13 @@
 import { expect, test } from "nsh/test";
-import { type Book, filterBooks } from "./books";
+import { t, setLocale } from "./i18n";
 
-const b = (id: string, title: string, author: string): Book => ({ id, hash: id, format: "epub", path: "", size: 0, title, author, addedAt: 0 });
-
-test("filterBooks matches title or author, ignoring case", () => {
-  const all = [b("1", "Dune", "Herbert"), b("2", "Emma", "Austen")];
-  expect(filterBooks(all, "").length).toBe(2);
-  expect(filterBooks(all, " dUnE ").map((x) => x.id)).toEqual(["1"]);
-  expect(filterBooks(all, "austen").map((x) => x.id)).toEqual(["2"]);
+test("messages: plurals and placeholders follow the Go catalog", () => {
+  setLocale("zh-Hans");
+  expect(t("shelfBookCount", { count: 3 })).toBe("3 本书");
+  expect(t("shelfDeleteCollectionConfirm", { name: "科幻" })).toBe("删除分组「科幻」？");
+  setLocale("en");
+  expect(t("shelfBookCount", { count: 1 })).toBe("1 book");
+  expect(t("shelfBookCount", { count: 2 })).toBe("2 books");
+  expect(t("shelfFilterReading")).toBe("Reading");
+  setLocale("zh-Hans");
 });
